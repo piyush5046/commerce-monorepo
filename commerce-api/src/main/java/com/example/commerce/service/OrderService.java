@@ -12,6 +12,7 @@ import com.example.commerce.exception.InsufficientStockException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.UserRepository;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,31 +28,41 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
+    private final UserRepository userRepository;
 
-    public OrderService(OrderRepository orderRepository, ProductRepository productRepository) {
+    public OrderService(
+        OrderRepository orderRepository,
+        ProductRepository productRepository,
+        UserRepository userRepository
+    ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
+        this.userRepository = userRepository;
     }
 
-    public List<OrderResponseDTO> getAllOrders() {
-        return orderRepository.findAll().stream()
+    public List<OrderResponseDTO> getAllOrders(String email) {
+        Long userId = findUserId(email);
+        return orderRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
             .map(this::toResponseDTO)
             .toList();
     }
 
-    public OrderResponseDTO getOrderById(Long id) {
+    public OrderResponseDTO getOrderById(Long id, String email) {
         Order order = orderRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
+        verifyOwnership(order, email);
         return toResponseDTO(order);
     }
 
     @Transactional
-    public OrderResponseDTO createOrder(String idempotencyKey, CreateOrderRequestDTO request) {
+    public OrderResponseDTO createOrder(String idempotencyKey, CreateOrderRequestDTO request, String email) {
+        var user = userRepository.findByEmailIgnoreCase(email)
+            .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         String normalizedKey = (idempotencyKey == null || idempotencyKey.isBlank())
             ? UUID.randomUUID().toString()
             : idempotencyKey.trim();
 
-        var existing = orderRepository.findByIdempotencyKey(normalizedKey);
+        var existing = orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey);
         if (existing.isPresent()) {
             return toResponseDTO(existing.get());
         }
@@ -66,6 +77,7 @@ public class OrderService {
         order.setOrderNumber("ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         order.setIdempotencyKey(normalizedKey);
         order.setStatus(OrderStatus.CONFIRMED);
+        order.setUser(user);
 
         BigDecimal total = BigDecimal.ZERO;
 
@@ -104,22 +116,24 @@ public class OrderService {
             Order saved = orderRepository.saveAndFlush(order);
             return toResponseDTO(saved);
         } catch (DataIntegrityViolationException ex) {
-            return orderRepository.findByIdempotencyKey(normalizedKey)
+            return orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey)
                 .map(this::toResponseDTO)
                 .orElseThrow(() -> ex);
         }
     }
 
     @Transactional
-    public OrderResponseDTO cancelOrder(Long id) {
+    public OrderResponseDTO cancelOrder(Long id, String email) {
         Order order = orderRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
+        verifyOwnership(order, email);
 
         if (order.getStatus() == OrderStatus.CONFIRMED) {
+            // restoreStock clears the persistence context, so update the order first.
+            order.setStatus(OrderStatus.CANCELLED);
             for (OrderItem item : order.getItems()) {
                 productRepository.restoreStock(item.getProduct().getId(), item.getQuantity());
             }
-            order.setStatus(OrderStatus.CANCELLED);
         }
 
         return toResponseDTO(order);
@@ -146,5 +160,17 @@ public class OrderService {
             order.getCreatedAt(),
             items
         );
+    }
+
+    private Long findUserId(String email) {
+        return userRepository.findByEmailIgnoreCase(email)
+            .map(user -> user.getId())
+            .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    }
+
+    private void verifyOwnership(Order order, String email) {
+        if (!order.getUser().getEmail().equalsIgnoreCase(email)) {
+            throw new org.springframework.security.access.AccessDeniedException("You do not own this order");
+        }
     }
 }

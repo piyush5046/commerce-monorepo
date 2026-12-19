@@ -3,13 +3,13 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 jobs:
   backend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: commerce-api
+
     services:
       mysql:
         image: mysql:8.4
@@ -19,34 +19,44 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h localhost -proot"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-          cache: maven
+          java-version: "21"
+
       - name: Run Spring Boot tests
+        working-directory: commerce-api
         env:
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/commerce_db
           DB_USERNAME: root
           DB_PASSWORD: root
+          JWT_SECRET: ci-only-jwt-secret-never-use-in-production-32bytes-minimum
+          JWT_EXPIRATION_HOURS: "24"
         run: ./mvnw test
 
   frontend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: npm
+          node-version: "22"
+          cache: "npm"
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run build
+
+      - name: Install and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build

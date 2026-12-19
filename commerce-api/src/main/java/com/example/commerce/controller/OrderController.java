@@ -5,6 +5,7 @@ import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.service.OrderService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.security.Principal;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -28,28 +29,29 @@ public class OrderController {
     }
 
     @GetMapping
-    public List<OrderResponseDTO> listOrders() {
-        return orderService.getAllOrders();
+    public List<OrderResponseDTO> listOrders(Principal principal) {
+        return orderService.getAllOrders(principal.getName());
     }
 
     @GetMapping("/{id}")
-    public OrderResponseDTO getOrder(@PathVariable Long id) {
-        return orderService.getOrderById(id);
+    public OrderResponseDTO getOrder(@PathVariable Long id, Principal principal) {
+        return orderService.getOrderById(id, principal.getName());
     }
 
     @PostMapping
     public ResponseEntity<OrderResponseDTO> createOrder(
         @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-        @Valid @RequestBody CreateOrderRequestDTO request
+        @Valid @RequestBody CreateOrderRequestDTO request,
+        Principal principal
     ) {
-        OrderResponseDTO created = orderService.createOrder(idempotencyKey, request);
+        OrderResponseDTO created = orderService.createOrder(idempotencyKey, request, principal.getName());
         return ResponseEntity
             .created(URI.create("/api/orders/" + created.id()))
             .body(created);
     }
 
     @PostMapping("/{id}/cancel")
-    public OrderResponseDTO cancelOrder(@PathVariable Long id) {
-        return orderService.cancelOrder(id);
+    public OrderResponseDTO cancelOrder(@PathVariable Long id, Principal principal) {
+        return orderService.cancelOrder(id, principal.getName());
     }
 }

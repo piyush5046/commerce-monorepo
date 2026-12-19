@@ -6,10 +6,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
@@ -25,7 +27,11 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:h2:mem:orders_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
 @AutoConfigureMockMvc
 @Transactional
 class OrderCheckoutIntegrationTest {
@@ -41,6 +47,7 @@ class OrderCheckoutIntegrationTest {
 
     @Test
     void shouldSupportIdempotentReplayAndStockRestorationOnCancel() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = productService.createProduct(
             new ProductRequestDTO(
                 "ORD-SKU-" + System.nanoTime(),
@@ -59,6 +66,7 @@ class OrderCheckoutIntegrationTest {
         // 1. First checkout -> 201 Created, stock drops 10 -> 7
         MvcResult firstResult = mockMvc.perform(post("/api/orders")
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", "Bearer " + customer.token())
                 .header("Idempotency-Key", idempotencyKey)
                 .content(body))
             .andExpect(status().isCreated())
@@ -75,6 +83,7 @@ class OrderCheckoutIntegrationTest {
         // 2. Replay with same Idempotency-Key -> same orderNumber, stock stays 7
         mockMvc.perform(post("/api/orders")
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", "Bearer " + customer.token())
                 .header("Idempotency-Key", idempotencyKey)
                 .content(body))
             .andExpect(status().isCreated())
@@ -83,7 +92,16 @@ class OrderCheckoutIntegrationTest {
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(7);
 
         // 3. Cancel order -> CANCELLED, stock restored 7 -> 10
-        mockMvc.perform(post("/api/orders/{id}/cancel", firstOrder.id()))
+        mockMvc.perform(post("/api/orders/{id}/cancel", firstOrder.id())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value(OrderStatus.CANCELLED.name()));
+
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(10);
+
+        // Repeating cancellation must not restore the same quantity again.
+        mockMvc.perform(post("/api/orders/{id}/cancel", firstOrder.id())
+                .header("Authorization", "Bearer " + customer.token()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value(OrderStatus.CANCELLED.name()));
 
@@ -92,6 +110,7 @@ class OrderCheckoutIntegrationTest {
 
     @Test
     void shouldReturn409ConflictAndRollbackStockWhenInsufficient() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = productService.createProduct(
             new ProductRequestDTO(
                 "LOW-SKU-" + System.nanoTime(),
@@ -107,11 +126,25 @@ class OrderCheckoutIntegrationTest {
 
         mockMvc.perform(post("/api/orders")
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", "Bearer " + customer.token())
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content(objectMapper.writeValueAsString(request)))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.status").value(409));
 
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(2);
+    }
+
+    private AuthResponseDTO registerCustomer() throws Exception {
+        RegisterRequestDTO request = new RegisterRequestDTO(
+            "checkout-" + UUID.randomUUID() + "@example.com",
+            "Password123!"
+        );
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readValue(result.getResponse().getContentAsString(), AuthResponseDTO.class);
     }
 }
