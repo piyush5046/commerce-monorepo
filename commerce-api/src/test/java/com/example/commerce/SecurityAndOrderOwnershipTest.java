@@ -1,0 +1,174 @@
+package com.example.commerce;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.example.commerce.dto.AuthResponseDTO;
+import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.dto.OrderItemRequestDTO;
+import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.Product;
+import com.example.commerce.entity.Role;
+import com.example.commerce.entity.User;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.security.JwtService;
+import tools.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:h2:mem:security_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
+@AutoConfigureMockMvc
+@Transactional
+class SecurityAndOrderOwnershipTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JwtService jwtService;
+
+    @Test
+    void shouldReturn401WhenAccessingOrdersWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/orders"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldReturn403WhenCustomerCreatesProduct() throws Exception {
+        AuthResponseDTO customer = registerUser("customer-" + UUID.randomUUID() + "@example.com");
+
+        String productJson = """
+            {
+              "sku": "FORBIDDEN-SKU-1",
+              "name": "Unauthorized Item",
+              "price": 29.99,
+              "stockQuantity": 5
+            }
+            """;
+
+        mockMvc.perform(post("/api/products")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(productJson))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldIsolateOrdersBetweenUserAAndUserB() throws Exception {
+        Product product = new Product();
+        product.setSku("OWN-SKU-" + System.nanoTime());
+        product.setName("Desk Mat");
+        product.setPrice(new BigDecimal("25.00"));
+        product.setStockQuantity(10);
+        product = productRepository.saveAndFlush(product);
+
+        AuthResponseDTO userA = registerUser("user-a-" + UUID.randomUUID() + "@example.com");
+        AuthResponseDTO userB = registerUser("user-b-" + UUID.randomUUID() + "@example.com");
+
+        CreateOrderRequestDTO orderRequest = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(product.getId(), 2))
+        );
+
+        // User A creates an order
+        MvcResult createResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", "Bearer " + userA.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(orderRequest)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.totalAmount").value(50.00))
+            .andReturn();
+
+        OrderResponseDTO userAOrder = objectMapper.readValue(
+            createResult.getResponse().getContentAsString(),
+            OrderResponseDTO.class
+        );
+
+        // User B calling GET /api/orders/{id} for User A's order receives 403 Forbidden
+        mockMvc.perform(get("/api/orders/{id}", userAOrder.id())
+                .header("Authorization", "Bearer " + userB.token()))
+            .andExpect(status().isForbidden());
+
+        // User B calling GET /api/orders does not include User A's order
+        MvcResult listResult = mockMvc.perform(get("/api/orders")
+                .header("Authorization", "Bearer " + userB.token()))
+            .andExpect(status().isOk())
+            .andReturn();
+
+        OrderResponseDTO[] userBOrders = objectMapper.readValue(
+            listResult.getResponse().getContentAsString(),
+            OrderResponseDTO[].class
+        );
+
+        assertThat(userBOrders)
+            .extracting(OrderResponseDTO::id)
+            .doesNotContain(userAOrder.id());
+    }
+
+    @Test
+    void shouldAllowAdminToCreateProduct() throws Exception {
+        User admin = new User();
+        admin.setEmail("admin-" + UUID.randomUUID() + "@example.com");
+        admin.setPasswordHash("$2a$10$notusedinjwttestonlyhashplaceholder123456789012345678");
+        admin.setRole(Role.ADMIN);
+        admin = userRepository.saveAndFlush(admin);
+
+        String adminToken = jwtService.generateToken(admin);
+
+        String productJson = """
+            {
+              "sku": "ADMIN-SKU-%s",
+              "name": "Admin Item",
+              "price": 49.99,
+              "stockQuantity": 15
+            }
+            """.formatted(System.nanoTime());
+
+        mockMvc.perform(post("/api/products")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(productJson))
+            .andExpect(status().isCreated());
+    }
+
+    private AuthResponseDTO registerUser(String email) throws Exception {
+        RegisterRequestDTO req = new RegisterRequestDTO(email, "Password123!");
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        return objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            AuthResponseDTO.class
+        );
+    }
+}

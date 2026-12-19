@@ -1,12 +1,13 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
 import { CreateOrderRequest, OrderResponse } from '../models/order.model';
 
 @Injectable({ providedIn: 'root' })
 export class OrderService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:8080/api/orders';
+  private readonly apiUrl = `${environment.apiBaseUrl}/orders`;
 
   createOrder(payload: CreateOrderRequest, idempotencyKey: string): Observable<OrderResponse> {
     const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });

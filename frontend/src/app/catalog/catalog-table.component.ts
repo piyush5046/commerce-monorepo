@@ -1,5 +1,6 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
+import { AuthService } from '../auth/auth.service';
 import { Product, ProductRequest } from '../models/product.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
@@ -12,11 +13,13 @@ import { ProductFormComponent } from './product-form.component';
   template: `
     <h2>Products</h2>
 
-    <app-product-form
-      [editingProduct]="editingProduct()"
-      (save)="onSave($event)"
-      (cancelEdit)="editingProduct.set(null)"
-    />
+    @if (auth.isAdmin()) {
+      <app-product-form
+        [editingProduct]="editingProduct()"
+        (save)="onSave($event)"
+        (cancelEdit)="editingProduct.set(null)"
+      />
+    }
 
     @if (errorMessage()) {
       <p style="color:#b91c1c;">{{ errorMessage() }}</p>
@@ -47,8 +50,10 @@ import { ProductFormComponent } from './product-form.component';
               >
                 Add to Cart
               </button>
-              <button type="button" (click)="editingProduct.set(product)">Edit</button>
-              <button type="button" (click)="onDelete(product.id)">Delete</button>
+              @if (auth.isAdmin()) {
+                <button type="button" (click)="editingProduct.set(product)">Edit</button>
+                <button type="button" (click)="onDelete(product.id)">Delete</button>
+              }
             </td>
           </tr>
         } @empty {
@@ -63,6 +68,7 @@ import { ProductFormComponent } from './product-form.component';
 export class CatalogTableComponent implements OnInit {
   private readonly productService = inject(ProductService);
   readonly cart = inject(CartService);
+  readonly auth = inject(AuthService);
 
   readonly products = signal<Product[]>([]);
   readonly editingProduct = signal<Product | null>(null);

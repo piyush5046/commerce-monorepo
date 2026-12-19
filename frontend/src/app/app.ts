@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { AuthService } from './auth/auth.service';
 import { CartService } from './services/cart.service';
 
 @Component({
@@ -7,10 +8,18 @@ import { CartService } from './services/cart.service';
   standalone: true,
   imports: [RouterLink, RouterOutlet],
   template: `
-    <nav style="display:flex; gap:16px; margin-bottom:16px;">
+    <nav style="display:flex; gap:16px; align-items:center; margin-bottom:16px;">
       <a routerLink="/">Catalog</a>
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
       <a routerLink="/orders">Orders</a>
+
+      @if (auth.isAuthenticated()) {
+        <span style="margin-left:auto;">{{ auth.email() }} ({{ auth.role() }})</span>
+        <button type="button" (click)="logout()">Logout</button>
+      } @else {
+        <a routerLink="/login" style="margin-left:auto;">Login</a>
+        <a routerLink="/register">Register</a>
+      }
     </nav>
     <main>
       <router-outlet />
@@ -19,4 +28,11 @@ import { CartService } from './services/cart.service';
 })
 export class App {
   readonly cart = inject(CartService);
+  readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+
+  logout(): void {
+    this.auth.logout();
+    this.router.navigate(['/login']);
+  }
 }
