@@ -39,7 +39,7 @@ jobs:
           SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/commerce_db
           DB_USERNAME: root
           DB_PASSWORD: root
-          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          JWT_SECRET: ci-only-jwt-secret-never-use-in-production-32bytes-minimum
           JWT_EXPIRATION_HOURS: "24"
         run: ./mvnw test
 
@@ -51,7 +51,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
