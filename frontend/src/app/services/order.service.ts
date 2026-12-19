@@ -1,0 +1,23 @@
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { Observable } from 'rxjs';
+import { CreateOrderRequest, OrderResponse } from '../models/order.model';
+
+@Injectable({ providedIn: 'root' })
+export class OrderService {
+  private readonly http = inject(HttpClient);
+  private readonly apiUrl = 'http://localhost:8080/api/orders';
+
+  createOrder(payload: CreateOrderRequest, idempotencyKey: string): Observable<OrderResponse> {
+    const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
+    return this.http.post<OrderResponse>(this.apiUrl, payload, { headers });
+  }
+
+  getOrders(): Observable<OrderResponse[]> {
+    return this.http.get<OrderResponse[]>(this.apiUrl);
+  }
+
+  cancelOrder(id: number): Observable<OrderResponse> {
+    return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
+  }
+}

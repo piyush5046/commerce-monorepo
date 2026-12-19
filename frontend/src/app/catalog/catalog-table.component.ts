@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { Product, ProductRequest } from '../models/product.model';
+import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
 import { ProductFormComponent } from './product-form.component';
 
@@ -38,7 +39,14 @@ import { ProductFormComponent } from './product-form.component';
             <td>{{ product.name }}</td>
             <td>{{ product.price | currency }}</td>
             <td>{{ product.stockQuantity }}</td>
-            <td>
+            <td style="display:flex; gap:6px;">
+              <button
+                type="button"
+                [disabled]="product.stockQuantity <= 0"
+                (click)="cart.addProduct(product)"
+              >
+                Add to Cart
+              </button>
               <button type="button" (click)="editingProduct.set(product)">Edit</button>
               <button type="button" (click)="onDelete(product.id)">Delete</button>
             </td>
@@ -54,6 +62,7 @@ import { ProductFormComponent } from './product-form.component';
 })
 export class CatalogTableComponent implements OnInit {
   private readonly productService = inject(ProductService);
+  readonly cart = inject(CartService);
 
   readonly products = signal<Product[]>([]);
   readonly editingProduct = signal<Product | null>(null);
