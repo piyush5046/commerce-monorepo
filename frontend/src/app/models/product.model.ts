@@ -7,3 +7,10 @@ export interface Product {
   price: number;
   stockQuantity: number;
 }
+
+export interface ProductRequest {
+  sku: string;
+  name: string;
+  price: number;
+  stockQuantity: number;
+}
