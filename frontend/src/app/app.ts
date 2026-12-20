@@ -13,6 +13,10 @@ import { CartService } from './services/cart.service';
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
       <a routerLink="/orders">Orders</a>
 
+      @if (auth.isAdmin()) {
+        <a routerLink="/admin/orders">Admin Orders</a>
+      }
+
       @if (auth.isAuthenticated()) {
         <span style="margin-left:auto;">{{ auth.email() }} ({{ auth.role() }})</span>
         <button type="button" (click)="logout()">Logout</button>

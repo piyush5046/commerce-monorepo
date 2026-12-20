@@ -21,4 +21,10 @@ export class OrderService {
   cancelOrder(id: number): Observable<OrderResponse> {
     return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
   }
+
+  updateOrderStatus(id: number, status: OrderStatus): Observable<OrderResponse> {
+    return this.http.patch<OrderResponse>(`${this.apiUrl}/${id}/status`, { status });
+  }
 }
+
+export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';

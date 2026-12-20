@@ -23,7 +23,7 @@ export interface OrderResponse {
   id: number;
   orderNumber: string;
   idempotencyKey: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+  status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   totalAmount: number;
   createdAt: string;
   items: OrderItemResponse[];

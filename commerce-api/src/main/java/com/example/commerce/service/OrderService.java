@@ -8,7 +8,9 @@ import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderItem;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.User;
 import com.example.commerce.exception.InsufficientStockException;
+import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.ProductRepository;
@@ -19,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,24 +44,33 @@ public class OrderService {
         this.userRepository = userRepository;
     }
 
-    public List<OrderResponseDTO> getAllOrders(String email) {
-        Long userId = findUserId(email);
-        return orderRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
+    public List<OrderResponseDTO> getAllOrders(Authentication auth) {
+        User user = resolveUser(auth);
+        List<Order> orders = isAdmin(auth)
+            ? orderRepository.findAllByOrderByCreatedAtDesc()
+            : orderRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        return orders.stream()
             .map(this::toResponseDTO)
             .toList();
     }
 
-    public OrderResponseDTO getOrderById(Long id, String email) {
+    public OrderResponseDTO getOrderById(Long id, Authentication auth) {
+        User user = resolveUser(auth);
         Order order = orderRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
-        verifyOwnership(order, email);
+        if (!isAdmin(auth) && !order.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException("You do not have access to this order");
+        }
         return toResponseDTO(order);
     }
 
     @Transactional
-    public OrderResponseDTO createOrder(String idempotencyKey, CreateOrderRequestDTO request, String email) {
-        var user = userRepository.findByEmailIgnoreCase(email)
-            .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    public OrderResponseDTO createOrder(
+        Authentication auth,
+        String idempotencyKey,
+        CreateOrderRequestDTO request
+    ) {
+        User user = resolveUser(auth);
         String normalizedKey = (idempotencyKey == null || idempotencyKey.isBlank())
             ? UUID.randomUUID().toString()
             : idempotencyKey.trim();
@@ -123,20 +136,84 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponseDTO cancelOrder(Long id, String email) {
-        Order order = orderRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
-        verifyOwnership(order, email);
-
-        if (order.getStatus() == OrderStatus.CONFIRMED) {
-            // restoreStock clears the persistence context, so update the order first.
-            order.setStatus(OrderStatus.CANCELLED);
-            for (OrderItem item : order.getItems()) {
-                productRepository.restoreStock(item.getProduct().getId(), item.getQuantity());
-            }
+    public OrderResponseDTO updateOrderStatus(Long id, OrderStatus newStatus, Authentication auth) {
+        if (!isAdmin(auth)) {
+            throw new AccessDeniedException("Only administrators can update order status");
         }
 
-        return toResponseDTO(order);
+        Order order = orderRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
+
+        validateTransition(order.getStatus(), newStatus);
+
+        if (newStatus == OrderStatus.CANCELLED) {
+            restoreStockAndCancel(order);
+        } else {
+            order.setStatus(newStatus);
+        }
+
+        return toResponseDTO(orderRepository.save(order));
+    }
+
+    @Transactional
+    public OrderResponseDTO cancelOrder(Long id, Authentication auth) {
+        User user = resolveUser(auth);
+        Order order = orderRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
+        if (!isAdmin(auth) && !order.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException("You cannot cancel another user's order");
+        }
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            return toResponseDTO(order);
+        }
+
+        if (order.getStatus() == OrderStatus.DELIVERED) {
+            throw new InvalidOrderStatusException(
+                "Cannot cancel order from status " + order.getStatus()
+            );
+        }
+
+        restoreStockAndCancel(order);
+        return toResponseDTO(orderRepository.save(order));
+    }
+
+    private void restoreStockAndCancel(Order order) {
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            return;
+        }
+        order.setStatus(OrderStatus.CANCELLED);
+        for (OrderItem item : order.getItems()) {
+            productRepository.restoreStock(item.getProduct().getId(), item.getQuantity());
+        }
+    }
+
+    private void validateTransition(OrderStatus current, OrderStatus target) {
+        boolean valid = switch (current) {
+            case PENDING -> target == OrderStatus.CONFIRMED || target == OrderStatus.CANCELLED;
+            case CONFIRMED -> target == OrderStatus.SHIPPED || target == OrderStatus.CANCELLED;
+            case SHIPPED -> target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED;
+            case DELIVERED, CANCELLED -> false;
+        };
+
+        if (!valid) {
+            throw new InvalidOrderStatusException(
+                "Invalid order status transition: " + current + " -> " + target
+            );
+        }
+    }
+
+    private User resolveUser(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return userRepository.findByEmailIgnoreCase(auth.getName())
+            .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+    }
+
+    private boolean isAdmin(Authentication auth) {
+        return auth != null && auth.getAuthorities().stream()
+            .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
     private OrderResponseDTO toResponseDTO(Order order) {
@@ -160,17 +237,5 @@ public class OrderService {
             order.getCreatedAt(),
             items
         );
-    }
-
-    private Long findUserId(String email) {
-        return userRepository.findByEmailIgnoreCase(email)
-            .map(user -> user.getId())
-            .orElseThrow(() -> new ResourceNotFoundException("User not found"));
-    }
-
-    private void verifyOwnership(Order order, String email) {
-        if (!order.getUser().getEmail().equalsIgnoreCase(email)) {
-            throw new org.springframework.security.access.AccessDeniedException("You do not own this order");
-        }
     }
 }

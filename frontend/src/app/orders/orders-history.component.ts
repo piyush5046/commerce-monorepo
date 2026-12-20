@@ -35,7 +35,7 @@ import { OrderService } from '../services/order.service';
               </ul>
             </td>
             <td>
-              @if (order.status === 'CONFIRMED') {
+              @if (order.status === 'CONFIRMED' || order.status === 'SHIPPED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
             </td>
