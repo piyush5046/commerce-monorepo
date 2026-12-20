@@ -2,6 +2,7 @@ package com.example.commerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,9 +12,11 @@ import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
+import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
@@ -53,6 +56,9 @@ class SecurityAndOrderOwnershipTest {
 
     @Autowired
     private JwtService jwtService;
+
+    @Autowired
+    private OrderRepository orderRepository;
 
     @Test
     void shouldReturn401WhenAccessingOrdersWithoutToken() throws Exception {
@@ -156,6 +162,110 @@ class SecurityAndOrderOwnershipTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(productJson))
             .andExpect(status().isCreated());
+    }
+
+    @Test
+    void shouldAllowAdminLifecycleAndRejectInvalidTransition() throws Exception {
+        Product product = new Product();
+        product.setSku("ADMIN-LIFE-SKU-" + System.nanoTime());
+        product.setName("Lifecycle Item");
+        product.setPrice(new BigDecimal("20.00"));
+        product.setStockQuantity(5);
+        product = productRepository.saveAndFlush(product);
+
+        AuthResponseDTO customer = registerUser("lifecycle-" + UUID.randomUUID() + "@example.com");
+        CreateOrderRequestDTO request = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(product.getId(), 2))
+        );
+
+        MvcResult createResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        OrderResponseDTO order = objectMapper.readValue(
+            createResult.getResponse().getContentAsString(),
+            OrderResponseDTO.class
+        );
+
+        User admin = new User();
+        admin.setEmail("admin-life-" + UUID.randomUUID() + "@example.com");
+        admin.setPasswordHash("$2a$10$notusedinjwttestonlyhashplaceholder123456789012345678");
+        admin.setRole(Role.ADMIN);
+        admin = userRepository.saveAndFlush(admin);
+        String adminToken = jwtService.generateToken(admin);
+
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SHIPPED\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SHIPPED"));
+
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"CONFIRMED\"}"))
+            .andExpect(status().isConflict());
+
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"DELIVERED\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("DELIVERED"));
+    }
+
+    @Test
+    void shouldRejectCustomerStatusUpdateAndRestoreStockWhenCancelled() throws Exception {
+        Product product = new Product();
+        product.setSku("CANCEL-SKU-" + System.nanoTime());
+        product.setName("Cancel Item");
+        product.setPrice(new BigDecimal("12.00"));
+        product.setStockQuantity(7);
+        product = productRepository.saveAndFlush(product);
+
+        AuthResponseDTO customer = registerUser("cancel-" + UUID.randomUUID() + "@example.com");
+        CreateOrderRequestDTO request = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(product.getId(), 3))
+        );
+
+        MvcResult createResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        OrderResponseDTO order = objectMapper.readValue(
+            createResult.getResponse().getContentAsString(),
+            OrderResponseDTO.class
+        );
+
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SHIPPED\"}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/orders/{id}/cancel", order.id())
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        Product reloaded = productRepository.findById(product.getId()).orElseThrow();
+        assertThat(reloaded.getStockQuantity()).isEqualTo(7);
+
+        mockMvc.perform(post("/api/orders/{id}/cancel", order.id())
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CANCELLED"));
     }
 
     private AuthResponseDTO registerUser(String email) throws Exception {

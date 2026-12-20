@@ -1,10 +1,12 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './auth/auth.guard';
+import { adminGuard } from './auth/admin.guard';
 import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { CatalogTableComponent } from './catalog/catalog-table.component';
 import { CheckoutComponent } from './checkout/checkout.component';
 import { OrdersHistoryComponent } from './orders/orders-history.component';
+import { AdminOrdersComponent } from './orders/admin-orders.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -12,5 +14,6 @@ export const routes: Routes = [
   { path: 'register', component: RegisterComponent },
   { path: 'checkout', component: CheckoutComponent, canActivate: [authGuard] },
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },
+  { path: 'admin/orders', component: AdminOrdersComponent, canActivate: [adminGuard] },
   { path: '**', redirectTo: '' },
 ];

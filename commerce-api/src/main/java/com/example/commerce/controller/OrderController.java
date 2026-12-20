@@ -2,15 +2,17 @@ package com.example.commerce.controller;
 
 import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
 import com.example.commerce.service.OrderService;
 import jakarta.validation.Valid;
 import java.net.URI;
-import java.security.Principal;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -29,29 +31,38 @@ public class OrderController {
     }
 
     @GetMapping
-    public List<OrderResponseDTO> listOrders(Principal principal) {
-        return orderService.getAllOrders(principal.getName());
+    public List<OrderResponseDTO> listOrders(Authentication auth) {
+        return orderService.getAllOrders(auth);
     }
 
     @GetMapping("/{id}")
-    public OrderResponseDTO getOrder(@PathVariable Long id, Principal principal) {
-        return orderService.getOrderById(id, principal.getName());
+    public OrderResponseDTO getOrder(@PathVariable Long id, Authentication auth) {
+        return orderService.getOrderById(id, auth);
     }
 
     @PostMapping
     public ResponseEntity<OrderResponseDTO> createOrder(
+        Authentication auth,
         @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-        @Valid @RequestBody CreateOrderRequestDTO request,
-        Principal principal
+        @Valid @RequestBody CreateOrderRequestDTO request
     ) {
-        OrderResponseDTO created = orderService.createOrder(idempotencyKey, request, principal.getName());
+        OrderResponseDTO created = orderService.createOrder(auth, idempotencyKey, request);
         return ResponseEntity
             .created(URI.create("/api/orders/" + created.id()))
             .body(created);
     }
 
     @PostMapping("/{id}/cancel")
-    public OrderResponseDTO cancelOrder(@PathVariable Long id, Principal principal) {
-        return orderService.cancelOrder(id, principal.getName());
+    public OrderResponseDTO cancelOrder(@PathVariable Long id, Authentication auth) {
+        return orderService.cancelOrder(id, auth);
+    }
+
+    @PatchMapping("/{id}/status")
+    public OrderResponseDTO updateOrderStatus(
+        @PathVariable Long id,
+        @Valid @RequestBody UpdateOrderStatusRequestDTO request,
+        Authentication auth
+    ) {
+        return orderService.updateOrderStatus(id, request.status(), auth);
     }
 }
