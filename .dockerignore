@@ -1,0 +1,7 @@
+.git
+.metadata
+**/node_modules
+**/dist
+**/target
+**/.angular
+**/.env

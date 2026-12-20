@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: commerce-app
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/products
+    envVars:
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRATION_HOURS
+        value: "24"
