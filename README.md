@@ -1,5 +1,17 @@
 # Commerce Monorepo
 
-- `backend/`: Spring Boot REST API (`http://localhost:8080/api/products`)
+- `commerce-api/`: Spring Boot REST API (`http://localhost:8080/api/products`)
 - `frontend/`: Angular UI (`http://localhost:4200`)
 - Database: MySQL (`commerce_db`)
+
+## Continuous deployment
+
+Production deploys to Render from `main` after both CI jobs pass. The Render Docker service serves the Angular build and Spring Boot API from one origin, so the production frontend uses `/api` without a separate CORS origin.
+
+1. Create a production MySQL database reachable by Render. Supply its JDBC URL (including `jdbc:mysql://`, database name, and any required SSL parameters), username, and password when creating the Render Blueprint from `render.yaml`.
+2. Create the Render service from this repository's Blueprint. Render builds the root `Dockerfile`; the Spring Boot application runs Flyway migrations at startup.
+3. Ensure the service has `SPRING_DATASOURCE_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a strong `JWT_SECRET` of at least 32 bytes. `JWT_EXPIRATION_HOURS` defaults to 24.
+4. After the first successful deployment, create a Render deploy hook for the service and add its URL as the GitHub Actions repository secret `RENDER_DEPLOY_HOOK` (Settings → Secrets and variables → Actions).
+5. Merge a change to `main`. The `deploy` job runs only after backend and frontend CI succeeds and calls the Render deploy hook.
+
+Do not commit production database credentials, JWT secrets, or deploy-hook URLs. Verify the app's health at `/api/products` and confirm database migrations succeeded in the Render logs.

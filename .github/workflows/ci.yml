@@ -60,3 +60,20 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  deploy:
+    name: Deploy production
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+    steps:
+      - name: Trigger Render deployment
+        if: env.RENDER_DEPLOY_HOOK != ''
+        run: |
+          curl --fail --show-error --silent --request POST "$RENDER_DEPLOY_HOOK"
+
+      - name: Report deployment not configured
+        if: env.RENDER_DEPLOY_HOOK == ''
+        run: echo "Skipping deployment; configure the RENDER_DEPLOY_HOOK GitHub Actions secret."
