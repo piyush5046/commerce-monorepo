@@ -36,6 +36,7 @@ public class PaymentService {
     private final PaymentProvider paymentProvider;
     private final StripeWebhookService stripeWebhookService;
     private final OrderCancellationFinalizer cancellationFinalizer;
+    private final NotificationOutboxService notificationOutboxService;
     private final EntityManager entityManager;
     private final String returnBaseUrl;
     private final String currency;
@@ -48,6 +49,7 @@ public class PaymentService {
         PaymentProvider paymentProvider,
         StripeWebhookService stripeWebhookService,
         OrderCancellationFinalizer cancellationFinalizer,
+        NotificationOutboxService notificationOutboxService,
         EntityManager entityManager,
         @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl,
         @Value("${app.stripe.currency:usd}") String currency
@@ -59,6 +61,7 @@ public class PaymentService {
         this.paymentProvider = paymentProvider;
         this.stripeWebhookService = stripeWebhookService;
         this.cancellationFinalizer = cancellationFinalizer;
+        this.notificationOutboxService = notificationOutboxService;
         this.entityManager = entityManager;
         this.returnBaseUrl = returnBaseUrl;
         this.currency = currency.toLowerCase(Locale.ROOT);
@@ -129,7 +132,9 @@ public class PaymentService {
         payment.setCheckoutUrl(result.checkoutUrl());
         payment.setStatus(result.status());
 
-        return toResponse(paymentRepository.save(payment));
+        Payment savedPayment = paymentRepository.save(payment);
+        notificationOutboxService.enqueuePaymentStatus(savedPayment);
+        return toResponse(savedPayment);
     }
 
     @Transactional(readOnly = true)
@@ -159,6 +164,9 @@ public class PaymentService {
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Payment not found for Stripe Checkout Session: " + event.sessionId()
             ));
+        orderRepository.findByIdForUpdate(payment.getOrder().getId())
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found for Stripe Checkout Session."));
+        entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
 
         long expectedAmountMinor = payment.getAmount().movePointRight(2).longValueExact();
         if (!"STRIPE".equalsIgnoreCase(payment.getPaymentMethod())
@@ -175,6 +183,7 @@ public class PaymentService {
                 payment.setPaymentIntentReference(event.paymentIntentReference());
             }
             paymentRepository.save(payment);
+            notificationOutboxService.enqueuePaymentStatus(payment);
         }
     }
 
@@ -209,6 +218,7 @@ public class PaymentService {
         }
         payment.setStatus(result.status());
         paymentRepository.save(payment);
+        notificationOutboxService.enqueuePaymentStatus(payment);
         return result.status();
     }
 
@@ -249,6 +259,7 @@ public class PaymentService {
         payment.setRefundReference(event.refundReference());
         payment.setStatus(event.status());
         paymentRepository.save(payment);
+        notificationOutboxService.enqueuePaymentStatus(payment);
         Order order = payment.getOrder();
         if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED) {
             if (event.status() == PaymentStatus.REFUNDED) {
