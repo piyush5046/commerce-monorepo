@@ -9,6 +9,12 @@ import { OrderService } from '../services/order.service';
   imports: [CurrencyPipe, DatePipe],
   template: `
     <h2>Orders History</h2>
+    @if (message()) {
+      <p>{{ message() }}</p>
+    }
+    @if (error()) {
+      <p style="color: red">{{ error() }}</p>
+    }
     <table border="1" cellpadding="8">
       <thead>
         <tr>
@@ -62,7 +68,7 @@ import { OrderService } from '../services/order.service';
               }
             </td>
             <td>
-              @if (order.status === 'CONFIRMED' || order.status === 'SHIPPED') {
+              @if (order.status === 'CONFIRMED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
             </td>
@@ -77,6 +83,8 @@ import { OrderService } from '../services/order.service';
 export class OrdersHistoryComponent implements OnInit {
   private readonly orderService = inject(OrderService);
   readonly orders = signal<OrderResponse[]>([]);
+  readonly message = signal<string | null>(null);
+  readonly error = signal<string | null>(null);
 
   ngOnInit(): void {
     this.reload();
@@ -89,8 +97,18 @@ export class OrdersHistoryComponent implements OnInit {
   }
 
   cancel(id: number): void {
+    this.error.set(null);
+    this.message.set(null);
     this.orderService.cancelOrder(id).subscribe({
-      next: () => this.reload(),
+      next: (order) => {
+        if (order.paymentStatus === 'REFUND_PENDING') {
+          this.message.set('Your refund is processing. The order will be cancelled when it is confirmed.');
+        } else if (order.paymentStatus === 'REFUND_FAILED') {
+          this.message.set('The refund could not be completed. Contact support for help.');
+        }
+        this.reload();
+      },
+      error: (error) => this.error.set(error.error?.message ?? 'Could not cancel this order.'),
     });
   }
 }

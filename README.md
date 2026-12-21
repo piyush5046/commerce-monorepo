@@ -10,7 +10,7 @@ Administrators can record a carrier and tracking number when shipping an order. 
 
 ## Stripe payments
 
-The API creates hosted Stripe Checkout sessions and updates payment status only from verified Stripe webhooks. Set `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENT_RETURN_URL_BASE` for the deployed app. Configure the Stripe endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, and `checkout.session.expired`.
+The API creates hosted Stripe Checkout sessions, supports full refunds for unshipped orders, and updates payment status only from verified Stripe webhooks. Set `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENT_RETURN_URL_BASE` for the deployed app. Configure the Stripe endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`, and `refund.failed`.
 
 For local development, set `PAYMENT_RETURN_URL_BASE=http://localhost:4200`, run `stripe listen --forward-to localhost:8080/api/payments/webhook`, and use the `whsec_...` secret printed by the CLI as `STRIPE_WEBHOOK_SECRET`. Use test-mode keys locally; `PAYMENT_PROVIDER=mock` is available for tests. Never commit payment secrets.
 

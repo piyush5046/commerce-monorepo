@@ -1,6 +1,7 @@
 package com.example.commerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,6 +12,7 @@ import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.Order;
+import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
@@ -116,6 +118,77 @@ class PaymentIntegrationTest {
     }
 
     @Test
+    void shouldRefundPaidOrderOnCancellationAndKeepCancellationIdempotent() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = new Product();
+        product.setSku("REFUND-SKU-" + System.nanoTime());
+        product.setName("Refund Item");
+        product.setPrice(new BigDecimal("24.00"));
+        product.setStockQuantity(3);
+        product = productRepository.saveAndFlush(product);
+
+        OrderResponseDTO order = createOrder(customer, product.getId());
+        mockMvc.perform(post("/api/orders/{id}/payments", order.id())
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"MOCK_SUCCESS\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+
+        String cancelPath = "/api/orders/{id}/cancel";
+        mockMvc.perform(post(cancelPath, order.id())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CANCELLED"))
+            .andExpect(jsonPath("$.paymentStatus").value("REFUNDED"));
+
+        Payment refundedPayment = paymentRepository
+            .findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
+            .orElseThrow();
+        assertThat(refundedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(refundedPayment.getRefundReference()).isNotBlank();
+
+        mockMvc.perform(post(cancelPath, order.id())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CANCELLED"))
+            .andExpect(jsonPath("$.paymentStatus").value("REFUNDED"));
+        mockMvc.perform(get("/api/products/{id}", product.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.stockQuantity").value(3));
+    }
+
+    @Test
+    void shouldNotCancelOrderWhilePaymentIsPending() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = new Product();
+        product.setSku("PENDING-CANCEL-SKU-" + System.nanoTime());
+        product.setName("Pending Payment Item");
+        product.setPrice(new BigDecimal("18.00"));
+        product.setStockQuantity(2);
+        product = productRepository.saveAndFlush(product);
+
+        OrderResponseDTO orderResponse = createOrder(customer, product.getId());
+        Order order = orderRepository.findById(orderResponse.id()).orElseThrow();
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setAmount(order.getTotalAmount());
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setPaymentMethod("STRIPE");
+        payment.setProviderReference("cs_pending_" + UUID.randomUUID());
+        payment.setIdempotencyKey(UUID.randomUUID().toString());
+        paymentRepository.saveAndFlush(payment);
+
+        mockMvc.perform(post("/api/orders/{id}/cancel", order.getId())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/products/{id}", product.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.stockQuantity").value(1));
+    }
+
+    @Test
     void shouldAcceptSignedStripeWebhookAndProcessItIdempotently() throws Exception {
         AuthResponseDTO customer = registerUser();
         Product product = new Product();
@@ -150,6 +223,7 @@ class PaymentIntegrationTest {
                   "amount_total": 3000,
                   "client_reference_id": "%d",
                   "currency": "usd",
+                  "payment_intent": "pi_test_refund",
                   "payment_status": "paid"
                 }
               },
@@ -172,6 +246,8 @@ class PaymentIntegrationTest {
 
         assertThat(paymentRepository.findByProviderReference(sessionId).orElseThrow().getStatus())
             .isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(paymentRepository.findByProviderReference(sessionId).orElseThrow()
+            .getPaymentIntentReference()).isEqualTo("pi_test_refund");
 
         mockMvc.perform(post("/api/payments/webhook")
                 .header("Stripe-Signature", signature)
@@ -192,6 +268,49 @@ class PaymentIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mismatchedPayload))
             .andExpect(status().isBadRequest());
+
+        Payment paymentAwaitingRefund = paymentRepository.findByProviderReference(sessionId).orElseThrow();
+        paymentAwaitingRefund.setStatus(PaymentStatus.REFUND_PENDING);
+        paymentAwaitingRefund.setRefundReference("re_test_refund");
+        paymentRepository.saveAndFlush(paymentAwaitingRefund);
+
+        String refundPayload = """
+            {
+              "id": "evt_test_refund",
+              "object": "event",
+              "api_version": "%s",
+              "created": 1700000001,
+              "data": {
+                "object": {
+                  "id": "re_test_refund",
+                  "object": "refund",
+                  "amount": 3000,
+                  "currency": "usd",
+                  "payment_intent": "pi_test_refund",
+                  "status": "succeeded"
+                }
+              },
+              "livemode": false,
+              "pending_webhooks": 1,
+              "type": "refund.updated"
+            }
+            """.formatted(Stripe.API_VERSION);
+        String refundSignature = Webhook.Signature.generateSignatureHeader(
+            refundPayload,
+            "test_webhook_secret",
+            Instant.now().getEpochSecond()
+        );
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post("/api/payments/webhook")
+                    .header("Stripe-Signature", refundSignature)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(refundPayload))
+                .andExpect(status().isOk());
+        }
+        assertThat(paymentRepository.findByProviderReference(sessionId).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())
+            .isEqualTo(OrderStatus.CANCELLED);
     }
 
     @Test

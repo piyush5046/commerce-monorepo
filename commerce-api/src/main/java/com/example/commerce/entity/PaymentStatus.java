@@ -3,5 +3,8 @@ package com.example.commerce.entity;
 public enum PaymentStatus {
     PENDING,
     SUCCEEDED,
-    FAILED
+    FAILED,
+    REFUND_PENDING,
+    REFUNDED,
+    REFUND_FAILED
 }

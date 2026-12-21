@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 
 public interface PaymentProvider {
     PaymentResult createCheckoutSession(CheckoutRequest request);
+    RefundResult createRefund(RefundRequest request);
 
     record CheckoutRequest(
         Long orderId,
@@ -18,4 +19,18 @@ public interface PaymentProvider {
     ) {}
 
     record PaymentResult(PaymentStatus status, String providerReference, String checkoutUrl) {}
+
+    record RefundRequest(
+        String paymentIntentReference,
+        String checkoutSessionReference,
+        BigDecimal amount,
+        String currency,
+        String idempotencyKey
+    ) {}
+
+    record RefundResult(
+        PaymentStatus status,
+        String providerReference,
+        String paymentIntentReference
+    ) {}
 }

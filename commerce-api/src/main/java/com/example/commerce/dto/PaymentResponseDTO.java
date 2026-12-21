@@ -11,6 +11,7 @@ public record PaymentResponseDTO(
     String paymentMethod,
     String providerReference,
     String checkoutUrl,
+    String refundReference,
     BigDecimal amount,
     Instant createdAt
 ) {}

@@ -28,7 +28,7 @@ export interface OrderResponse {
   orderNumber: string;
   idempotencyKey: string;
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
-  paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | null;
+  paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'REFUND_FAILED' | null;
   totalAmount: number;
   createdAt: string;
   carrier?: string | null;

@@ -2,12 +2,16 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.PaymentResponseDTO;
 import com.example.commerce.entity.Order;
+import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,6 +30,8 @@ public class PaymentService {
     private final UserRepository userRepository;
     private final PaymentProvider paymentProvider;
     private final StripeWebhookService stripeWebhookService;
+    private final OrderCancellationFinalizer cancellationFinalizer;
+    private final EntityManager entityManager;
     private final String returnBaseUrl;
     private final String currency;
 
@@ -35,6 +41,8 @@ public class PaymentService {
         UserRepository userRepository,
         PaymentProvider paymentProvider,
         StripeWebhookService stripeWebhookService,
+        OrderCancellationFinalizer cancellationFinalizer,
+        EntityManager entityManager,
         @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl,
         @Value("${app.stripe.currency:usd}") String currency
     ) {
@@ -43,6 +51,8 @@ public class PaymentService {
         this.userRepository = userRepository;
         this.paymentProvider = paymentProvider;
         this.stripeWebhookService = stripeWebhookService;
+        this.cancellationFinalizer = cancellationFinalizer;
+        this.entityManager = entityManager;
         this.returnBaseUrl = returnBaseUrl;
         this.currency = currency.toLowerCase(Locale.ROOT);
     }
@@ -60,6 +70,9 @@ public class PaymentService {
         if (!order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You do not have access to this order");
         }
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new InvalidOrderStatusException("Cannot pay for a cancelled order.");
+        }
 
         var replay = paymentRepository.findByIdempotencyKey(key);
         if (replay.isPresent()) {
@@ -76,6 +89,12 @@ public class PaymentService {
         }
 
         var existing = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId);
+        if (existing.isPresent()
+            && (existing.get().getStatus() == PaymentStatus.REFUND_PENDING
+                || existing.get().getStatus() == PaymentStatus.REFUNDED
+                || existing.get().getStatus() == PaymentStatus.REFUND_FAILED)) {
+            throw new InvalidOrderStatusException("This payment is being refunded or has already been refunded.");
+        }
         if (existing.isPresent() && existing.get().getStatus() == PaymentStatus.SUCCEEDED) {
             return toResponse(existing.get());
         }
@@ -123,6 +142,10 @@ public class PaymentService {
     @Transactional
     public void handleStripeWebhook(String payload, String signature) {
         StripeWebhookService.VerifiedPaymentEvent event = stripeWebhookService.verify(payload, signature);
+        if (event.refundEvent()) {
+            handleRefundWebhook(event);
+            return;
+        }
         if (event.status() == null) return;
 
         Payment payment = paymentRepository.findByProviderReference(event.sessionId())
@@ -141,7 +164,86 @@ public class PaymentService {
 
         if (payment.getStatus() == PaymentStatus.PENDING) {
             payment.setStatus(event.status());
+            if (event.paymentIntentReference() != null && !event.paymentIntentReference().isBlank()) {
+                payment.setPaymentIntentReference(event.paymentIntentReference());
+            }
             paymentRepository.save(payment);
+        }
+    }
+
+    PaymentStatus refundPayment(Payment payment) {
+        if (payment.getStatus() == PaymentStatus.REFUND_PENDING
+            || payment.getStatus() == PaymentStatus.REFUNDED) {
+            return payment.getStatus();
+        }
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+            throw new InvalidOrderStatusException("Only a successful payment can be refunded.");
+        }
+
+        PaymentProvider.RefundResult result = paymentProvider.createRefund(new PaymentProvider.RefundRequest(
+            payment.getPaymentIntentReference(),
+            payment.getProviderReference(),
+            payment.getAmount(),
+            currency,
+            "commerce-refund-payment-" + payment.getId()
+        ));
+        if (result.status() != PaymentStatus.REFUND_PENDING
+            && result.status() != PaymentStatus.REFUNDED
+            && result.status() != PaymentStatus.REFUND_FAILED) {
+            throw new PaymentProviderException("Payment provider returned an invalid refund status.");
+        }
+        if (result.providerReference() == null || result.providerReference().isBlank()) {
+            throw new PaymentProviderException("Payment provider returned a refund without a reference.");
+        }
+
+        payment.setRefundReference(result.providerReference());
+        if (result.paymentIntentReference() != null) {
+            payment.setPaymentIntentReference(result.paymentIntentReference());
+        }
+        payment.setStatus(result.status());
+        paymentRepository.save(payment);
+        return result.status();
+    }
+
+    private void handleRefundWebhook(StripeWebhookService.VerifiedPaymentEvent event) {
+        if (event.paymentIntentReference() == null || event.paymentIntentReference().isBlank()
+            || event.refundReference() == null || event.refundReference().isBlank()
+            || event.amountMinor() == null
+            || !currency.equalsIgnoreCase(event.currency())) {
+            throw new InvalidPaymentWebhookException("Stripe refund webhook is missing required payment details.");
+        }
+
+        Payment payment = paymentRepository.findByPaymentIntentReference(event.paymentIntentReference())
+            .orElse(null);
+        if (payment == null) return;
+        orderRepository.findByIdForUpdate(payment.getOrder().getId())
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Order not found for Stripe PaymentIntent: " + event.paymentIntentReference()
+            ));
+        entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
+
+        if (payment.getRefundReference() != null
+            && !payment.getRefundReference().equals(event.refundReference())) {
+            return;
+        }
+
+        long expectedAmountMinor = payment.getAmount().movePointRight(2).longValueExact();
+        if (expectedAmountMinor != event.amountMinor()) {
+            throw new InvalidPaymentWebhookException("Stripe refund webhook does not match the stored payment.");
+        }
+        if (payment.getStatus() == PaymentStatus.REFUNDED || payment.getStatus() == PaymentStatus.REFUND_FAILED) {
+            return;
+        }
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED
+            && payment.getStatus() != PaymentStatus.REFUND_PENDING) {
+            throw new InvalidPaymentWebhookException("Stripe refund webhook does not match a refundable payment.");
+        }
+
+        payment.setRefundReference(event.refundReference());
+        payment.setStatus(event.status());
+        paymentRepository.save(payment);
+        if (event.status() == PaymentStatus.REFUNDED) {
+            cancellationFinalizer.cancelAndRestoreStock(payment.getOrder().getId());
         }
     }
 
@@ -162,6 +264,7 @@ public class PaymentService {
             payment.getPaymentMethod(),
             payment.getProviderReference(),
             payment.getCheckoutUrl(),
+            payment.getRefundReference(),
             payment.getAmount(),
             payment.getCreatedAt()
         );

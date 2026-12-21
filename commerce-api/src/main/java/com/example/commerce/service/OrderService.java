@@ -46,19 +46,25 @@ public class OrderService {
     private final UserRepository userRepository;
     private final ShippingAddressRepository addressRepository;
     private final PaymentRepository paymentRepository;
+    private final PaymentService paymentService;
+    private final OrderCancellationFinalizer cancellationFinalizer;
 
     public OrderService(
         OrderRepository orderRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
         ShippingAddressRepository addressRepository,
-        PaymentRepository paymentRepository
+        PaymentRepository paymentRepository,
+        PaymentService paymentService,
+        OrderCancellationFinalizer cancellationFinalizer
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.addressRepository = addressRepository;
         this.paymentRepository = paymentRepository;
+        this.paymentService = paymentService;
+        this.cancellationFinalizer = cancellationFinalizer;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -180,31 +186,30 @@ public class OrderService {
             throw new AccessDeniedException("Only administrators can update order status");
         }
 
-        Order order = orderRepository.findById(id)
+        Order order = orderRepository.findByIdForUpdate(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
 
         OrderStatus newStatus = request.status();
+        if (newStatus == OrderStatus.CANCELLED) {
+            return cancelOrder(id, auth);
+        }
         validateTransition(order.getStatus(), newStatus);
 
-        if (newStatus == OrderStatus.CANCELLED) {
-            restoreStockAndCancel(order);
-        } else {
-            if (newStatus == OrderStatus.SHIPPED) {
-                requireSuccessfulPayment(order);
-                if (request.carrier() == null || request.carrier().isBlank()
-                    || request.trackingNumber() == null || request.trackingNumber().isBlank()) {
-                    throw new InvalidOrderStatusException(
-                        "Carrier and tracking number are required before shipping."
-                    );
-                }
-                order.setCarrier(request.carrier().trim());
-                order.setTrackingNumber(request.trackingNumber().trim());
-                order.setShippedAt(Instant.now());
-            } else if (newStatus == OrderStatus.DELIVERED) {
-                order.setDeliveredAt(Instant.now());
+        if (newStatus == OrderStatus.SHIPPED) {
+            requireSuccessfulPayment(order);
+            if (request.carrier() == null || request.carrier().isBlank()
+                || request.trackingNumber() == null || request.trackingNumber().isBlank()) {
+                throw new InvalidOrderStatusException(
+                    "Carrier and tracking number are required before shipping."
+                );
             }
-            order.setStatus(newStatus);
+            order.setCarrier(request.carrier().trim());
+            order.setTrackingNumber(request.trackingNumber().trim());
+            order.setShippedAt(Instant.now());
+        } else if (newStatus == OrderStatus.DELIVERED) {
+            order.setDeliveredAt(Instant.now());
         }
+        order.setStatus(newStatus);
 
         return toResponseDTO(orderRepository.save(order));
     }
@@ -212,7 +217,7 @@ public class OrderService {
     @Transactional
     public OrderResponseDTO cancelOrder(Long id, Authentication auth) {
         User user = resolveUser(auth);
-        Order order = orderRepository.findById(id)
+        Order order = orderRepository.findByIdForUpdate(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
         if (!isAdmin(auth) && !order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You cannot cancel another user's order");
@@ -222,31 +227,42 @@ public class OrderService {
             return toResponseDTO(order);
         }
 
-        if (order.getStatus() == OrderStatus.DELIVERED) {
+        if (order.getStatus() != OrderStatus.PENDING && order.getStatus() != OrderStatus.CONFIRMED) {
             throw new InvalidOrderStatusException(
-                "Cannot cancel order from status " + order.getStatus()
+                "Only unshipped orders can be cancelled."
             );
         }
 
-        restoreStockAndCancel(order);
-        return toResponseDTO(orderRepository.save(order));
-    }
-
-    private void restoreStockAndCancel(Order order) {
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-            return;
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
+            .orElse(null);
+        if (payment == null || payment.getStatus() == PaymentStatus.FAILED) {
+            cancellationFinalizer.cancelAndRestoreStock(order.getId());
+        } else if (payment.getStatus() == PaymentStatus.SUCCEEDED) {
+            PaymentStatus refundStatus = paymentService.refundPayment(payment);
+            if (refundStatus == PaymentStatus.REFUNDED) {
+                cancellationFinalizer.cancelAndRestoreStock(order.getId());
+            }
+        } else if (payment.getStatus() == PaymentStatus.REFUNDED) {
+            cancellationFinalizer.cancelAndRestoreStock(order.getId());
+        } else if (payment.getStatus() == PaymentStatus.REFUND_PENDING) {
+            return toResponseDTO(order);
+        } else if (payment.getStatus() == PaymentStatus.PENDING) {
+            throw new InvalidOrderStatusException(
+                "Wait for the pending payment to resolve before cancelling this order."
+            );
+        } else if (payment.getStatus() == PaymentStatus.REFUND_FAILED) {
+            throw new InvalidOrderStatusException(
+                "The refund failed. Contact support before cancelling this order."
+            );
         }
-        order.setStatus(OrderStatus.CANCELLED);
-        for (OrderItem item : order.getItems()) {
-            productRepository.restoreStock(item.getProduct().getId(), item.getQuantity());
-        }
+        return toResponseDTO(order);
     }
 
     private void validateTransition(OrderStatus current, OrderStatus target) {
         boolean valid = switch (current) {
-            case PENDING -> target == OrderStatus.CONFIRMED || target == OrderStatus.CANCELLED;
-            case CONFIRMED -> target == OrderStatus.SHIPPED || target == OrderStatus.CANCELLED;
-            case SHIPPED -> target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED;
+            case PENDING -> target == OrderStatus.CONFIRMED;
+            case CONFIRMED -> target == OrderStatus.SHIPPED;
+            case SHIPPED -> target == OrderStatus.DELIVERED;
             case DELIVERED, CANCELLED -> false;
         };
 
