@@ -20,7 +20,15 @@ describe('CatalogTableComponent role controls', () => {
       imports: [CatalogTableComponent],
       providers: [
         { provide: AuthService, useValue: { isAdmin: () => isAdmin } },
-        { provide: CartService, useValue: { addProduct: () => undefined } },
+        {
+          provide: CartService,
+          useValue: {
+            addProduct: () => undefined,
+            loading: () => false,
+            syncing: () => false,
+            updating: () => false,
+          },
+        },
         { provide: ProductService, useValue: { getProducts: () => of([product]) } },
       ],
     }).compileComponents();
