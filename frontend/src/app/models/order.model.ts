@@ -23,6 +23,26 @@ export interface OrderItemResponse {
   lineTotal: number;
 }
 
+export type ReturnStatus =
+  | 'REQUESTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'REFUND_PENDING'
+  | 'REFUNDED'
+  | 'REFUND_FAILED';
+
+export interface ReturnRequestResponse {
+  id: number;
+  orderId: number;
+  status: ReturnStatus;
+  reason: string;
+  adminNote: string | null;
+  requestedAt: string;
+  reviewedAt: string | null;
+  receivedAt: string | null;
+  completedAt: string | null;
+}
+
 export interface OrderResponse {
   id: number;
   orderNumber: string;
@@ -37,4 +57,5 @@ export interface OrderResponse {
   deliveredAt?: string | null;
   items: OrderItemResponse[];
   shippingAddress: ShippingAddressSnapshot | null;
+  returnRequest?: ReturnRequestResponse | null;
 }

@@ -26,6 +26,7 @@ import { OrderService } from '../services/order.service';
           <th>Items</th>
           <th>Ship to</th>
           <th>Fulfillment</th>
+          <th>Return</th>
           <th>Action</th>
         </tr>
       </thead>
@@ -68,13 +69,37 @@ import { OrderService } from '../services/order.service';
               }
             </td>
             <td>
+              @if (order.returnRequest; as returnRequest) {
+                <strong>{{ returnRequest.status }}</strong><br />
+                Reason: {{ returnRequest.reason }}
+                @if (returnRequest.adminNote) {
+                  <br />Note: {{ returnRequest.adminNote }}
+                }
+                @if (returnRequest.completedAt) {
+                  <br />Updated {{ returnRequest.completedAt | date:'short' }}
+                }
+              } @else if (order.status === 'DELIVERED' && order.paymentStatus === 'SUCCEEDED') {
+                <p>Return eligibility is based on the configured window after delivery.</p>
+                <textarea #returnReason maxlength="1000" aria-label="Return reason"></textarea>
+                <button
+                  type="button"
+                  [disabled]="!returnReason.value.trim()"
+                  (click)="requestReturn(order.id, returnReason.value)"
+                >
+                  Request return
+                </button>
+              } @else {
+                No return requested
+              }
+            </td>
+            <td>
               @if (order.status === 'CONFIRMED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="9">No orders yet.</td></tr>
+          <tr><td colspan="10">No orders yet.</td></tr>
         }
       </tbody>
     </table>
@@ -109,6 +134,18 @@ export class OrdersHistoryComponent implements OnInit {
         this.reload();
       },
       error: (error) => this.error.set(error.error?.message ?? 'Could not cancel this order.'),
+    });
+  }
+
+  requestReturn(orderId: number, reason: string): void {
+    this.error.set(null);
+    this.message.set(null);
+    this.orderService.requestReturn(orderId, reason).subscribe({
+      next: () => {
+        this.message.set('Return request submitted.');
+        this.reload();
+      },
+      error: (error) => this.error.set(error.error?.message ?? 'Could not submit this return request.'),
     });
   }
 }

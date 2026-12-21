@@ -19,5 +19,6 @@ public record OrderResponseDTO(
     Instant shippedAt,
     Instant deliveredAt,
     List<OrderItemResponseDTO> items,
-    ShippingAddressSnapshotDTO shippingAddress
+    ShippingAddressSnapshotDTO shippingAddress,
+    ReturnRequestResponseDTO returnRequest
 ) {}

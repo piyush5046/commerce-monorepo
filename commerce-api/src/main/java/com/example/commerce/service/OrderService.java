@@ -4,10 +4,12 @@ import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderItemResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.ShippingAddressSnapshotDTO;
 import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderItem;
+import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
@@ -19,6 +21,7 @@ import com.example.commerce.exception.InsufficientStockException;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.ShippingAddressRepository;
@@ -42,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private final OrderRepository orderRepository;
+    private final OrderReturnRepository returnRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final ShippingAddressRepository addressRepository;
@@ -51,6 +55,7 @@ public class OrderService {
 
     public OrderService(
         OrderRepository orderRepository,
+        OrderReturnRepository returnRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
         ShippingAddressRepository addressRepository,
@@ -59,6 +64,7 @@ public class OrderService {
         OrderCancellationFinalizer cancellationFinalizer
     ) {
         this.orderRepository = orderRepository;
+        this.returnRepository = returnRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.addressRepository = addressRepository;
@@ -73,8 +79,13 @@ public class OrderService {
             ? orderRepository.findAllByOrderByCreatedAtDesc()
             : orderRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
         Map<Long, PaymentStatus> paymentStatuses = latestPaymentStatuses(orders);
+        Map<Long, OrderReturn> returnRequests = latestReturnRequests(orders);
         return orders.stream()
-            .map(order -> toResponseDTO(order, paymentStatuses.get(order.getId())))
+            .map(order -> toResponseDTO(
+                order,
+                paymentStatuses.get(order.getId()),
+                returnRequests.get(order.getId())
+            ))
             .toList();
     }
 
@@ -299,10 +310,18 @@ public class OrderService {
     }
 
     private OrderResponseDTO toResponseDTO(Order order) {
-        return toResponseDTO(order, latestPaymentStatus(order.getId()));
+        return toResponseDTO(order, latestPaymentStatus(order.getId()), latestReturnRequest(order.getId()));
     }
 
     private OrderResponseDTO toResponseDTO(Order order, PaymentStatus paymentStatus) {
+        return toResponseDTO(order, paymentStatus, latestReturnRequest(order.getId()));
+    }
+
+    private OrderResponseDTO toResponseDTO(
+        Order order,
+        PaymentStatus paymentStatus,
+        OrderReturn orderReturn
+    ) {
         List<OrderItemResponseDTO> items = order.getItems().stream()
             .map(i -> new OrderItemResponseDTO(
                 i.getProduct().getId(),
@@ -329,7 +348,8 @@ public class OrderService {
             items,
             order.getShippingAddress() == null
                 ? null
-                : new ShippingAddressSnapshotDTO(order.getShippingAddress())
+                : new ShippingAddressSnapshotDTO(order.getShippingAddress()),
+            orderReturn == null ? null : toReturnResponse(orderReturn)
         );
     }
 
@@ -348,5 +368,34 @@ public class OrderService {
         return paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId)
             .map(Payment::getStatus)
             .orElse(null);
+    }
+
+    private Map<Long, OrderReturn> latestReturnRequests(List<Order> orders) {
+        if (orders.isEmpty()) return Map.of();
+
+        List<Long> orderIds = orders.stream().map(Order::getId).toList();
+        Map<Long, OrderReturn> returnRequests = new HashMap<>();
+        for (OrderReturn orderReturn : returnRepository.findByOrderIdInOrderByRequestedAtDesc(orderIds)) {
+            returnRequests.putIfAbsent(orderReturn.getOrder().getId(), orderReturn);
+        }
+        return returnRequests;
+    }
+
+    private OrderReturn latestReturnRequest(Long orderId) {
+        return returnRepository.findByOrderId(orderId).orElse(null);
+    }
+
+    private ReturnRequestResponseDTO toReturnResponse(OrderReturn orderReturn) {
+        return new ReturnRequestResponseDTO(
+            orderReturn.getId(),
+            orderReturn.getOrder().getId(),
+            orderReturn.getStatus(),
+            orderReturn.getReason(),
+            orderReturn.getAdminNote(),
+            orderReturn.getRequestedAt(),
+            orderReturn.getReviewedAt(),
+            orderReturn.getReceivedAt(),
+            orderReturn.getCompletedAt()
+        );
     }
 }
