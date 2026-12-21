@@ -78,7 +78,6 @@ import { OrderService, OrderStatus } from '../services/order.service';
                 <button type="button" (click)="update(order.id, 'CANCELLED')">Cancel</button>
               } @else if (order.status === 'SHIPPED') {
                 <button type="button" (click)="update(order.id, 'DELIVERED')">Deliver</button>
-                <button type="button" (click)="update(order.id, 'CANCELLED')">Cancel</button>
               } @else if (order.status === 'PENDING') {
                 <button type="button" (click)="update(order.id, 'CONFIRMED')">Confirm</button>
               } @else {

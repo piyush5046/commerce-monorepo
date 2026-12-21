@@ -40,6 +40,12 @@ public class Payment {
     @Column(name = "provider_reference", nullable = false, unique = true, length = 128)
     private String providerReference;
 
+    @Column(name = "payment_intent_reference", unique = true, length = 128)
+    private String paymentIntentReference;
+
+    @Column(name = "refund_reference", length = 128)
+    private String refundReference;
+
     @Column(name = "checkout_url", length = 512)
     private String checkoutUrl;
 
@@ -66,6 +72,12 @@ public class Payment {
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
     public String getProviderReference() { return providerReference; }
     public void setProviderReference(String providerReference) { this.providerReference = providerReference; }
+    public String getPaymentIntentReference() { return paymentIntentReference; }
+    public void setPaymentIntentReference(String paymentIntentReference) {
+        this.paymentIntentReference = paymentIntentReference;
+    }
+    public String getRefundReference() { return refundReference; }
+    public void setRefundReference(String refundReference) { this.refundReference = refundReference; }
     public String getCheckoutUrl() { return checkoutUrl; }
     public void setCheckoutUrl(String checkoutUrl) { this.checkoutUrl = checkoutUrl; }
     public String getIdempotencyKey() { return idempotencyKey; }

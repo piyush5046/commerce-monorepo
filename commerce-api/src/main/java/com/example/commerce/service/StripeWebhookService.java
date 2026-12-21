@@ -4,6 +4,7 @@ import com.example.commerce.entity.PaymentStatus;
 import com.google.gson.JsonSyntaxException;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
+import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
@@ -31,9 +32,13 @@ public class StripeWebhookService {
             throw new InvalidPaymentWebhookException("Invalid Stripe webhook signature or payload.", ex);
         }
 
+        if (isRefundEvent(event.getType())) {
+            return verifyRefundEvent(event);
+        }
+
         PaymentStatus status = statusFor(event.getType());
         if (status == null) {
-            return new VerifiedPaymentEvent(null, null, null, null, null);
+            return VerifiedPaymentEvent.ignored();
         }
 
         StripeObject stripeObject = event.getDataObjectDeserializer().getObject()
@@ -44,7 +49,7 @@ public class StripeWebhookService {
 
         if ("checkout.session.completed".equals(event.getType())
             && !"paid".equalsIgnoreCase(session.getPaymentStatus())) {
-            return new VerifiedPaymentEvent(null, null, null, null, null);
+            return VerifiedPaymentEvent.ignored();
         }
 
         Long orderId = parseOrderId(session.getClientReferenceId());
@@ -53,7 +58,46 @@ public class StripeWebhookService {
             orderId,
             session.getAmountTotal(),
             session.getCurrency(),
-            status
+            status,
+            session.getPaymentIntent(),
+            null,
+            false
+        );
+    }
+
+    private boolean isRefundEvent(String eventType) {
+        return "refund.created".equals(eventType)
+            || "refund.updated".equals(eventType)
+            || "refund.failed".equals(eventType);
+    }
+
+    private VerifiedPaymentEvent verifyRefundEvent(Event event) {
+        StripeObject stripeObject = event.getDataObjectDeserializer().getObject()
+            .orElseThrow(() -> new InvalidPaymentWebhookException("Stripe refund could not be decoded."));
+        if (!(stripeObject instanceof Refund refund)) {
+            throw new InvalidPaymentWebhookException("Stripe webhook did not contain a refund.");
+        }
+
+        String refundStatus = refund.getStatus();
+        PaymentStatus status = "succeeded".equals(refundStatus)
+            ? PaymentStatus.REFUNDED
+            : "failed".equals(refundStatus) || "canceled".equals(refundStatus)
+                ? PaymentStatus.REFUND_FAILED
+                : "pending".equals(refundStatus) ? PaymentStatus.REFUND_PENDING : null;
+        if ("refund.failed".equals(event.getType())) {
+            status = PaymentStatus.REFUND_FAILED;
+        }
+        if (status == null) return VerifiedPaymentEvent.ignored();
+
+        return new VerifiedPaymentEvent(
+            null,
+            null,
+            refund.getAmount(),
+            refund.getCurrency(),
+            status,
+            refund.getPaymentIntent(),
+            refund.getId(),
+            true
         );
     }
 
@@ -80,6 +124,13 @@ public class StripeWebhookService {
         Long orderId,
         Long amountMinor,
         String currency,
-        PaymentStatus status
-    ) {}
+        PaymentStatus status,
+        String paymentIntentReference,
+        String refundReference,
+        boolean refundEvent
+    ) {
+        static VerifiedPaymentEvent ignored() {
+            return new VerifiedPaymentEvent(null, null, null, null, null, null, null, false);
+        }
+    }
 }

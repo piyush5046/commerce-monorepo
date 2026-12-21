@@ -16,4 +16,9 @@ public class MockPaymentProvider implements PaymentProvider {
         }
         return new PaymentResult(PaymentStatus.SUCCEEDED, "mock-success-" + UUID.randomUUID(), null);
     }
+
+    @Override
+    public RefundResult createRefund(RefundRequest request) {
+        return new RefundResult(PaymentStatus.REFUNDED, "mock-refund-" + UUID.randomUUID(), null);
+    }
 }

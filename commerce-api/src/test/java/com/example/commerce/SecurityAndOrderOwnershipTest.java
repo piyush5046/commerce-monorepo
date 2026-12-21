@@ -242,6 +242,10 @@ class SecurityAndOrderOwnershipTest {
             .andExpect(jsonPath("$.trackingNumber").value("1Z123"))
             .andExpect(jsonPath("$.shippedAt").isNotEmpty());
 
+        mockMvc.perform(post("/api/orders/{id}/cancel", order.id())
+            .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isConflict());
+
         mockMvc.perform(patch("/api/orders/{id}/status", order.id())
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
