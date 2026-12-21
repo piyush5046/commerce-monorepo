@@ -6,6 +6,8 @@
 
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
+Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.
+
 ## Stripe payments
 
 The API creates hosted Stripe Checkout sessions and updates payment status only from verified Stripe webhooks. Set `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENT_RETURN_URL_BASE` for the deployed app. Configure the Stripe endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, and `checkout.session.expired`.

@@ -14,10 +14,12 @@ import { OrderService } from '../services/order.service';
         <tr>
           <th>Order #</th>
           <th>Status</th>
+          <th>Payment</th>
           <th>Total</th>
           <th>Created</th>
           <th>Items</th>
           <th>Ship to</th>
+          <th>Fulfillment</th>
           <th>Action</th>
         </tr>
       </thead>
@@ -26,6 +28,7 @@ import { OrderService } from '../services/order.service';
           <tr>
             <td>{{ order.orderNumber }}</td>
             <td>{{ order.status }}</td>
+            <td>{{ order.paymentStatus ?? 'NOT PAID' }}</td>
             <td>{{ order.totalAmount | currency }}</td>
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
@@ -45,13 +48,27 @@ import { OrderService } from '../services/order.service';
               }
             </td>
             <td>
+              @if (order.carrier && order.trackingNumber) {
+                {{ order.carrier }}<br />
+                Tracking: {{ order.trackingNumber }}<br />
+                @if (order.shippedAt) {
+                  Shipped {{ order.shippedAt | date:'short' }}
+                }
+                @if (order.deliveredAt) {
+                  <br />Delivered {{ order.deliveredAt | date:'short' }}
+                }
+              } @else {
+                Not shipped
+              }
+            </td>
+            <td>
               @if (order.status === 'CONFIRMED' || order.status === 'SHIPPED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="7">No orders yet.</td></tr>
+          <tr><td colspan="9">No orders yet.</td></tr>
         }
       </tbody>
     </table>

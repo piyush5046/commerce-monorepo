@@ -75,7 +75,7 @@ public class PaymentService {
             return toResponse(replay.get());
         }
 
-        var existing = paymentRepository.findFirstByOrderIdOrderByCreatedAtDesc(orderId);
+        var existing = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId);
         if (existing.isPresent() && existing.get().getStatus() == PaymentStatus.SUCCEEDED) {
             return toResponse(existing.get());
         }
@@ -115,7 +115,7 @@ public class PaymentService {
             throw new AccessDeniedException("You do not have access to this order");
         }
 
-        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDesc(orderId)
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Payment not found for order id: " + orderId));
         return toResponse(payment);
     }

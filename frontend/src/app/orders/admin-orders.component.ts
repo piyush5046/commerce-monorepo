@@ -19,6 +19,8 @@ import { OrderService, OrderStatus } from '../services/order.service';
         <tr>
           <th>Order #</th>
           <th>Status</th>
+          <th>Payment</th>
+          <th>Shipment</th>
           <th>Total</th>
           <th>Created</th>
           <th>Items</th>
@@ -30,6 +32,21 @@ import { OrderService, OrderStatus } from '../services/order.service';
           <tr>
             <td>{{ order.orderNumber }}</td>
             <td>{{ order.status }}</td>
+            <td>{{ order.paymentStatus ?? 'NOT PAID' }}</td>
+            <td>
+              @if (order.carrier && order.trackingNumber) {
+                {{ order.carrier }}<br />
+                Tracking: {{ order.trackingNumber }}
+                @if (order.shippedAt) {
+                  <br />Shipped {{ order.shippedAt | date:'short' }}
+                }
+                @if (order.deliveredAt) {
+                  <br />Delivered {{ order.deliveredAt | date:'short' }}
+                }
+              } @else {
+                Not shipped
+              }
+            </td>
             <td>{{ order.totalAmount | currency }}</td>
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
@@ -39,7 +56,25 @@ import { OrderService, OrderStatus } from '../services/order.service';
             </td>
             <td>
               @if (order.status === 'CONFIRMED') {
-                <button type="button" (click)="update(order.id, 'SHIPPED')">Ship</button>
+                @if (order.paymentStatus === 'SUCCEEDED') {
+                  <label>
+                    Carrier
+                    <input #carrier maxlength="80" autocomplete="organization" />
+                  </label>
+                  <label>
+                    Tracking number
+                    <input #trackingNumber maxlength="120" autocomplete="off" />
+                  </label>
+                  <button
+                    type="button"
+                    [disabled]="!carrier.value.trim() || !trackingNumber.value.trim()"
+                    (click)="update(order.id, 'SHIPPED', carrier.value, trackingNumber.value)"
+                  >
+                    Mark shipped
+                  </button>
+                } @else {
+                  <p>A successful payment is required before shipping.</p>
+                }
                 <button type="button" (click)="update(order.id, 'CANCELLED')">Cancel</button>
               } @else if (order.status === 'SHIPPED') {
                 <button type="button" (click)="update(order.id, 'DELIVERED')">Deliver</button>
@@ -52,7 +87,7 @@ import { OrderService, OrderStatus } from '../services/order.service';
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="6">No orders found.</td></tr>
+          <tr><td colspan="8">No orders found.</td></tr>
         }
       </tbody>
     </table>
@@ -75,9 +110,14 @@ export class AdminOrdersComponent implements OnInit {
     });
   }
 
-  update(id: number, status: OrderStatus): void {
+  update(
+    id: number,
+    status: OrderStatus,
+    carrier?: string,
+    trackingNumber?: string,
+  ): void {
     this.error.set(null);
-    this.orderService.updateOrderStatus(id, status).subscribe({
+    this.orderService.updateOrderStatus(id, status, carrier, trackingNumber).subscribe({
       next: () => this.reload(),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to update order'),
     });

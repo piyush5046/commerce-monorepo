@@ -12,11 +12,15 @@ import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderStatus;
+import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
@@ -59,6 +63,9 @@ class SecurityAndOrderOwnershipTest {
 
     @Autowired
     private OrderRepository orderRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
 
     @Test
     void shouldReturn401WhenAccessingOrdersWithoutToken() throws Exception {
@@ -203,9 +210,37 @@ class SecurityAndOrderOwnershipTest {
         mockMvc.perform(patch("/api/orders/{id}/status", order.id())
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"SHIPPED\"}"))
+                .content("""
+                    {"status":"SHIPPED","carrier":"UPS","trackingNumber":"1Z123"}
+                    """))
+            .andExpect(status().isConflict());
+
+        Order persistedOrder = orderRepository.findById(order.id()).orElseThrow();
+        Payment payment = new Payment();
+        payment.setOrder(persistedOrder);
+        payment.setAmount(persistedOrder.getTotalAmount());
+        payment.setStatus(PaymentStatus.SUCCEEDED);
+        payment.setPaymentMethod("STRIPE");
+        payment.setProviderReference("test-paid-" + UUID.randomUUID());
+        payment.setIdempotencyKey(UUID.randomUUID().toString());
+        paymentRepository.saveAndFlush(payment);
+
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SHIPPED\",\"carrier\":\"UPS\"}"))
+            .andExpect(status().isConflict());
+
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SHIPPED\",\"carrier\":\" UPS \",\"trackingNumber\":\" 1Z123 \"}"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("SHIPPED"));
+            .andExpect(jsonPath("$.status").value("SHIPPED"))
+            .andExpect(jsonPath("$.paymentStatus").value("SUCCEEDED"))
+            .andExpect(jsonPath("$.carrier").value("UPS"))
+            .andExpect(jsonPath("$.trackingNumber").value("1Z123"))
+            .andExpect(jsonPath("$.shippedAt").isNotEmpty());
 
         mockMvc.perform(patch("/api/orders/{id}/status", order.id())
                 .header("Authorization", "Bearer " + adminToken)
@@ -218,7 +253,17 @@ class SecurityAndOrderOwnershipTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"status\":\"DELIVERED\"}"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("DELIVERED"));
+            .andExpect(jsonPath("$.status").value("DELIVERED"))
+            .andExpect(jsonPath("$.deliveredAt").isNotEmpty())
+            .andExpect(jsonPath("$.trackingNumber").value("1Z123"));
+
+        mockMvc.perform(get("/api/orders")
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].paymentStatus").value("SUCCEEDED"))
+            .andExpect(jsonPath("$[0].carrier").value("UPS"))
+            .andExpect(jsonPath("$[0].trackingNumber").value("1Z123"))
+            .andExpect(jsonPath("$[0].deliveredAt").isNotEmpty());
     }
 
     @Test
@@ -252,7 +297,9 @@ class SecurityAndOrderOwnershipTest {
         mockMvc.perform(patch("/api/orders/{id}/status", order.id())
                 .header("Authorization", "Bearer " + customer.token())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"SHIPPED\"}"))
+                .content("""
+                    {"status":"SHIPPED","carrier":"UPS","trackingNumber":"1Z123"}
+                    """))
             .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/orders/{id}/cancel", order.id())

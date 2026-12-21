@@ -111,7 +111,7 @@ class PaymentIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
 
-        assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDesc(order.id()).get().getStatus())
+        assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id()).get().getStatus())
             .isEqualTo(PaymentStatus.SUCCEEDED);
     }
 

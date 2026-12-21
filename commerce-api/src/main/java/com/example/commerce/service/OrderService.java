@@ -5,9 +5,12 @@ import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderItemResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.ShippingAddressSnapshotDTO;
+import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderItem;
 import com.example.commerce.entity.OrderStatus;
+import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ShippingAddress;
 import com.example.commerce.entity.ShippingAddressSnapshot;
@@ -16,10 +19,13 @@ import com.example.commerce.exception.InsufficientStockException;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.ShippingAddressRepository;
 import com.example.commerce.repository.UserRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,17 +45,20 @@ public class OrderService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final ShippingAddressRepository addressRepository;
+    private final PaymentRepository paymentRepository;
 
     public OrderService(
         OrderRepository orderRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
-        ShippingAddressRepository addressRepository
+        ShippingAddressRepository addressRepository,
+        PaymentRepository paymentRepository
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.addressRepository = addressRepository;
+        this.paymentRepository = paymentRepository;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -57,8 +66,9 @@ public class OrderService {
         List<Order> orders = isAdmin(auth)
             ? orderRepository.findAllByOrderByCreatedAtDesc()
             : orderRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        Map<Long, PaymentStatus> paymentStatuses = latestPaymentStatuses(orders);
         return orders.stream()
-            .map(this::toResponseDTO)
+            .map(order -> toResponseDTO(order, paymentStatuses.get(order.getId())))
             .toList();
     }
 
@@ -161,7 +171,11 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponseDTO updateOrderStatus(Long id, OrderStatus newStatus, Authentication auth) {
+    public OrderResponseDTO updateOrderStatus(
+        Long id,
+        UpdateOrderStatusRequestDTO request,
+        Authentication auth
+    ) {
         if (!isAdmin(auth)) {
             throw new AccessDeniedException("Only administrators can update order status");
         }
@@ -169,11 +183,26 @@ public class OrderService {
         Order order = orderRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
 
+        OrderStatus newStatus = request.status();
         validateTransition(order.getStatus(), newStatus);
 
         if (newStatus == OrderStatus.CANCELLED) {
             restoreStockAndCancel(order);
         } else {
+            if (newStatus == OrderStatus.SHIPPED) {
+                requireSuccessfulPayment(order);
+                if (request.carrier() == null || request.carrier().isBlank()
+                    || request.trackingNumber() == null || request.trackingNumber().isBlank()) {
+                    throw new InvalidOrderStatusException(
+                        "Carrier and tracking number are required before shipping."
+                    );
+                }
+                order.setCarrier(request.carrier().trim());
+                order.setTrackingNumber(request.trackingNumber().trim());
+                order.setShippedAt(Instant.now());
+            } else if (newStatus == OrderStatus.DELIVERED) {
+                order.setDeliveredAt(Instant.now());
+            }
             order.setStatus(newStatus);
         }
 
@@ -228,6 +257,18 @@ public class OrderService {
         }
     }
 
+    private void requireSuccessfulPayment(Order order) {
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
+            .orElseThrow(() -> new InvalidOrderStatusException(
+                "A successful payment is required before shipping this order."
+            ));
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+            throw new InvalidOrderStatusException(
+                "A successful payment is required before shipping this order."
+            );
+        }
+    }
+
     private User resolveUser(Authentication auth) {
         if (auth == null || auth.getName() == null) {
             throw new AccessDeniedException("Authentication required");
@@ -242,6 +283,10 @@ public class OrderService {
     }
 
     private OrderResponseDTO toResponseDTO(Order order) {
+        return toResponseDTO(order, latestPaymentStatus(order.getId()));
+    }
+
+    private OrderResponseDTO toResponseDTO(Order order, PaymentStatus paymentStatus) {
         List<OrderItemResponseDTO> items = order.getItems().stream()
             .map(i -> new OrderItemResponseDTO(
                 i.getProduct().getId(),
@@ -258,12 +303,34 @@ public class OrderService {
             order.getOrderNumber(),
             order.getIdempotencyKey(),
             order.getStatus(),
+            paymentStatus,
             order.getTotalAmount(),
             order.getCreatedAt(),
+            order.getCarrier(),
+            order.getTrackingNumber(),
+            order.getShippedAt(),
+            order.getDeliveredAt(),
             items,
             order.getShippingAddress() == null
                 ? null
                 : new ShippingAddressSnapshotDTO(order.getShippingAddress())
         );
+    }
+
+    private Map<Long, PaymentStatus> latestPaymentStatuses(List<Order> orders) {
+        if (orders.isEmpty()) return Map.of();
+
+        List<Long> orderIds = orders.stream().map(Order::getId).toList();
+        Map<Long, PaymentStatus> statuses = new HashMap<>();
+        for (Payment payment : paymentRepository.findByOrderIdInOrderByCreatedAtDescIdDesc(orderIds)) {
+            statuses.putIfAbsent(payment.getOrder().getId(), payment.getStatus());
+        }
+        return statuses;
+    }
+
+    private PaymentStatus latestPaymentStatus(Long orderId) {
+        return paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId)
+            .map(Payment::getStatus)
+            .orElse(null);
     }
 }
