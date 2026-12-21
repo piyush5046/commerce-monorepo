@@ -10,11 +10,17 @@ import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.Order;
+import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
+import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
+import com.stripe.Stripe;
+import com.stripe.net.Webhook;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -28,6 +34,8 @@ import tools.jackson.databind.ObjectMapper;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
+    "app.payment.provider=mock",
+    "app.stripe.webhook-secret=test_webhook_secret",
     "spring.datasource.url=jdbc:h2:mem:payment_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
     "spring.datasource.username=sa",
     "spring.datasource.password="
@@ -40,6 +48,7 @@ class PaymentIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired ProductRepository productRepository;
     @Autowired PaymentRepository paymentRepository;
+    @Autowired OrderRepository orderRepository;
 
     @Test
     void shouldRecordSucceededPaymentAndReplayItIdempotently() throws Exception {
@@ -104,6 +113,94 @@ class PaymentIntegrationTest {
 
         assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDesc(order.id()).get().getStatus())
             .isEqualTo(PaymentStatus.SUCCEEDED);
+    }
+
+    @Test
+    void shouldAcceptSignedStripeWebhookAndProcessItIdempotently() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = new Product();
+        product.setSku("STRIPE-PAY-SKU-" + System.nanoTime());
+        product.setName("Stripe Payment Item");
+        product.setPrice(new BigDecimal("30.00"));
+        product.setStockQuantity(4);
+        product = productRepository.saveAndFlush(product);
+
+        OrderResponseDTO orderResponse = createOrder(customer, product.getId());
+        Order order = orderRepository.findById(orderResponse.id()).orElseThrow();
+        String sessionId = "cs_test_" + UUID.randomUUID().toString().replace("-", "");
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setAmount(new BigDecimal("30.00"));
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setPaymentMethod("STRIPE");
+        payment.setProviderReference(sessionId);
+        payment.setIdempotencyKey(UUID.randomUUID().toString());
+        paymentRepository.saveAndFlush(payment);
+
+        String payload = """
+            {
+              "id": "evt_test_payment",
+              "object": "event",
+              "api_version": "%s",
+              "created": 1700000000,
+              "data": {
+                "object": {
+                  "id": "%s",
+                  "object": "checkout.session",
+                  "amount_total": 3000,
+                  "client_reference_id": "%d",
+                  "currency": "usd",
+                  "payment_status": "paid"
+                }
+              },
+              "livemode": false,
+              "pending_webhooks": 1,
+              "type": "checkout.session.completed"
+            }
+            """.formatted(Stripe.API_VERSION, sessionId, order.getId());
+        String signature = Webhook.Signature.generateSignatureHeader(
+            payload,
+            "test_webhook_secret",
+            Instant.now().getEpochSecond()
+        );
+
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+            .andExpect(status().isOk());
+
+        assertThat(paymentRepository.findByProviderReference(sessionId).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.SUCCEEDED);
+
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+            .andExpect(status().isOk());
+        assertThat(paymentRepository.findByProviderReference(sessionId).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.SUCCEEDED);
+
+        String mismatchedPayload = payload.replace("\"amount_total\": 3000", "\"amount_total\": 3500");
+        String mismatchedSignature = Webhook.Signature.generateSignatureHeader(
+            mismatchedPayload,
+            "test_webhook_secret",
+            Instant.now().getEpochSecond()
+        );
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", mismatchedSignature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mismatchedPayload))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldRejectStripeWebhookWithInvalidSignature() throws Exception {
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", "t=1,v1=invalid")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().isBadRequest());
     }
 
     private AuthResponseDTO registerUser() throws Exception {

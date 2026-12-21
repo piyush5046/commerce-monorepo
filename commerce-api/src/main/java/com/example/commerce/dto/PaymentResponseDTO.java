@@ -10,6 +10,7 @@ public record PaymentResponseDTO(
     PaymentStatus status,
     String paymentMethod,
     String providerReference,
+    String checkoutUrl,
     BigDecimal amount,
     Instant createdAt
 ) {}

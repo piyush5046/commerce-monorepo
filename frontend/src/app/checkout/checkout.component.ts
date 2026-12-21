@@ -1,7 +1,7 @@
 //Reuses generated keys across retries for both order creation and mock payment:
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { switchMap, throwError } from 'rxjs';
 import { CartItem, OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
@@ -110,17 +110,39 @@ import { ShippingAddressService } from '../services/shipping-address.service';
       <p style="color:#b91c1c;">{{ errorMessage() }}</p>
     }
 
+    @if (paymentReturnState()) {
+      <section>
+        <h3>Payment status</h3>
+        @if (payment(); as result) {
+          @if (result.status === 'SUCCEEDED') {
+            <p>Payment confirmed for order {{ result.orderId }}.</p>
+          } @else if (paymentReturnState() === 'cancelled') {
+            <p>Checkout was cancelled. Your order remains unpaid.</p>
+          } @else if (result.status === 'FAILED') {
+            <p>Payment failed for order {{ result.orderId }}.</p>
+          } @else {
+            <p>Waiting for Stripe to confirm payment for order {{ result.orderId }}.</p>
+          }
+          @if (result.status !== 'SUCCEEDED') {
+            <button type="button" [disabled]="paying()" (click)="refreshPayment(result.orderId)">
+              Check payment status
+            </button>
+            @if (paymentReturnState() === 'cancelled' || result.status === 'FAILED') {
+              <button type="button" [disabled]="paying()" (click)="pay(result.orderId)">
+                {{ paying() ? 'Redirecting...' : 'Try payment again' }}
+              </button>
+            }
+          }
+        } @else if (paying()) {
+          <p>Checking payment status...</p>
+        }
+      </section>
+    }
+
     @if (confirmedOrder(); as order) {
       <div style="margin-top:16px; padding:12px; border:1px solid #16a34a;">
         <h3>Order Created: {{ order.orderNumber }}</h3>
         <p>Status: {{ order.status }} | Total: {{ order.totalAmount | currency }}</p>
-        <label
-          >Payment method:
-          <select [value]="paymentMethod()" (change)="paymentMethod.set($any($event.target).value)">
-            <option value="MOCK_SUCCESS">Mock success</option>
-            <option value="MOCK_FAILURE">Mock failure</option>
-          </select>
-        </label>
         <button
           type="button"
           [disabled]="paying() || payment()?.status === 'SUCCEEDED'"
@@ -140,6 +162,7 @@ export class CheckoutComponent implements OnInit {
   readonly cart = inject(CartService);
   private readonly paymentService = inject(PaymentService);
   private readonly addressService = inject(ShippingAddressService);
+  private readonly route = inject(ActivatedRoute);
 
   private orderPendingKey: string | null = null;
   private paymentPendingKey: string | null = null;
@@ -148,12 +171,21 @@ export class CheckoutComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly confirmedOrder = signal<OrderResponse | null>(null);
   readonly payment = signal<PaymentResponse | null>(null);
-  readonly paymentMethod = signal('MOCK_SUCCESS');
+  readonly paymentReturnState = signal<'success' | 'cancelled' | null>(null);
   readonly addresses = signal<ShippingAddress[]>([]);
   readonly selectedAddressId = signal<number | null>(null);
   readonly loadingAddresses = signal(true);
 
   ngOnInit(): void {
+    this.route.queryParamMap.subscribe((params) => {
+      const state = params.get('payment');
+      const orderId = Number(params.get('order_id'));
+      if ((state === 'success' || state === 'cancelled') && Number.isInteger(orderId) && orderId > 0) {
+        this.paymentReturnState.set(state);
+        this.refreshPayment(orderId);
+      }
+    });
+
     this.addressService.getAddresses().subscribe({
       next: (addresses) => {
         this.addresses.set(addresses);
@@ -255,11 +287,15 @@ export class CheckoutComponent implements OnInit {
     this.errorMessage.set(null);
 
     this.paymentService
-      .payOrder(orderId, { paymentMethod: this.paymentMethod() }, this.paymentPendingKey)
+      .payOrder(orderId, { paymentMethod: 'STRIPE' }, this.paymentPendingKey)
       .subscribe({
         next: (payment) => {
           this.payment.set(payment);
           this.paying.set(false);
+          if (payment.checkoutUrl) {
+            window.location.assign(payment.checkoutUrl);
+            return;
+          }
           if (payment.status === 'SUCCEEDED') {
             this.paymentPendingKey = null;
           } else if (payment.status === 'FAILED') {
@@ -272,5 +308,19 @@ export class CheckoutComponent implements OnInit {
           this.paying.set(false);
         },
       });
+  }
+
+  refreshPayment(orderId: number): void {
+    this.paying.set(true);
+    this.paymentService.getPayment(orderId).subscribe({
+      next: (payment) => {
+        this.payment.set(payment);
+        this.paying.set(false);
+      },
+      error: (error) => {
+        this.errorMessage.set(error.error?.message ?? 'Could not load payment status.');
+        this.paying.set(false);
+      },
+    });
   }
 }

@@ -6,6 +6,7 @@ export interface PaymentResponse {
   status: PaymentStatus;
   paymentMethod: string;
   providerReference: string;
+  checkoutUrl: string | null;
   amount: number;
   createdAt: string;
 }

@@ -15,3 +15,11 @@ services:
         generateValue: true
       - key: JWT_EXPIRATION_HOURS
         value: "24"
+      - key: PAYMENT_PROVIDER
+        value: stripe
+      - key: PAYMENT_RETURN_URL_BASE
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
