@@ -22,6 +22,7 @@ import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.OrderReturnRepository;
+import com.example.commerce.repository.ProductReviewRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.ShippingAddressRepository;
@@ -33,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
@@ -46,6 +48,7 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final OrderReturnRepository returnRepository;
+    private final ProductReviewRepository reviewRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final ShippingAddressRepository addressRepository;
@@ -57,6 +60,7 @@ public class OrderService {
     public OrderService(
         OrderRepository orderRepository,
         OrderReturnRepository returnRepository,
+        ProductReviewRepository reviewRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
         ShippingAddressRepository addressRepository,
@@ -67,6 +71,7 @@ public class OrderService {
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
+        this.reviewRepository = reviewRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.addressRepository = addressRepository;
@@ -83,11 +88,13 @@ public class OrderService {
             : orderRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
         Map<Long, PaymentStatus> paymentStatuses = latestPaymentStatuses(orders);
         Map<Long, OrderReturn> returnRequests = latestReturnRequests(orders);
+        Set<Long> reviewedOrderItemIds = reviewedOrderItemIds(orders);
         return orders.stream()
             .map(order -> toResponseDTO(
                 order,
                 paymentStatuses.get(order.getId()),
-                returnRequests.get(order.getId())
+                returnRequests.get(order.getId()),
+                reviewedOrderItemIds
             ))
             .toList();
     }
@@ -315,26 +322,39 @@ public class OrderService {
     }
 
     private OrderResponseDTO toResponseDTO(Order order) {
-        return toResponseDTO(order, latestPaymentStatus(order.getId()), latestReturnRequest(order.getId()));
+        return toResponseDTO(
+            order,
+            latestPaymentStatus(order.getId()),
+            latestReturnRequest(order.getId()),
+            reviewedOrderItemIds(List.of(order))
+        );
     }
 
     private OrderResponseDTO toResponseDTO(Order order, PaymentStatus paymentStatus) {
-        return toResponseDTO(order, paymentStatus, latestReturnRequest(order.getId()));
+        return toResponseDTO(
+            order,
+            paymentStatus,
+            latestReturnRequest(order.getId()),
+            reviewedOrderItemIds(List.of(order))
+        );
     }
 
     private OrderResponseDTO toResponseDTO(
         Order order,
         PaymentStatus paymentStatus,
-        OrderReturn orderReturn
+        OrderReturn orderReturn,
+        Set<Long> reviewedOrderItemIds
     ) {
         List<OrderItemResponseDTO> items = order.getItems().stream()
             .map(i -> new OrderItemResponseDTO(
+                i.getId(),
                 i.getProduct().getId(),
                 i.getSkuSnapshot(),
                 i.getProductNameSnapshot(),
                 i.getQuantity(),
                 i.getUnitPriceSnapshot(),
-                i.getLineTotal()
+                i.getLineTotal(),
+                reviewedOrderItemIds.contains(i.getId())
             ))
             .toList();
 
@@ -356,6 +376,16 @@ public class OrderService {
                 : new ShippingAddressSnapshotDTO(order.getShippingAddress()),
             orderReturn == null ? null : toReturnResponse(orderReturn)
         );
+    }
+
+    private Set<Long> reviewedOrderItemIds(List<Order> orders) {
+        List<Long> orderItemIds = orders.stream()
+            .flatMap(order -> order.getItems().stream())
+            .map(OrderItem::getId)
+            .filter(java.util.Objects::nonNull)
+            .toList();
+        if (orderItemIds.isEmpty()) return Set.of();
+        return Set.copyOf(reviewRepository.findReviewedOrderItemIds(orderItemIds));
     }
 
     private Map<Long, PaymentStatus> latestPaymentStatuses(List<Order> orders) {

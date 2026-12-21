@@ -15,12 +15,14 @@ export interface CreateOrderRequest {
 }
 
 export interface OrderItemResponse {
+  id: number;
   productId: number;
   skuSnapshot: string;
   productNameSnapshot: string;
   quantity: number;
   unitPriceSnapshot: number;
   lineTotal: number;
+  reviewSubmitted: boolean;
 }
 
 export type ReturnStatus =

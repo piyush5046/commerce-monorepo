@@ -1,15 +1,17 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { AuthService } from '../auth/auth.service';
 import { Product, ProductRequest } from '../models/product.model';
+import { ProductReviewsResponse } from '../models/product-review.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
+import { ProductReviewService } from '../services/product-review.service';
 import { ProductFormComponent } from './product-form.component';
 
 @Component({
   selector: 'app-catalog-table',
   standalone: true,
-  imports: [CurrencyPipe, ProductFormComponent],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ProductFormComponent],
   template: `
     <h2>Products</h2>
 
@@ -31,6 +33,7 @@ import { ProductFormComponent } from './product-form.component';
           <th>SKU</th>
           <th>Name</th>
           <th>Price</th>
+          <th>Rating</th>
           <th>Stock</th>
           <th>Actions</th>
         </tr>
@@ -41,6 +44,36 @@ import { ProductFormComponent } from './product-form.component';
             <td>{{ product.sku }}</td>
             <td>{{ product.name }}</td>
             <td>{{ product.price | currency }}</td>
+            <td>
+              <strong>{{ product.averageRating | number:'1.1-1' }} / 5</strong>
+              <span> ({{ product.reviewCount }})</span>
+              @if (product.reviewCount > 0) {
+                <button type="button" (click)="toggleReviews(product.id)">
+                  {{ activeReviewProductId() === product.id ? 'Hide reviews' : 'Read reviews' }}
+                </button>
+                @if (activeReviewProductId() === product.id) {
+                  @if (reviewsError()) {
+                    <p role="alert">{{ reviewsError() }}</p>
+                  } @else if (reviewsLoading()) {
+                    <p>Loading reviews...</p>
+                  } @else if (reviewPage(); as page) {
+                    @for (review of page.reviews; track review.id) {
+                      <p>
+                        <strong>{{ review.rating }} / 5</strong>
+                        @if (review.verifiedPurchase) { · Verified purchase }
+                        <br />{{ review.reviewText }}
+                        <br /><small>{{ review.createdAt | date:'mediumDate' }}</small>
+                      </p>
+                    } @empty {
+                      <p>No approved reviews yet.</p>
+                    }
+                    @if (page.totalReviews > page.reviews.length) {
+                      <small>Showing {{ page.reviews.length }} of {{ page.totalReviews }} reviews.</small>
+                    }
+                  }
+                }
+              }
+            </td>
             <td>{{ product.stockQuantity }}</td>
             <td style="display:flex; gap:6px;">
               <button
@@ -60,7 +93,7 @@ import { ProductFormComponent } from './product-form.component';
           </tr>
         } @empty {
           <tr>
-            <td colspan="5">No products found.</td>
+            <td colspan="6">No products found.</td>
           </tr>
         }
       </tbody>
@@ -75,6 +108,11 @@ export class CatalogTableComponent implements OnInit {
   readonly products = signal<Product[]>([]);
   readonly editingProduct = signal<Product | null>(null);
   readonly errorMessage = signal<string | null>(null);
+  readonly activeReviewProductId = signal<number | null>(null);
+  readonly reviewPage = signal<ProductReviewsResponse | null>(null);
+  readonly reviewsLoading = signal(false);
+  readonly reviewsError = signal<string | null>(null);
+  private readonly productReviewService = inject(ProductReviewService);
 
   ngOnInit(): void {
     this.loadProducts();
@@ -118,6 +156,34 @@ export class CatalogTableComponent implements OnInit {
         this.loadProducts();
       },
       error: () => this.errorMessage.set('Failed to delete product.'),
+    });
+  }
+
+  toggleReviews(productId: number): void {
+    if (this.activeReviewProductId() === productId) {
+      this.activeReviewProductId.set(null);
+      this.reviewPage.set(null);
+      this.reviewsError.set(null);
+      return;
+    }
+
+    this.activeReviewProductId.set(productId);
+    this.reviewPage.set(null);
+    this.reviewsError.set(null);
+    this.reviewsLoading.set(true);
+    this.productReviewService.getProductReviews(productId).subscribe({
+      next: (page) => {
+        if (this.activeReviewProductId() === productId) {
+          this.reviewPage.set(page);
+          this.reviewsLoading.set(false);
+        }
+      },
+      error: () => {
+        if (this.activeReviewProductId() === productId) {
+          this.reviewsError.set('Could not load product reviews.');
+          this.reviewsLoading.set(false);
+        }
+      },
     });
   }
 }

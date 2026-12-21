@@ -7,5 +7,7 @@ public record ProductResponseDTO(
     String sku,
     String name,
     BigDecimal price,
-    int stockQuantity
+    int stockQuantity,
+    double averageRating,
+    long reviewCount
 ) {}

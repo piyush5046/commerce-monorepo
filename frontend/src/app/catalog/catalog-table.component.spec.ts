@@ -4,6 +4,7 @@ import { AuthService } from '../auth/auth.service';
 import { Product } from '../models/product.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
+import { ProductReviewService } from '../services/product-review.service';
 import { CatalogTableComponent } from './catalog-table.component';
 
 describe('CatalogTableComponent role controls', () => {
@@ -13,6 +14,8 @@ describe('CatalogTableComponent role controls', () => {
     name: 'Test Product',
     price: 10,
     stockQuantity: 5,
+    averageRating: 0,
+    reviewCount: 0,
   };
 
   async function renderAs(isAdmin: boolean): Promise<HTMLElement> {
@@ -30,6 +33,10 @@ describe('CatalogTableComponent role controls', () => {
           },
         },
         { provide: ProductService, useValue: { getProducts: () => of([product]) } },
+        {
+          provide: ProductReviewService,
+          useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) },
+        },
       ],
     }).compileComponents();
 

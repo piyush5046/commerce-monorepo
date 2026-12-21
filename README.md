@@ -10,6 +10,8 @@ Administrators can record a carrier and tracking number when shipping an order. 
 
 Customers can request a full-order return within eight days after delivery. Administrators review the request and record receipt/inspection; inventory is restocked and a Stripe refund is requested only after inspection. Configure the eligibility window with `RETURN_WINDOW_DAYS` if needed.
 
+Customers can leave one product review for each delivered order item. Reviews are marked as verified purchases, require administrator approval before appearing publicly, and can be hidden later. Public product listings include the average rating and review count.
+
 ## Customer email notifications
 
 The API writes payment, shipping, delivery, cancellation, and return updates to a transactional email outbox. A background worker sends queued messages and retries transient SMTP failures up to five times. Email sending is disabled by default; enable it with `EMAIL_NOTIFICATIONS_ENABLED=true` and configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM`. STARTTLS and SMTP authentication are enabled by default and can be configured with `MAIL_SMTP_STARTTLS` and `MAIL_SMTP_AUTH`. Outbox messages are retained in the database with delivery status and attempt information.

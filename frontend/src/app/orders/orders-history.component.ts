@@ -2,6 +2,7 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderResponse } from '../models/order.model';
 import { OrderService } from '../services/order.service';
+import { ProductReviewService } from '../services/product-review.service';
 
 @Component({
   selector: 'app-orders-history',
@@ -41,7 +42,40 @@ import { OrderService } from '../services/order.service';
             <td>
               <ul>
                 @for (item of order.items; track item.productId) {
-                  <li>{{ item.skuSnapshot }} × {{ item.quantity }} @ {{ item.unitPriceSnapshot | currency }}</li>
+                  <li>
+                    {{ item.skuSnapshot }} × {{ item.quantity }} @ {{ item.unitPriceSnapshot | currency }}
+                    @if (order.status === 'DELIVERED') {
+                      @if (item.reviewSubmitted) {
+                        <br /><small>Review submitted</small>
+                      } @else {
+                        <div>
+                          <label>
+                            Rating
+                            <select #rating aria-label="Product rating">
+                              <option value="5">5 stars</option>
+                              <option value="4">4 stars</option>
+                              <option value="3">3 stars</option>
+                              <option value="2">2 stars</option>
+                              <option value="1">1 star</option>
+                            </select>
+                          </label>
+                          <textarea
+                            #reviewText
+                            maxlength="2000"
+                            aria-label="Product review"
+                            placeholder="Share your experience"
+                          ></textarea>
+                          <button
+                            type="button"
+                            [disabled]="!reviewText.value.trim() || reviewSubmittingId() !== null"
+                            (click)="submitReview(item.productId, item.id, rating.value, reviewText.value)"
+                          >
+                            {{ reviewSubmittingId() === item.id ? 'Submitting...' : 'Submit review' }}
+                          </button>
+                        </div>
+                      }
+                    }
+                  </li>
                 }
               </ul>
             </td>
@@ -107,9 +141,11 @@ import { OrderService } from '../services/order.service';
 })
 export class OrdersHistoryComponent implements OnInit {
   private readonly orderService = inject(OrderService);
+  private readonly productReviewService = inject(ProductReviewService);
   readonly orders = signal<OrderResponse[]>([]);
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
+  readonly reviewSubmittingId = signal<number | null>(null);
 
   ngOnInit(): void {
     this.reload();
@@ -146,6 +182,28 @@ export class OrdersHistoryComponent implements OnInit {
         this.reload();
       },
       error: (error) => this.error.set(error.error?.message ?? 'Could not submit this return request.'),
+    });
+  }
+
+  submitReview(productId: number, orderItemId: number, rating: string, reviewText: string): void {
+    this.error.set(null);
+    this.message.set(null);
+    this.reviewSubmittingId.set(orderItemId);
+    this.productReviewService.submitReview(
+      productId,
+      orderItemId,
+      Number(rating),
+      reviewText,
+    ).subscribe({
+      next: () => {
+        this.reviewSubmittingId.set(null);
+        this.message.set('Review submitted and awaiting moderation.');
+        this.reload();
+      },
+      error: (error) => {
+        this.reviewSubmittingId.set(null);
+        this.error.set(error.error?.message ?? 'Could not submit this review.');
+      },
     });
   }
 }
