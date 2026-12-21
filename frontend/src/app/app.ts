@@ -26,6 +26,18 @@ import { CartService } from './services/cart.service';
         <a routerLink="/register">Register</a>
       }
     </nav>
+    @if (cart.errorMessage()) {
+      <p role="alert" style="color:#b91c1c;">
+        {{ cart.errorMessage() }}
+        @if (cart.syncFailed()) {
+          <button type="button" (click)="cart.retrySync()">Retry cart sync</button>
+          <button type="button" (click)="cart.discardGuestCart()">Discard guest items</button>
+        }
+      </p>
+    }
+    @if (cart.syncNotice()) {
+      <p role="status">{{ cart.syncNotice() }}</p>
+    }
     <main>
       <router-outlet />
     </main>

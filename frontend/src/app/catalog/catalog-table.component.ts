@@ -45,7 +45,9 @@ import { ProductFormComponent } from './product-form.component';
             <td style="display:flex; gap:6px;">
               <button
                 type="button"
-                [disabled]="product.stockQuantity <= 0"
+                [disabled]="
+                  product.stockQuantity <= 0 || cart.loading() || cart.syncing() || cart.updating()
+                "
                 (click)="cart.addProduct(product)"
               >
                 Add to Cart
@@ -100,7 +102,9 @@ export class CatalogTableComponent implements OnInit {
         this.loadProducts();
       },
       error: (err) => {
-        this.errorMessage.set(err?.error?.message ?? 'Save failed (check duplicate SKU or fields).');
+        this.errorMessage.set(
+          err?.error?.message ?? 'Save failed (check duplicate SKU or fields).',
+        );
       },
     });
   }

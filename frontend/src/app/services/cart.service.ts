@@ -1,30 +1,73 @@
-import { computed, effect, Injectable, signal } from '@angular/core';
-import { CartItem } from '../models/order.model';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { computed, effect, inject, Injectable, signal } from '@angular/core';
+import {
+  concatMap,
+  finalize,
+  forkJoin,
+  from,
+  map,
+  Observable,
+  of,
+  Subscription,
+  switchMap,
+  tap,
+  toArray,
+  throwError,
+} from 'rxjs';
+import { environment } from '../../environments/environment';
+import { AuthService } from '../auth/auth.service';
+import { CartApiResponse } from '../models/cart.model';
+import { CartItem, OrderResponse } from '../models/order.model';
 import { Product } from '../models/product.model';
 
 const STORAGE_KEY = 'commerce_cart_v1';
+const MERGE_STORAGE_KEY = 'commerce_cart_merge_v1_';
+
+interface CartMergeTarget {
+  productId: number;
+  quantity: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class CartService {
-  private readonly itemsSignal = signal<CartItem[]>(this.readStorage());
+  private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+  private readonly apiUrl = `${environment.apiBaseUrl}/cart`;
+  private readonly itemsSignal = signal<CartItem[]>(this.readGuestCart());
+  private activeSession: string | null = null;
+  private syncGeneration = 0;
+  private syncSubscription: Subscription | null = null;
 
   readonly items = this.itemsSignal.asReadonly();
   readonly totalCount = computed(() =>
-    this.itemsSignal().reduce((sum, item) => sum + item.quantity, 0)
+    this.itemsSignal().reduce((sum, item) => sum + item.quantity, 0),
   );
   readonly subtotal = computed(() =>
-    this.itemsSignal().reduce((sum, item) => sum + item.price * item.quantity, 0)
+    this.itemsSignal().reduce((sum, item) => sum + item.price * item.quantity, 0),
   );
+  readonly loading = signal(false);
+  readonly syncing = signal(false);
+  readonly updating = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+  readonly syncFailed = signal(false);
+  readonly syncNotice = signal<string | null>(null);
 
   constructor() {
-    effect(() => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.itemsSignal()));
-    });
+    effect(() => this.activateSession(this.auth.token(), this.auth.email()));
   }
 
   addProduct(product: Product): void {
+    if (this.blockMutationWhileSyncing()) return;
+
+    if (this.auth.token()) {
+      this.mutateCart(
+        this.http.post<CartApiResponse>(`${this.apiUrl}/items/${product.id}`, { quantity: 1 }),
+      );
+      return;
+    }
+
     const current = [...this.itemsSignal()];
-    const idx = current.findIndex((i) => i.productId === product.id);
+    const idx = current.findIndex((item) => item.productId === product.id);
     if (idx >= 0) {
       current[idx] = { ...current[idx], quantity: current[idx].quantity + 1 };
     } else {
@@ -34,37 +77,433 @@ export class CartService {
         name: product.name,
         price: product.price,
         quantity: 1,
+        availableStock: product.stockQuantity,
       });
     }
-    this.itemsSignal.set(current);
+    this.saveGuestCart(current);
   }
 
   updateQuantity(productId: number, quantity: number): void {
+    if (this.blockMutationWhileSyncing()) return;
     if (quantity <= 0) {
       this.removeItem(productId);
       return;
     }
-    this.itemsSignal.set(
+
+    if (this.auth.token()) {
+      this.mutateCart(
+        this.http.put<CartApiResponse>(`${this.apiUrl}/items/${productId}`, { quantity }),
+      );
+      return;
+    }
+
+    this.saveGuestCart(
       this.itemsSignal().map((item) =>
-        item.productId === productId ? { ...item, quantity } : item
-      )
+        item.productId === productId ? { ...item, quantity } : item,
+      ),
     );
   }
 
   removeItem(productId: number): void {
-    this.itemsSignal.set(this.itemsSignal().filter((i) => i.productId !== productId));
+    if (this.blockMutationWhileSyncing()) return;
+    const session = this.currentSessionKey();
+    if (session) {
+      this.updating.set(true);
+      this.errorMessage.set(null);
+      this.http
+        .delete<void>(`${this.apiUrl}/items/${productId}`)
+        .pipe(
+          switchMap(() => this.http.get<CartApiResponse>(this.apiUrl)),
+          finalize(() => this.updating.set(false)),
+        )
+        .subscribe({
+          next: (response) => {
+            if (this.isCurrentSession(session)) this.applyCartResponse(response);
+          },
+          error: (error) => {
+            if (this.isCurrentSession(session)) {
+              this.errorMessage.set(
+                this.getErrorMessage(error, 'Could not remove this cart item.'),
+              );
+            }
+          },
+        });
+      return;
+    }
+
+    this.saveGuestCart(this.itemsSignal().filter((item) => item.productId !== productId));
   }
 
   clear(): void {
-    this.itemsSignal.set([]);
+    const session = this.currentSessionKey();
+    if (session) {
+      this.updating.set(true);
+      this.http
+        .delete<void>(this.apiUrl)
+        .pipe(finalize(() => this.updating.set(false)))
+        .subscribe({
+          next: () => {
+            if (this.isCurrentSession(session)) this.itemsSignal.set([]);
+          },
+          error: (error) => {
+            if (this.isCurrentSession(session)) {
+              this.errorMessage.set(this.getErrorMessage(error, 'Could not clear the cart.'));
+            }
+          },
+        });
+      return;
+    }
+    this.saveGuestCart([]);
   }
 
-  private readStorage(): CartItem[] {
+  refresh(): Observable<CartItem[]> {
+    const session = this.currentSessionKey();
+    if (!session) {
+      return throwError(() => new Error('Sign in to refresh your cart.'));
+    }
+    this.loading.set(true);
+    this.errorMessage.set(null);
+    return this.http.get<CartApiResponse>(this.apiUrl).pipe(
+      map((response) => {
+        if (!this.isCurrentSession(session))
+          throw new Error('Your session changed before the cart refreshed.');
+        this.applyCartResponse(response);
+        return this.itemsSignal();
+      }),
+      tap(() => this.errorMessage.set(null)),
+      finalize(() => this.loading.set(false)),
+    );
+  }
+
+  checkout(shippingAddressId: number, idempotencyKey: string): Observable<OrderResponse> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in before checking out.'));
+    const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
+    this.updating.set(true);
+    this.errorMessage.set(null);
+    return this.http
+      .post<OrderResponse>(`${this.apiUrl}/checkout`, { shippingAddressId }, { headers })
+      .pipe(
+        tap(() => {
+          if (!this.isCurrentSession(session)) return;
+          this.itemsSignal.set([]);
+          this.errorMessage.set(null);
+        }),
+        finalize(() => this.updating.set(false)),
+      );
+  }
+
+  retrySync(): void {
+    const token = this.auth.token();
+    const email = this.auth.email();
+    if (token && email) {
+      this.startAuthenticatedSync(email, this.syncGeneration);
+    }
+  }
+
+  discardGuestCart(): void {
+    const email = this.auth.email();
+    if (!this.auth.token() || !email) return;
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(`${MERGE_STORAGE_KEY}${email.toLowerCase()}`);
+    this.syncNotice.set(null);
+    this.startAuthenticatedSync(email, this.syncGeneration);
+  }
+
+  private activateSession(token: string | null, email: string | null): void {
+    const session = token && email ? `${email}:${token}` : null;
+    if (session === this.activeSession) return;
+
+    this.activeSession = session;
+    this.syncGeneration += 1;
+    this.syncSubscription?.unsubscribe();
+    this.syncSubscription = null;
+    this.errorMessage.set(null);
+    this.syncFailed.set(false);
+    this.syncNotice.set(null);
+
+    if (!token || !email) {
+      this.loading.set(false);
+      this.syncing.set(false);
+      this.itemsSignal.set(this.readGuestCart());
+      return;
+    }
+
+    this.startAuthenticatedSync(email, this.syncGeneration);
+  }
+
+  private startAuthenticatedSync(email: string, generation: number): void {
+    this.syncSubscription?.unsubscribe();
+    this.loading.set(true);
+    this.syncing.set(true);
+    this.syncFailed.set(false);
+    this.errorMessage.set(null);
+    const mergeKey = `${MERGE_STORAGE_KEY}${email.toLowerCase()}`;
+
+    this.syncSubscription = this.http
+      .get<CartApiResponse>(this.apiUrl)
+      .pipe(
+        tap((response) => {
+          if (generation === this.syncGeneration) this.applyCartResponse(response);
+        }),
+        switchMap((response) => {
+          return this.loadMergePlan(mergeKey, response).pipe(
+            switchMap((targets) => this.applyMergePlan(targets, generation, response)),
+          );
+        }),
+      )
+      .subscribe({
+        next: (response) => {
+          if (generation !== this.syncGeneration) return;
+          this.applyCartResponse(response);
+          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem(mergeKey);
+          this.loading.set(false);
+          this.syncing.set(false);
+          this.syncFailed.set(false);
+          this.errorMessage.set(null);
+        },
+        error: (error) => {
+          if (generation !== this.syncGeneration) return;
+          this.loading.set(false);
+          this.syncing.set(false);
+          this.syncFailed.set(true);
+          this.errorMessage.set(
+            `${this.getErrorMessage(error, 'Could not sync your cart.')} Your guest cart is saved; retry to continue.`,
+          );
+        },
+      });
+  }
+
+  private loadMergePlan(
+    mergeKey: string,
+    remoteCart: CartApiResponse,
+  ): Observable<CartMergeTarget[]> {
+    const savedPlan = this.readMergePlan(mergeKey);
+    const guestItems = savedPlan === null ? this.readGuestCart() : [];
+    const productIds =
+      savedPlan?.map((item) => item.productId) ?? guestItems.map((item) => item.productId);
+
+    return this.fetchGuestOnlyStocks(remoteCart, productIds).pipe(
+      map((stocks) =>
+        savedPlan === null
+          ? this.buildMergePlan(remoteCart, guestItems, stocks)
+          : this.refreshMergePlan(remoteCart, savedPlan, stocks),
+      ),
+      tap((targets) => {
+        if (targets.length > 0) localStorage.setItem(mergeKey, JSON.stringify(targets));
+      }),
+    );
+  }
+
+  private fetchGuestOnlyStocks(
+    remoteCart: CartApiResponse,
+    productIds: number[],
+  ): Observable<Map<number, number>> {
+    const existingIds = new Set(remoteCart.items.map((item) => item.productId));
+    const guestOnlyIds = [...new Set(productIds.filter((id) => !existingIds.has(id)))];
+    const requests = guestOnlyIds.map((id) =>
+      this.http.get<Product>(`${environment.apiBaseUrl}/products/${id}`),
+    );
+    return requests.length
+      ? forkJoin(requests).pipe(
+          map(
+            (products) => new Map(products.map((product) => [product.id, product.stockQuantity])),
+          ),
+        )
+      : of(new Map<number, number>());
+  }
+
+  private applyMergePlan(
+    targets: CartMergeTarget[],
+    generation: number,
+    originalCart: CartApiResponse,
+  ): Observable<CartApiResponse> {
+    if (targets.length === 0) return of(originalCart);
+    return from(targets).pipe(
+      concatMap((target) => {
+        const existing = this.itemsSignal().find((item) => item.productId === target.productId);
+        if (target.quantity === 0 || (existing && existing.quantity >= target.quantity)) {
+          return of(null);
+        }
+        const request = existing
+          ? this.http.put<CartApiResponse>(`${this.apiUrl}/items/${target.productId}`, {
+              quantity: target.quantity,
+            })
+          : this.http.post<CartApiResponse>(`${this.apiUrl}/items/${target.productId}`, {
+              quantity: target.quantity,
+            });
+        return request.pipe(
+          tap((cart) => {
+            if (generation === this.syncGeneration) this.applyCartResponse(cart);
+          }),
+        );
+      }),
+      toArray(),
+      switchMap(() => this.http.get<CartApiResponse>(this.apiUrl)),
+    );
+  }
+
+  private buildMergePlan(
+    remoteCart: CartApiResponse,
+    guestItems: CartItem[],
+    guestOnlyStocks: Map<number, number>,
+  ): CartMergeTarget[] {
+    const remoteByProduct = new Map(remoteCart.items.map((item) => [item.productId, item]));
+    const guestQuantities = new Map<number, number>();
+    for (const item of guestItems) {
+      guestQuantities.set(
+        item.productId,
+        (guestQuantities.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+
+    const targets = [...guestQuantities].map(([productId, guestQuantity]) => {
+      const current = remoteByProduct.get(productId);
+      const requestedQuantity = (current?.quantity ?? 0) + guestQuantity;
+      const availableStock = current?.availableStock ?? guestOnlyStocks.get(productId);
+      const quantity = this.capMergeQuantity(
+        requestedQuantity,
+        current?.quantity ?? 0,
+        availableStock,
+      );
+      return { productId, quantity };
+    });
+    return targets;
+  }
+
+  private refreshMergePlan(
+    remoteCart: CartApiResponse,
+    savedPlan: CartMergeTarget[],
+    guestOnlyStocks: Map<number, number>,
+  ): CartMergeTarget[] {
+    const remoteByProduct = new Map(remoteCart.items.map((item) => [item.productId, item]));
+    return savedPlan.map((target) => {
+      const current = remoteByProduct.get(target.productId);
+      const availableStock = current?.availableStock ?? guestOnlyStocks.get(target.productId);
+      return {
+        productId: target.productId,
+        quantity: this.capMergeQuantity(target.quantity, current?.quantity ?? 0, availableStock),
+      };
+    });
+  }
+
+  private capMergeQuantity(
+    requestedQuantity: number,
+    currentQuantity: number,
+    availableStock?: number,
+  ): number {
+    const quantity =
+      availableStock === undefined
+        ? requestedQuantity
+        : Math.max(currentQuantity, Math.min(requestedQuantity, availableStock));
+    if (quantity < requestedQuantity) {
+      this.syncNotice.set('Some guest-cart quantities were reduced to match current stock.');
+    }
+    return quantity;
+  }
+
+  private readMergePlan(key: string): CartMergeTarget[] | null {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as CartMergeTarget[];
+      if (
+        !Array.isArray(parsed) ||
+        parsed.some(
+          (item) =>
+            !Number.isInteger(item.productId) ||
+            !Number.isInteger(item.quantity) ||
+            item.quantity < 0,
+        )
+      ) {
+        localStorage.removeItem(key);
+        return null;
+      }
+      return parsed;
+    } catch {
+      localStorage.removeItem(key);
+      return null;
+    }
+  }
+
+  private mutateCart(request: Observable<CartApiResponse>): void {
+    const session = this.currentSessionKey();
+    if (!session) return;
+    this.updating.set(true);
+    this.errorMessage.set(null);
+    request.pipe(finalize(() => this.updating.set(false))).subscribe({
+      next: (response) => {
+        if (!this.isCurrentSession(session)) return;
+        this.applyCartResponse(response);
+        this.errorMessage.set(null);
+      },
+      error: (error) => {
+        if (this.isCurrentSession(session)) {
+          this.errorMessage.set(this.getErrorMessage(error, 'Could not update your cart.'));
+        }
+      },
+    });
+  }
+
+  private blockMutationWhileSyncing(): boolean {
+    if (!this.loading() && !this.syncing() && !this.updating()) return false;
+    this.errorMessage.set(
+      'Please wait for the current cart operation to finish before changing it.',
+    );
+    return true;
+  }
+
+  private applyCartResponse(response: CartApiResponse): void {
+    this.itemsSignal.set(
+      response.items.map((item) => ({
+        productId: item.productId,
+        sku: item.sku,
+        name: item.productName,
+        price: item.unitPrice,
+        quantity: item.quantity,
+        availableStock: item.availableStock,
+      })),
+    );
+  }
+
+  private saveGuestCart(items: CartItem[]): void {
+    this.itemsSignal.set(items);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    this.errorMessage.set(null);
+  }
+
+  private readGuestCart(): CartItem[] {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       return raw ? (JSON.parse(raw) as CartItem[]) : [];
     } catch {
       return [];
     }
+  }
+
+  private getErrorMessage(error: unknown, fallback: string): string {
+    if (typeof error === 'object' && error !== null && 'error' in error) {
+      const responseError = error.error;
+      if (
+        typeof responseError === 'object' &&
+        responseError !== null &&
+        'message' in responseError &&
+        typeof responseError.message === 'string'
+      ) {
+        return responseError.message;
+      }
+    }
+    return fallback;
+  }
+
+  private currentSessionKey(): string | null {
+    const token = this.auth.token();
+    const email = this.auth.email();
+    return token && email ? `${email}:${token}` : null;
+  }
+
+  private isCurrentSession(session: string): boolean {
+    return this.currentSessionKey() === session;
   }
 }

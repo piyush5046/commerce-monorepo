@@ -2,10 +2,10 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { OrderResponse } from '../models/order.model';
+import { switchMap, throwError } from 'rxjs';
+import { CartItem, OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
 import { CartService } from '../services/cart.service';
-import { OrderService } from '../services/order.service';
 import { PaymentService } from '../services/payment.service';
 import { ShippingAddress } from '../models/shipping-address.model';
 import { ShippingAddressService } from '../services/shipping-address.service';
@@ -23,7 +23,15 @@ import { ShippingAddressService } from '../services/shipping-address.service';
       @if (cart.items().length > 0) {
         <table border="1" cellpadding="8">
           <thead>
-            <tr><th>SKU</th><th>Name</th><th>Price</th><th>Qty</th><th>Line Total</th><th></th></tr>
+            <tr>
+              <th>SKU</th>
+              <th>Name</th>
+              <th>Price</th>
+              <th>Qty</th>
+              <th>Available</th>
+              <th>Line Total</th>
+              <th></th>
+            </tr>
           </thead>
           <tbody>
             @for (item of cart.items(); track item.productId) {
@@ -31,9 +39,19 @@ import { ShippingAddressService } from '../services/shipping-address.service';
                 <td>{{ item.sku }}</td>
                 <td>{{ item.name }}</td>
                 <td>{{ item.price | currency }}</td>
-                <td><input type="number" min="1" [value]="item.quantity" (change)="onQtyChange(item.productId, $event)" /></td>
+                <td>
+                  <input
+                    type="number"
+                    min="1"
+                    [value]="item.quantity"
+                    (change)="onQtyChange(item.productId, $event)"
+                  />
+                </td>
+                <td>{{ item.availableStock ?? '—' }}</td>
                 <td>{{ item.price * item.quantity | currency }}</td>
-                <td><button type="button" (click)="cart.removeItem(item.productId)">Remove</button></td>
+                <td>
+                  <button type="button" (click)="cart.removeItem(item.productId)">Remove</button>
+                </td>
               </tr>
             }
           </tbody>
@@ -42,7 +60,10 @@ import { ShippingAddressService } from '../services/shipping-address.service';
         @if (loadingAddresses()) {
           <p>Loading saved addresses...</p>
         } @else if (addresses().length === 0) {
-          <p>You need a shipping address before placing your order. <a routerLink="/addresses">Add an address</a></p>
+          <p>
+            You need a shipping address before placing your order.
+            <a routerLink="/addresses">Add an address</a>
+          </p>
         } @else {
           <label>
             Ship to
@@ -58,11 +79,26 @@ import { ShippingAddressService } from '../services/shipping-address.service';
           @if (selectedAddress(); as address) {
             <p>
               {{ address.recipientName }} · {{ address.phone }}<br />
-              {{ address.addressLine1 }}@if (address.addressLine2) {, {{ address.addressLine2 }}}<br />
-              {{ address.city }}, {{ address.region }} {{ address.postalCode }}, {{ address.country }}
+              {{ address.addressLine1 }}
+              @if (address.addressLine2) {
+                , {{ address.addressLine2 }}
+              }
+              <br />
+              {{ address.city }}, {{ address.region }} {{ address.postalCode }},
+              {{ address.country }}
             </p>
           }
-          <button type="button" [disabled]="submitting() || !selectedAddressId()" (click)="placeOrder()">
+          <button
+            type="button"
+            [disabled]="
+              submitting() ||
+              cart.loading() ||
+              cart.syncing() ||
+              cart.updating() ||
+              !selectedAddressId()
+            "
+            (click)="placeOrder()"
+          >
             {{ submitting() ? 'Submitting...' : 'Place Order' }}
           </button>
           <a routerLink="/addresses">Manage saved addresses</a>
@@ -70,20 +106,27 @@ import { ShippingAddressService } from '../services/shipping-address.service';
       }
     }
 
-    @if (errorMessage()) { <p style="color:#b91c1c;">{{ errorMessage() }}</p> }
+    @if (errorMessage()) {
+      <p style="color:#b91c1c;">{{ errorMessage() }}</p>
+    }
 
     @if (confirmedOrder(); as order) {
       <div style="margin-top:16px; padding:12px; border:1px solid #16a34a;">
         <h3>Order Created: {{ order.orderNumber }}</h3>
         <p>Status: {{ order.status }} | Total: {{ order.totalAmount | currency }}</p>
-        <label>Payment method:
+        <label
+          >Payment method:
           <select [value]="paymentMethod()" (change)="paymentMethod.set($any($event.target).value)">
             <option value="MOCK_SUCCESS">Mock success</option>
             <option value="MOCK_FAILURE">Mock failure</option>
           </select>
         </label>
-        <button type="button" [disabled]="paying() || payment()?.status === 'SUCCEEDED'" (click)="pay(order.id)">
-          {{ payment()?.status === 'SUCCEEDED' ? 'Paid' : (paying() ? 'Processing...' : 'Pay now') }}
+        <button
+          type="button"
+          [disabled]="paying() || payment()?.status === 'SUCCEEDED'"
+          (click)="pay(order.id)"
+        >
+          {{ payment()?.status === 'SUCCEEDED' ? 'Paid' : paying() ? 'Processing...' : 'Pay now' }}
         </button>
 
         @if (payment(); as result) {
@@ -95,7 +138,6 @@ import { ShippingAddressService } from '../services/shipping-address.service';
 })
 export class CheckoutComponent implements OnInit {
   readonly cart = inject(CartService);
-  private readonly orderService = inject(OrderService);
   private readonly paymentService = inject(PaymentService);
   private readonly addressService = inject(ShippingAddressService);
 
@@ -113,14 +155,14 @@ export class CheckoutComponent implements OnInit {
 
   ngOnInit(): void {
     this.addressService.getAddresses().subscribe({
-      next: addresses => {
+      next: (addresses) => {
         this.addresses.set(addresses);
         this.selectedAddressId.set(
-          addresses.find(address => address.defaultAddress)?.id ?? addresses[0]?.id ?? null
+          addresses.find((address) => address.defaultAddress)?.id ?? addresses[0]?.id ?? null,
         );
         this.loadingAddresses.set(false);
       },
-      error: error => {
+      error: (error) => {
         this.errorMessage.set(error.error?.message ?? 'Could not load saved addresses.');
         this.loadingAddresses.set(false);
       },
@@ -128,7 +170,7 @@ export class CheckoutComponent implements OnInit {
   }
 
   selectedAddress(): ShippingAddress | null {
-    return this.addresses().find(address => address.id === this.selectedAddressId()) ?? null;
+    return this.addresses().find((address) => address.id === this.selectedAddressId()) ?? null;
   }
 
   selectAddress(event: Event): void {
@@ -143,28 +185,68 @@ export class CheckoutComponent implements OnInit {
   }
 
   placeOrder(): void {
-    const items = this.cart.items().map(i => ({ productId: i.productId, quantity: i.quantity }));
     const shippingAddressId = this.selectedAddressId();
-    if (items.length === 0 || shippingAddressId === null) return;
+    if (shippingAddressId === null) return;
 
-    this.orderPendingKey ??= crypto.randomUUID();
+    const idempotencyKey = (this.orderPendingKey ??= crypto.randomUUID());
+    const currentCartSnapshot = this.cartSnapshot(this.cart.items());
     this.submitting.set(true);
     this.errorMessage.set(null);
 
-    this.orderService.createOrder({ items, shippingAddressId }, this.orderPendingKey).subscribe({
-      next: order => {
-        this.confirmedOrder.set(order);
-        this.orderPendingKey = null;
-        this.paymentPendingKey = null;
-        this.payment.set(null);
-        this.cart.clear();
-        this.submitting.set(false);
-      },
-      error: err => {
-        this.errorMessage.set(err.status === 409 ? (err.error?.message ?? 'Out of stock.') : (err.error?.message ?? 'Checkout failed.'));
-        this.submitting.set(false);
-      },
-    });
+    this.cart
+      .refresh()
+      .pipe(
+        switchMap((items) => {
+          const outOfStock = items.find(
+            (item) => item.availableStock !== undefined && item.quantity > item.availableStock,
+          );
+          if (outOfStock) {
+            return throwError(
+              () =>
+                new Error(
+                  `${outOfStock.name} has only ${outOfStock.availableStock} available. Update its quantity before checkout.`,
+                ),
+            );
+          }
+          if (this.cartSnapshot(items) !== currentCartSnapshot) {
+            return throwError(
+              () =>
+                new Error(
+                  'Cart details changed. Review updated prices, quantities, and stock, then place the order again.',
+                ),
+            );
+          }
+          return this.cart.checkout(shippingAddressId, idempotencyKey);
+        }),
+      )
+      .subscribe({
+        next: (order) => {
+          this.confirmedOrder.set(order);
+          this.orderPendingKey = null;
+          this.paymentPendingKey = null;
+          this.payment.set(null);
+          this.submitting.set(false);
+        },
+        error: (err) => {
+          this.errorMessage.set(err.error?.message ?? err.message ?? 'Checkout failed.');
+          this.submitting.set(false);
+        },
+      });
+  }
+
+  private cartSnapshot(items: CartItem[]): string {
+    return JSON.stringify(
+      [...items]
+        .sort((left, right) => left.productId - right.productId)
+        .map((item) => [
+          item.productId,
+          item.sku,
+          item.name,
+          item.price,
+          item.quantity,
+          item.availableStock ?? null,
+        ]),
+    );
   }
 
   pay(orderId: number): void {
@@ -172,21 +254,23 @@ export class CheckoutComponent implements OnInit {
     this.paying.set(true);
     this.errorMessage.set(null);
 
-    this.paymentService.payOrder(orderId, { paymentMethod: this.paymentMethod() }, this.paymentPendingKey).subscribe({
-      next: payment => {
-        this.payment.set(payment);
-        this.paying.set(false);
-        if (payment.status === 'SUCCEEDED') {
-          this.paymentPendingKey = null;
-        } else if (payment.status === 'FAILED') {
-          this.paymentPendingKey = null;
-          this.errorMessage.set('Payment declined. Please try again.');
-        }
-      },
-      error: err => {
-        this.errorMessage.set(err.error?.message ?? 'Payment failed.');
-        this.paying.set(false);
-      },
-    });
+    this.paymentService
+      .payOrder(orderId, { paymentMethod: this.paymentMethod() }, this.paymentPendingKey)
+      .subscribe({
+        next: (payment) => {
+          this.payment.set(payment);
+          this.paying.set(false);
+          if (payment.status === 'SUCCEEDED') {
+            this.paymentPendingKey = null;
+          } else if (payment.status === 'FAILED') {
+            this.paymentPendingKey = null;
+            this.errorMessage.set('Payment declined. Please try again.');
+          }
+        },
+        error: (err) => {
+          this.errorMessage.set(err.error?.message ?? 'Payment failed.');
+          this.paying.set(false);
+        },
+      });
   }
 }
