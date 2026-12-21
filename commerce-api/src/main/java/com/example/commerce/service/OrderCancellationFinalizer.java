@@ -14,15 +14,18 @@ public class OrderCancellationFinalizer {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final NotificationOutboxService notificationOutboxService;
+    private final StockAlertService stockAlertService;
 
     public OrderCancellationFinalizer(
         OrderRepository orderRepository,
         ProductRepository productRepository,
-        NotificationOutboxService notificationOutboxService
+        NotificationOutboxService notificationOutboxService,
+        StockAlertService stockAlertService
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.notificationOutboxService = notificationOutboxService;
+        this.stockAlertService = stockAlertService;
     }
 
     @Transactional
@@ -36,7 +39,9 @@ public class OrderCancellationFinalizer {
 
         order.setStatus(OrderStatus.CANCELLED);
         for (var item : order.getItems()) {
-            productRepository.restoreStock(item.getProduct().getId(), item.getQuantity());
+            Long productId = item.getProduct().getId();
+            productRepository.restoreStock(productId, item.getQuantity());
+            stockAlertService.notifyBackInStock(productId);
         }
         Order cancelledOrder = orderRepository.save(order);
         notificationOutboxService.enqueueOrderStatus(cancelledOrder, OrderStatus.CANCELLED);

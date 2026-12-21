@@ -1,17 +1,19 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
 import { Product, ProductRequest } from '../models/product.model';
 import { ProductReviewsResponse } from '../models/product-review.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
 import { ProductReviewService } from '../services/product-review.service';
+import { WishlistService } from '../services/wishlist.service';
 import { ProductFormComponent } from './product-form.component';
 
 @Component({
   selector: 'app-catalog-table',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, ProductFormComponent],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, ProductFormComponent, RouterLink],
   template: `
     <h2>Products</h2>
 
@@ -25,6 +27,9 @@ import { ProductFormComponent } from './product-form.component';
 
     @if (errorMessage()) {
       <p style="color:#b91c1c;">{{ errorMessage() }}</p>
+    }
+    @if (wishlist.errorMessage()) {
+      <p role="alert" style="color:#b91c1c;">{{ wishlist.errorMessage() }}</p>
     }
 
     <table border="1" cellpadding="8">
@@ -85,6 +90,32 @@ import { ProductFormComponent } from './product-form.component';
               >
                 Add to Cart
               </button>
+              @if (auth.isAuthenticated()) {
+                <button
+                  type="button"
+                  [disabled]="wishlist.loading() || wishlistActionId() === product.id"
+                  (click)="toggleWishlist(product.id)"
+                >
+                  {{ wishlist.isSaved(product.id) ? 'Remove Wishlist' : 'Save to Wishlist' }}
+                </button>
+                @if (product.stockQuantity === 0) {
+                  <button
+                    type="button"
+                    [disabled]="wishlist.loading() || wishlistActionId() === product.id"
+                    (click)="toggleStockAlert(product.id)"
+                  >
+                    {{
+                      wishlistActionId() === product.id
+                        ? 'Saving...'
+                        : wishlist.isSubscribed(product.id)
+                          ? 'Cancel stock alert'
+                          : 'Notify me'
+                    }}
+                  </button>
+                }
+              } @else if (product.stockQuantity === 0) {
+                <a routerLink="/login">Sign in for a restock alert</a>
+              }
               @if (auth.isAdmin()) {
                 <button type="button" (click)="editingProduct.set(product)">Edit</button>
                 <button type="button" (click)="onDelete(product.id)">Delete</button>
@@ -104,6 +135,7 @@ export class CatalogTableComponent implements OnInit {
   private readonly productService = inject(ProductService);
   readonly cart = inject(CartService);
   readonly auth = inject(AuthService);
+  readonly wishlist = inject(WishlistService);
 
   readonly products = signal<Product[]>([]);
   readonly editingProduct = signal<Product | null>(null);
@@ -112,6 +144,7 @@ export class CatalogTableComponent implements OnInit {
   readonly reviewPage = signal<ProductReviewsResponse | null>(null);
   readonly reviewsLoading = signal(false);
   readonly reviewsError = signal<string | null>(null);
+  readonly wishlistActionId = signal<number | null>(null);
   private readonly productReviewService = inject(ProductReviewService);
 
   ngOnInit(): void {
@@ -157,6 +190,31 @@ export class CatalogTableComponent implements OnInit {
       },
       error: () => this.errorMessage.set('Failed to delete product.'),
     });
+  }
+
+  toggleWishlist(productId: number): void {
+    this.wishlistActionId.set(productId);
+    if (this.wishlist.isSaved(productId)) {
+      this.wishlist.removeProduct(productId).subscribe({
+        next: () => this.wishlistActionId.set(null),
+        error: () => this.wishlistActionId.set(null),
+      });
+    } else {
+      this.wishlist.addProduct(productId).subscribe({
+        next: () => this.wishlistActionId.set(null),
+        error: () => this.wishlistActionId.set(null),
+      });
+    }
+  }
+
+  toggleStockAlert(productId: number): void {
+    this.wishlistActionId.set(productId);
+    this.wishlist
+      .setStockAlert(productId, !this.wishlist.isSubscribed(productId))
+      .subscribe({
+        next: () => this.wishlistActionId.set(null),
+        error: () => this.wishlistActionId.set(null),
+      });
   }
 
   toggleReviews(productId: number): void {

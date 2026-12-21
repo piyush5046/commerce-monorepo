@@ -39,7 +39,7 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/", "/index.html", "/favicon.ico", "/*.js", "/*.css", "/assets/**",
                     "/login", "/register", "/checkout", "/addresses", "/orders", "/admin/orders",
-                    "/admin/coupons"
+                    "/admin/coupons", "/wishlist"
                 ).permitAll()
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
@@ -50,6 +50,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasRole("ADMIN")
                 .requestMatchers("/api/reviews/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/coupons/**").hasRole("ADMIN")
+                .requestMatchers("/api/wishlist/**").authenticated()
                 .requestMatchers(HttpMethod.PATCH, "/api/orders/*/status").hasRole("ADMIN")
                 .requestMatchers("/api/orders/**").authenticated()
                 .requestMatchers("/api/addresses/**").authenticated()

@@ -1,0 +1,165 @@
+import { HttpClient } from '@angular/common/http';
+import { effect, inject, Injectable, signal } from '@angular/core';
+import { catchError, Observable, Subscription, tap, throwError } from 'rxjs';
+import { environment } from '../../environments/environment';
+import { AuthService } from '../auth/auth.service';
+import { WishlistItem } from '../models/wishlist.model';
+
+@Injectable({ providedIn: 'root' })
+export class WishlistService {
+  private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+  private readonly apiUrl = `${environment.apiBaseUrl}/wishlist`;
+  private activeSession: string | null = null;
+  private requestGeneration = 0;
+  private loadSubscription: Subscription | null = null;
+
+  readonly items = signal<WishlistItem[]>([]);
+  readonly loading = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+
+  constructor() {
+    effect(() => this.activateSession(this.auth.token(), this.auth.email()));
+  }
+
+  reload(): void {
+    const session = this.currentSessionKey();
+    if (!session) {
+      this.items.set([]);
+      this.loading.set(false);
+      return;
+    }
+    this.loadForSession(session);
+  }
+
+  isSaved(productId: number): boolean {
+    return this.items().some((item) => item.productId === productId);
+  }
+
+  isSubscribed(productId: number): boolean {
+    return this.items().some(
+      (item) => item.productId === productId && item.notifyWhenAvailable,
+    );
+  }
+
+  addProduct(productId: number): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http.post<WishlistItem>(`${this.apiUrl}/${productId}`, {}).pipe(
+      tap((item) => {
+        if (this.activeSession === session) this.upsert(item);
+      }),
+      catchError((error: unknown) => this.fail(error, 'Could not save this product.')),
+    );
+  }
+
+  removeProduct(productId: number): Observable<void> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http.delete<void>(`${this.apiUrl}/${productId}`).pipe(
+      tap(() => {
+        if (this.activeSession === session) {
+          this.items.update((items) => items.filter((item) => item.productId !== productId));
+        }
+      }),
+      catchError((error: unknown) => this.fail(error, 'Could not remove this product.')),
+    );
+  }
+
+  setStockAlert(productId: number, notifyWhenAvailable: boolean): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http
+      .put<WishlistItem>(`${this.apiUrl}/${productId}/stock-alert`, { notifyWhenAvailable })
+      .pipe(
+        tap((item) => {
+          if (this.activeSession === session) this.upsert(item);
+        }),
+        catchError((error: unknown) => this.fail(error, 'Could not update the stock alert.')),
+      );
+  }
+
+  private activateSession(token: string | null, email: string | null): void {
+    const session = token && email ? `${email}:${token}` : null;
+    if (session === this.activeSession) return;
+
+    this.activeSession = session;
+    this.requestGeneration += 1;
+    this.loadSubscription?.unsubscribe();
+    this.loadSubscription = null;
+    this.items.set([]);
+    this.errorMessage.set(null);
+    if (session) {
+      this.loadForSession(session);
+    } else {
+      this.loading.set(false);
+    }
+  }
+
+  private loadForSession(session: string): void {
+    this.requestGeneration += 1;
+    const generation = this.requestGeneration;
+    this.loadSubscription?.unsubscribe();
+    this.loading.set(true);
+    this.errorMessage.set(null);
+    this.loadSubscription = this.http.get<WishlistItem[]>(this.apiUrl).subscribe({
+      next: (items) => {
+        if (generation !== this.requestGeneration || this.activeSession !== session) return;
+        this.items.set(items);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        if (generation !== this.requestGeneration || this.activeSession !== session) return;
+        this.errorMessage.set(this.getErrorMessage(error, 'Could not load your wishlist.'));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private stopLoad(): void {
+    this.requestGeneration += 1;
+    this.loadSubscription?.unsubscribe();
+    this.loadSubscription = null;
+    this.loading.set(false);
+  }
+
+  private upsert(item: WishlistItem): void {
+    this.items.update((items) => [
+      item,
+      ...items.filter((current) => current.productId !== item.productId),
+    ]);
+    this.errorMessage.set(null);
+  }
+
+  private currentSessionKey(): string | null {
+    const token = this.auth.token();
+    const email = this.auth.email();
+    return token && email ? `${email}:${token}` : null;
+  }
+
+  private fail(error: unknown, fallback: string): Observable<never> {
+    this.errorMessage.set(this.getErrorMessage(error, fallback));
+    return throwError(() => error);
+  }
+
+  private getErrorMessage(error: unknown, fallback: string): string {
+    if (typeof error === 'object' && error !== null && 'error' in error) {
+      const responseError = error.error;
+      if (
+        typeof responseError === 'object' &&
+        responseError !== null &&
+        'message' in responseError &&
+        typeof responseError.message === 'string'
+      ) {
+        return responseError.message;
+      }
+    }
+    return fallback;
+  }
+}
