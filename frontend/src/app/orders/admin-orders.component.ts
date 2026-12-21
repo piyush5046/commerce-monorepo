@@ -25,6 +25,7 @@ import { OrderService, OrderStatus } from '../services/order.service';
           <th>Created</th>
           <th>Items</th>
           <th>Update status</th>
+          <th>Returns</th>
         </tr>
       </thead>
       <tbody>
@@ -84,9 +85,33 @@ import { OrderService, OrderStatus } from '../services/order.service';
                 No actions
               }
             </td>
+            <td>
+              @if (order.returnRequest; as returnRequest) {
+                <strong>{{ returnRequest.status }}</strong><br />
+                {{ returnRequest.reason }}<br />
+                @if (returnRequest.status === 'REQUESTED') {
+                  <label>
+                    Admin note
+                    <textarea #returnNote maxlength="1000"></textarea>
+                  </label>
+                  <button type="button" (click)="reviewReturn(order.id, 'APPROVE', returnNote.value)">
+                    Approve
+                  </button>
+                  <button type="button" (click)="reviewReturn(order.id, 'REJECT', returnNote.value)">
+                    Reject
+                  </button>
+                } @else if (returnRequest.status === 'APPROVED') {
+                  <button type="button" (click)="receiveAndInspect(order.id)">Received &amp; inspected</button>
+                } @else if (returnRequest.adminNote) {
+                  <br />Note: {{ returnRequest.adminNote }}
+                }
+              } @else {
+                No return request
+              }
+            </td>
           </tr>
         } @empty {
-          <tr><td colspan="8">No orders found.</td></tr>
+          <tr><td colspan="9">No orders found.</td></tr>
         }
       </tbody>
     </table>
@@ -119,6 +144,22 @@ export class AdminOrdersComponent implements OnInit {
     this.orderService.updateOrderStatus(id, status, carrier, trackingNumber).subscribe({
       next: () => this.reload(),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to update order'),
+    });
+  }
+
+  reviewReturn(id: number, decision: 'APPROVE' | 'REJECT', adminNote: string): void {
+    this.error.set(null);
+    this.orderService.reviewReturn(id, decision, adminNote).subscribe({
+      next: () => this.reload(),
+      error: (err) => this.error.set(err.error?.message ?? 'Unable to review return'),
+    });
+  }
+
+  receiveAndInspect(id: number): void {
+    this.error.set(null);
+    this.orderService.receiveAndInspectReturn(id).subscribe({
+      next: () => this.reload(),
+      error: (err) => this.error.set(err.error?.message ?? 'Unable to inspect returned order'),
     });
   }
 }

@@ -3,15 +3,19 @@ package com.example.commerce.service;
 import com.example.commerce.dto.PaymentResponseDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderStatus;
+import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,6 +31,7 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
+    private final OrderReturnRepository returnRepository;
     private final UserRepository userRepository;
     private final PaymentProvider paymentProvider;
     private final StripeWebhookService stripeWebhookService;
@@ -38,6 +43,7 @@ public class PaymentService {
     public PaymentService(
         PaymentRepository paymentRepository,
         OrderRepository orderRepository,
+        OrderReturnRepository returnRepository,
         UserRepository userRepository,
         PaymentProvider paymentProvider,
         StripeWebhookService stripeWebhookService,
@@ -48,6 +54,7 @@ public class PaymentService {
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
+        this.returnRepository = returnRepository;
         this.userRepository = userRepository;
         this.paymentProvider = paymentProvider;
         this.stripeWebhookService = stripeWebhookService;
@@ -242,9 +249,33 @@ public class PaymentService {
         payment.setRefundReference(event.refundReference());
         payment.setStatus(event.status());
         paymentRepository.save(payment);
-        if (event.status() == PaymentStatus.REFUNDED) {
-            cancellationFinalizer.cancelAndRestoreStock(payment.getOrder().getId());
+        Order order = payment.getOrder();
+        if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED) {
+            if (event.status() == PaymentStatus.REFUNDED) {
+                cancellationFinalizer.cancelAndRestoreStock(order.getId());
+            }
+        } else if (order.getStatus() == OrderStatus.DELIVERED) {
+            updateDeliveredReturnStatus(order.getId(), event.status());
         }
+    }
+
+    private void updateDeliveredReturnStatus(Long orderId, PaymentStatus paymentStatus) {
+        ReturnStatus returnStatus = switch (paymentStatus) {
+            case REFUND_PENDING -> ReturnStatus.REFUND_PENDING;
+            case REFUNDED -> ReturnStatus.REFUNDED;
+            case REFUND_FAILED -> ReturnStatus.REFUND_FAILED;
+            default -> null;
+        };
+        if (returnStatus == null) return;
+
+        OrderReturn orderReturn = returnRepository.findByOrderId(orderId).orElse(null);
+        if (orderReturn == null || orderReturn.getStatus() != ReturnStatus.REFUND_PENDING) return;
+
+        orderReturn.setStatus(returnStatus);
+        if (returnStatus == ReturnStatus.REFUNDED || returnStatus == ReturnStatus.REFUND_FAILED) {
+            orderReturn.setCompletedAt(Instant.now());
+        }
+        returnRepository.save(orderReturn);
     }
 
     private String returnUrl(String paymentState, Long orderId) {

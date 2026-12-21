@@ -2,7 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { CreateOrderRequest, OrderResponse } from '../models/order.model';
+import { CreateOrderRequest, OrderResponse, ReturnRequestResponse } from '../models/order.model';
 
 @Injectable({ providedIn: 'root' })
 export class OrderService {
@@ -20,6 +20,25 @@ export class OrderService {
 
   cancelOrder(id: number): Observable<OrderResponse> {
     return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
+  }
+
+  requestReturn(orderId: number, reason: string): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, { reason });
+  }
+
+  reviewReturn(
+    orderId: number,
+    decision: 'APPROVE' | 'REJECT',
+    adminNote: string,
+  ): Observable<ReturnRequestResponse> {
+    return this.http.patch<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, {
+      decision,
+      adminNote,
+    });
+  }
+
+  receiveAndInspectReturn(orderId: number): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns/receive`, {});
   }
 
   updateOrderStatus(

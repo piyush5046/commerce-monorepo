@@ -8,6 +8,8 @@ Customers can save and manage shipping addresses at `/addresses`, select one at 
 
 Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.
 
+Customers can request a full-order return within eight days after delivery. Administrators review the request and record receipt/inspection; inventory is restocked and a Stripe refund is requested only after inspection. Configure the eligibility window with `RETURN_WINDOW_DAYS` if needed.
+
 ## Stripe payments
 
 The API creates hosted Stripe Checkout sessions, supports full refunds for unshipped orders, and updates payment status only from verified Stripe webhooks. Set `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENT_RETURN_URL_BASE` for the deployed app. Configure the Stripe endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`, and `refund.failed`.

@@ -1,0 +1,310 @@
+package com.example.commerce;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.example.commerce.dto.AuthResponseDTO;
+import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.dto.OrderItemRequestDTO;
+import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.Order;
+import com.example.commerce.entity.OrderReturn;
+import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.entity.Product;
+import com.example.commerce.entity.Role;
+import com.example.commerce.entity.ReturnStatus;
+import com.example.commerce.entity.User;
+import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.OrderReturnRepository;
+import com.example.commerce.repository.PaymentRepository;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.security.JwtService;
+import com.stripe.Stripe;
+import com.stripe.net.Webhook;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(properties = {
+    "app.payment.provider=mock",
+    "app.stripe.webhook-secret=test_webhook_secret",
+    "spring.datasource.url=jdbc:h2:mem:return_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
+@AutoConfigureMockMvc
+@Transactional
+class ReturnRequestIntegrationTest {
+
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired ProductRepository productRepository;
+    @Autowired PaymentRepository paymentRepository;
+    @Autowired OrderRepository orderRepository;
+    @Autowired OrderReturnRepository returnRepository;
+    @Autowired UserRepository userRepository;
+    @Autowired JwtService jwtService;
+
+    @Test
+    void shouldRestockAndRefundOnlyAfterInspectionAndKeepInspectionIdempotent() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, product);
+        String adminToken = createAdminToken();
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"The item arrived damaged."}
+                    """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status").value("REQUESTED"));
+        assertStock(product.getId(), 1);
+
+        mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isConflict());
+        assertStock(product.getId(), 1);
+
+        mockMvc.perform(patch("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE","adminNote":"Approved for inspection."}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertStock(product.getId(), 1);
+
+        mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"));
+        assertStock(product.getId(), 2);
+        assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
+            .orElseThrow().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+
+        mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"));
+        assertStock(product.getId(), 2);
+        mockMvc.perform(get("/api/orders/{id}", order.id())
+                .header("Authorization", bearer(customer.token())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.returnRequest.status").value("REFUNDED"));
+    }
+
+    @Test
+    void shouldEnforceOwnershipAndTheEightDayReturnWindow() throws Exception {
+        AuthResponseDTO owner = registerUser();
+        AuthResponseDTO anotherCustomer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO orderResponse = createPaidDeliveredOrder(owner, product);
+        Order order = orderRepository.findById(orderResponse.id()).orElseThrow();
+        order.setDeliveredAt(Instant.now().minus(9, ChronoUnit.DAYS));
+        orderRepository.saveAndFlush(order);
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.getId())
+                .header("Authorization", bearer(anotherCustomer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"I changed my mind."}
+                    """))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.getId())
+                .header("Authorization", bearer(owner.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"I changed my mind."}
+                    """))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void shouldUpdateDeliveredReturnWhenStripeRefundWebhookCompletes() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO orderResponse = createPaidDeliveredOrder(customer, product);
+        Order order = orderRepository.findById(orderResponse.id()).orElseThrow();
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
+            .orElseThrow();
+        payment.setPaymentMethod("STRIPE");
+        payment.setStatus(PaymentStatus.REFUND_PENDING);
+        payment.setPaymentIntentReference("pi_return_" + UUID.randomUUID().toString().replace("-", ""));
+        payment.setRefundReference("re_return_" + UUID.randomUUID().toString().replace("-", ""));
+        paymentRepository.saveAndFlush(payment);
+
+        OrderReturn orderReturn = new OrderReturn();
+        orderReturn.setOrder(order);
+        orderReturn.setReason("Damaged item.");
+        orderReturn.setStatus(ReturnStatus.REFUND_PENDING);
+        returnRepository.saveAndFlush(orderReturn);
+
+        String payload = """
+            {
+              "id": "evt_return_refund",
+              "object": "event",
+              "api_version": "%s",
+              "created": 1700000001,
+              "data": {
+                "object": {
+                  "id": "%s",
+                  "object": "refund",
+                  "amount": 2500,
+                  "currency": "usd",
+                  "payment_intent": "%s",
+                  "status": "succeeded"
+                }
+              },
+              "livemode": false,
+              "pending_webhooks": 1,
+              "type": "refund.updated"
+            }
+            """.formatted(Stripe.API_VERSION, payment.getRefundReference(), payment.getPaymentIntentReference());
+        String signature = Webhook.Signature.generateSignatureHeader(
+            payload,
+            "test_webhook_secret",
+            Instant.now().getEpochSecond()
+        );
+
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+            .andExpect(status().isOk());
+
+        assertThat(returnRepository.findByOrderId(order.getId()).orElseThrow().getStatus())
+            .isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())
+            .isEqualTo(com.example.commerce.entity.OrderStatus.DELIVERED);
+    }
+
+    private AuthResponseDTO registerUser() throws Exception {
+        RegisterRequestDTO request = new RegisterRequestDTO(
+            "return-" + UUID.randomUUID() + "@example.com",
+            "Password123!"
+        );
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readValue(result.getResponse().getContentAsString(), AuthResponseDTO.class);
+    }
+
+    private Product createProduct() {
+        Product product = new Product();
+        product.setSku("RETURN-" + UUID.randomUUID());
+        product.setName("Returnable item");
+        product.setPrice(new BigDecimal("25.00"));
+        product.setStockQuantity(2);
+        return productRepository.saveAndFlush(product);
+    }
+
+    private OrderResponseDTO createPaidDeliveredOrder(AuthResponseDTO customer, Product product) throws Exception {
+        long addressId = createAddress(customer);
+        CreateOrderRequestDTO request = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(product.getId(), 1)),
+            addressId
+        );
+        MvcResult result = mockMvc.perform(post("/api/orders")
+                .header("Authorization", bearer(customer.token()))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        OrderResponseDTO order = objectMapper.readValue(
+            result.getResponse().getContentAsString(),
+            OrderResponseDTO.class
+        );
+
+        mockMvc.perform(post("/api/orders/{id}/payments", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"paymentMethod":"MOCK_SUCCESS"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+
+        String adminToken = createAdminToken();
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"status":"SHIPPED","carrier":"Test Carrier","trackingNumber":"TRACK-1"}
+                    """))
+            .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/orders/{id}/status", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"status":"DELIVERED"}
+                    """))
+            .andExpect(status().isOk());
+        return order;
+    }
+
+    private long createAddress(AuthResponseDTO customer) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/addresses")
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "label":"Home",
+                      "recipientName":"Taylor Customer",
+                      "phone":"555-0100",
+                      "addressLine1":"123 Main Street",
+                      "city":"Springfield",
+                      "region":"CA",
+                      "postalCode":"90210",
+                      "country":"US",
+                      "defaultAddress":true
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private String createAdminToken() {
+        User admin = new User();
+        admin.setEmail("return-admin-" + UUID.randomUUID() + "@example.com");
+        admin.setPasswordHash("test-password-hash");
+        admin.setRole(Role.ADMIN);
+        return jwtService.generateToken(userRepository.saveAndFlush(admin));
+    }
+
+    private void assertStock(Long productId, int expectedQuantity) throws Exception {
+        mockMvc.perform(get("/api/products/{id}", productId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.stockQuantity").value(expectedQuantity));
+    }
+
+    private String bearer(String token) {
+        return "Bearer " + token;
+    }
+}
