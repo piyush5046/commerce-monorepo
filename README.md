@@ -6,6 +6,12 @@
 
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
+## Stripe payments
+
+The API creates hosted Stripe Checkout sessions and updates payment status only from verified Stripe webhooks. Set `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENT_RETURN_URL_BASE` for the deployed app. Configure the Stripe endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, and `checkout.session.expired`.
+
+For local development, set `PAYMENT_RETURN_URL_BASE=http://localhost:4200`, run `stripe listen --forward-to localhost:8080/api/payments/webhook`, and use the `whsec_...` secret printed by the CLI as `STRIPE_WEBHOOK_SECRET`. Use test-mode keys locally; `PAYMENT_PROVIDER=mock` is available for tests. Never commit payment secrets.
+
 ## Continuous deployment
 
 Production deploys to Render from `main` after both CI jobs pass. The Render Docker service serves the Angular build and Spring Boot API from one origin, so the production frontend uses `/api` without a separate CORS origin.

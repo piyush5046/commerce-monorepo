@@ -1,19 +1,19 @@
 package com.example.commerce.service;
 
-import java.math.BigDecimal;
+import com.example.commerce.entity.PaymentStatus;
 import java.util.UUID;
-import org.springframework.context.annotation.Primary;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@Primary
+@ConditionalOnProperty(name = "app.payment.provider", havingValue = "mock")
 public class MockPaymentProvider implements PaymentProvider {
 
     @Override
-    public PaymentResult charge(String paymentMethod, BigDecimal amount, String idempotencyKey) {
-        if ("MOCK_FAILURE".equalsIgnoreCase(paymentMethod)) {
-            return new PaymentResult(false, "mock-failed-" + UUID.randomUUID(), "Mock payment was declined");
+    public PaymentResult createCheckoutSession(CheckoutRequest request) {
+        if ("MOCK_FAILURE".equalsIgnoreCase(request.paymentMethod())) {
+            return new PaymentResult(PaymentStatus.FAILED, "mock-failed-" + UUID.randomUUID(), null);
         }
-        return new PaymentResult(true, "mock-success-" + UUID.randomUUID(), null);
+        return new PaymentResult(PaymentStatus.SUCCEEDED, "mock-success-" + UUID.randomUUID(), null);
     }
 }

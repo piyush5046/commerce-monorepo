@@ -1,5 +1,7 @@
 package com.example.commerce.exception;
 
+import com.example.commerce.service.InvalidPaymentWebhookException;
+import com.example.commerce.service.PaymentProviderException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -97,6 +99,30 @@ public class GlobalExceptionHandler {
             null
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(InvalidPaymentWebhookException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidPaymentWebhook(InvalidPaymentWebhookException ex) {
+        ApiErrorResponse body = new ApiErrorResponse(
+            Instant.now(),
+            HttpStatus.BAD_REQUEST.value(),
+            "Bad Request",
+            ex.getMessage(),
+            null
+        );
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    @ExceptionHandler(PaymentProviderException.class)
+    public ResponseEntity<ApiErrorResponse> handlePaymentProviderFailure(PaymentProviderException ex) {
+        ApiErrorResponse body = new ApiErrorResponse(
+            Instant.now(),
+            HttpStatus.SERVICE_UNAVAILABLE.value(),
+            "Service Unavailable",
+            ex.getMessage(),
+            null
+        );
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
     }
 
     @ExceptionHandler(CartEmptyException.class)

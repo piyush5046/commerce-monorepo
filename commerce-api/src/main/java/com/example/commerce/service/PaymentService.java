@@ -8,11 +8,14 @@ import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.UserRepository;
+import java.util.Locale;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
 @Transactional(readOnly = true)
@@ -22,17 +25,26 @@ public class PaymentService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final PaymentProvider paymentProvider;
+    private final StripeWebhookService stripeWebhookService;
+    private final String returnBaseUrl;
+    private final String currency;
 
     public PaymentService(
         PaymentRepository paymentRepository,
         OrderRepository orderRepository,
         UserRepository userRepository,
-        PaymentProvider paymentProvider
+        PaymentProvider paymentProvider,
+        StripeWebhookService stripeWebhookService,
+        @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl,
+        @Value("${app.stripe.currency:usd}") String currency
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.paymentProvider = paymentProvider;
+        this.stripeWebhookService = stripeWebhookService;
+        this.returnBaseUrl = returnBaseUrl;
+        this.currency = currency.toLowerCase(Locale.ROOT);
     }
 
     @Transactional
@@ -67,8 +79,20 @@ public class PaymentService {
         if (existing.isPresent() && existing.get().getStatus() == PaymentStatus.SUCCEEDED) {
             return toResponse(existing.get());
         }
+        if (existing.isPresent() && existing.get().getStatus() == PaymentStatus.PENDING) {
+            return toResponse(existing.get());
+        }
 
-        var result = paymentProvider.charge(paymentMethod, order.getTotalAmount(), key);
+        var result = paymentProvider.createCheckoutSession(new PaymentProvider.CheckoutRequest(
+            order.getId(),
+            order.getOrderNumber(),
+            order.getTotalAmount(),
+            currency,
+            paymentMethod,
+            key,
+            returnUrl("success", order.getId()),
+            returnUrl("cancelled", order.getId())
+        ));
 
         Payment payment = new Payment();
         payment.setOrder(order);
@@ -76,13 +100,10 @@ public class PaymentService {
         payment.setPaymentMethod(paymentMethod);
         payment.setIdempotencyKey(key);
         payment.setProviderReference(result.providerReference());
-        payment.setStatus(result.succeeded() ? PaymentStatus.SUCCEEDED : PaymentStatus.FAILED);
+        payment.setCheckoutUrl(result.checkoutUrl());
+        payment.setStatus(result.status());
 
-        Payment saved = paymentRepository.save(payment);
-        if (!result.succeeded()) {
-            return toResponse(saved);
-        }
-        return toResponse(saved);
+        return toResponse(paymentRepository.save(payment));
     }
 
     @Transactional(readOnly = true)
@@ -99,6 +120,40 @@ public class PaymentService {
         return toResponse(payment);
     }
 
+    @Transactional
+    public void handleStripeWebhook(String payload, String signature) {
+        StripeWebhookService.VerifiedPaymentEvent event = stripeWebhookService.verify(payload, signature);
+        if (event.status() == null) return;
+
+        Payment payment = paymentRepository.findByProviderReference(event.sessionId())
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Payment not found for Stripe Checkout Session: " + event.sessionId()
+            ));
+
+        long expectedAmountMinor = payment.getAmount().movePointRight(2).longValueExact();
+        if (!"STRIPE".equalsIgnoreCase(payment.getPaymentMethod())
+            || !payment.getOrder().getId().equals(event.orderId())
+            || event.amountMinor() == null
+            || expectedAmountMinor != event.amountMinor()
+            || !currency.equalsIgnoreCase(event.currency())) {
+            throw new InvalidPaymentWebhookException("Stripe webhook does not match the stored payment.");
+        }
+
+        if (payment.getStatus() == PaymentStatus.PENDING) {
+            payment.setStatus(event.status());
+            paymentRepository.save(payment);
+        }
+    }
+
+    private String returnUrl(String paymentState, Long orderId) {
+        return UriComponentsBuilder.fromUriString(returnBaseUrl)
+            .pathSegment("checkout")
+            .queryParam("payment", paymentState)
+            .queryParam("order_id", orderId)
+            .build()
+            .toUriString();
+    }
+
     private PaymentResponseDTO toResponse(Payment payment) {
         return new PaymentResponseDTO(
             payment.getId(),
@@ -106,6 +161,7 @@ public class PaymentService {
             payment.getStatus(),
             payment.getPaymentMethod(),
             payment.getProviderReference(),
+            payment.getCheckoutUrl(),
             payment.getAmount(),
             payment.getCreatedAt()
         );
