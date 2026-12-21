@@ -58,6 +58,8 @@ public class OrderService {
     private final OrderCancellationFinalizer cancellationFinalizer;
     private final NotificationOutboxService notificationOutboxService;
     private final CouponService couponService;
+    private final ShippingRateService shippingRateService;
+    private final TaxProvider taxProvider;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -70,7 +72,9 @@ public class OrderService {
         PaymentService paymentService,
         OrderCancellationFinalizer cancellationFinalizer,
         NotificationOutboxService notificationOutboxService,
-        CouponService couponService
+        CouponService couponService,
+        ShippingRateService shippingRateService,
+        TaxProvider taxProvider
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -83,6 +87,8 @@ public class OrderService {
         this.cancellationFinalizer = cancellationFinalizer;
         this.notificationOutboxService = notificationOutboxService;
         this.couponService = couponService;
+        this.shippingRateService = shippingRateService;
+        this.taxProvider = taxProvider;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -173,6 +179,27 @@ public class OrderService {
             ? null
             : couponService.redeem(request.couponCode(), total);
         BigDecimal discount = couponQuote == null ? BigDecimal.ZERO : couponQuote.discountAmount();
+        BigDecimal discountedSubtotal = total.subtract(discount).max(BigDecimal.ZERO);
+        BigDecimal shipping = shippingRateService.calculate(
+            address.getCountry(),
+            address.getRegion(),
+            discountedSubtotal
+        );
+        TaxProvider.TaxQuote taxQuote = taxProvider.calculate(new TaxProvider.TaxRequest(
+            discountedSubtotal,
+            shipping,
+            address.getAddressLine1(),
+            address.getCity(),
+            address.getRegion(),
+            address.getPostalCode(),
+            address.getCountry()
+        ));
+        if (taxQuote.amount() == null || taxQuote.amount().signum() < 0
+            || taxQuote.effectiveRate() == null || taxQuote.effectiveRate().signum() < 0) {
+            throw new TaxProviderException("Tax service returned an invalid tax quote.", null);
+        }
+        BigDecimal tax = taxQuote.amount().setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal taxRate = taxQuote.effectiveRate().setScale(6, java.math.RoundingMode.HALF_UP);
 
         for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
             Long productId = entry.getKey();
@@ -201,8 +228,11 @@ public class OrderService {
 
         order.setSubtotalAmount(total);
         order.setDiscountAmount(discount);
+        order.setShippingAmount(shipping);
+        order.setTaxAmount(tax);
+        order.setTaxRate(taxRate);
         order.setCouponCodeSnapshot(couponQuote == null ? null : couponQuote.code());
-        order.setTotalAmount(total.subtract(discount));
+        order.setTotalAmount(discountedSubtotal.add(shipping).add(tax));
 
         try {
             Order saved = orderRepository.saveAndFlush(order);
@@ -383,6 +413,9 @@ public class OrderService {
             paymentStatus,
             order.getSubtotalAmount(),
             order.getDiscountAmount(),
+            order.getShippingAmount(),
+            order.getTaxAmount(),
+            order.getTaxRate(),
             order.getCouponCodeSnapshot(),
             order.getTotalAmount(),
             order.getCreatedAt(),

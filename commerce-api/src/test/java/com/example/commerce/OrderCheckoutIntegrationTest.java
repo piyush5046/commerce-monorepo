@@ -1,6 +1,7 @@
 package com.example.commerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -14,9 +15,11 @@ import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.service.ProductService;
+import com.example.commerce.service.TaxProvider;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,10 +33,14 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:orders_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
     "spring.datasource.username=sa",
-    "spring.datasource.password="
+    "spring.datasource.password=",
+    "app.shipping.default-rate=2.00",
+    "app.shipping.rates=US=5.00,US-CA=4.25",
+    "app.shipping.free-over-subtotal=1000.00"
 })
 @AutoConfigureMockMvc
 @Transactional
+@org.springframework.context.annotation.Import(OrderCheckoutIntegrationTest.TestTaxConfiguration.class)
 class OrderCheckoutIntegrationTest {
 
     @Autowired
@@ -44,6 +51,9 @@ class OrderCheckoutIntegrationTest {
 
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private TestTaxProvider taxProvider;
 
     @Test
     void shouldSupportIdempotentReplayAndStockRestorationOnCancel() throws Exception {
@@ -73,7 +83,10 @@ class OrderCheckoutIntegrationTest {
                 .content(body))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("CONFIRMED"))
-            .andExpect(jsonPath("$.totalAmount").value(135.00))
+            .andExpect(jsonPath("$.shippingAmount").value(4.25))
+            .andExpect(jsonPath("$.taxAmount").value(3.14))
+            .andExpect(jsonPath("$.taxRate").value(0.0725))
+            .andExpect(jsonPath("$.totalAmount").value(142.39))
             .andReturn();
 
         OrderResponseDTO firstOrder = objectMapper.readValue(
@@ -81,6 +94,16 @@ class OrderCheckoutIntegrationTest {
             OrderResponseDTO.class
         );
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(7);
+        assertThat(taxProvider.lastRequest().country()).isEqualTo("US");
+        assertThat(taxProvider.lastRequest().region()).isEqualTo("CA");
+        assertThat(taxProvider.lastRequest().postalCode()).isEqualTo("90210");
+
+        mockMvc.perform(get("/api/orders/{id}", firstOrder.id())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.shippingAmount").value(4.25))
+            .andExpect(jsonPath("$.taxAmount").value(3.14))
+            .andExpect(jsonPath("$.totalAmount").value(142.39));
 
         // 2. Replay with same Idempotency-Key -> same orderNumber, stock stays 7
         mockMvc.perform(post("/api/orders")
@@ -172,5 +195,28 @@ class OrderCheckoutIntegrationTest {
             .andExpect(status().isCreated())
             .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
+    static class TestTaxConfiguration {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        TestTaxProvider testTaxProvider() {
+            return new TestTaxProvider();
+        }
+    }
+
+    static class TestTaxProvider implements TaxProvider {
+        private final AtomicReference<TaxRequest> lastRequest = new AtomicReference<>();
+
+        @Override
+        public TaxQuote calculate(TaxRequest request) {
+            lastRequest.set(request);
+            return new TaxQuote(new BigDecimal("3.14"), new BigDecimal("0.0725"));
+        }
+
+        TaxRequest lastRequest() {
+            return lastRequest.get();
+        }
     }
 }
