@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,6 +26,7 @@ import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
 import com.stripe.Stripe;
@@ -58,6 +60,7 @@ class ReturnRequestIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired ProductRepository productRepository;
+    @Autowired StockAlertSubscriptionRepository stockAlertSubscriptionRepository;
     @Autowired PaymentRepository paymentRepository;
     @Autowired OrderRepository orderRepository;
     @Autowired OrderReturnRepository returnRepository;
@@ -211,6 +214,57 @@ class ReturnRequestIntegrationTest {
             .isEqualTo(ReturnStatus.REFUNDED);
         assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())
             .isEqualTo(com.example.commerce.entity.OrderStatus.DELIVERED);
+    }
+
+    @Test
+    void shouldSendRestockAlertWhenAnInspectedReturnRestoresInventory() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        product.setStockQuantity(1);
+        productRepository.saveAndFlush(product);
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, product);
+        assertStock(product.getId(), 0);
+
+        mockMvc.perform(put("/api/wishlist/{productId}/stock-alert", product.getId())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"notifyWhenAvailable":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyWhenAvailable").value(true));
+        var subscription = stockAlertSubscriptionRepository
+            .findByUserIdAndProductId(
+                userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow().getId(),
+                product.getId()
+            )
+            .orElseThrow();
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"The item arrived damaged."}
+                    """))
+            .andExpect(status().isCreated());
+
+        String adminToken = createAdminToken();
+        mockMvc.perform(patch("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE"}
+                    """))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"));
+
+        assertStock(product.getId(), 1);
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "stock-alert:" + subscription.getId() + ":" + subscription.getNotificationGeneration()
+        )).isPresent();
     }
 
     private AuthResponseDTO registerUser() throws Exception {

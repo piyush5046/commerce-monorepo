@@ -5,6 +5,7 @@ import { Product } from '../models/product.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
 import { ProductReviewService } from '../services/product-review.service';
+import { WishlistService } from '../services/wishlist.service';
 import { CatalogTableComponent } from './catalog-table.component';
 
 describe('CatalogTableComponent role controls', () => {
@@ -22,7 +23,10 @@ describe('CatalogTableComponent role controls', () => {
     await TestBed.configureTestingModule({
       imports: [CatalogTableComponent],
       providers: [
-        { provide: AuthService, useValue: { isAdmin: () => isAdmin } },
+        {
+          provide: AuthService,
+          useValue: { isAdmin: () => isAdmin, isAuthenticated: () => false },
+        },
         {
           provide: CartService,
           useValue: {
@@ -36,6 +40,16 @@ describe('CatalogTableComponent role controls', () => {
         {
           provide: ProductReviewService,
           useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) },
+        },
+        {
+          provide: WishlistService,
+          useValue: {
+            items: () => [],
+            loading: () => false,
+            errorMessage: () => null,
+            isSaved: () => false,
+            isSubscribed: () => false,
+          },
         },
       ],
     }).compileComponents();

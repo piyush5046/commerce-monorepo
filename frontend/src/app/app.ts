@@ -13,6 +13,9 @@ import { CartService } from './services/cart.service';
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
       <a routerLink="/addresses">Addresses</a>
       <a routerLink="/orders">Orders</a>
+      @if (auth.isAuthenticated()) {
+        <a routerLink="/wishlist">Wishlist</a>
+      }
 
       @if (auth.isAdmin()) {
         <a routerLink="/admin/orders">Admin Orders</a>

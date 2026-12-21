@@ -20,10 +20,16 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final ProductReviewRepository reviewRepository;
+    private final StockAlertService stockAlertService;
 
-    public ProductService(ProductRepository productRepository, ProductReviewRepository reviewRepository) {
+    public ProductService(
+        ProductRepository productRepository,
+        ProductReviewRepository reviewRepository,
+        StockAlertService stockAlertService
+    ) {
         this.productRepository = productRepository;
         this.reviewRepository = reviewRepository;
+        this.stockAlertService = stockAlertService;
     }
 
     public List<ProductResponseDTO> getAllProducts() {
@@ -58,17 +64,22 @@ public class ProductService {
 
     @Transactional
     public ProductResponseDTO updateProduct(Long id, ProductRequestDTO request) {
-        Product existing = findProductOrThrow(id);
+        Product existing = productRepository.findByIdForUpdate(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
         String normalizedSku = request.sku().trim();
 
         if (productRepository.existsBySkuAndIdNot(normalizedSku, id)) {
             throw new DataIntegrityViolationException("Duplicate SKU: " + normalizedSku);
         }
 
+        int previousStock = existing.getStockQuantity();
         existing.setSku(normalizedSku);
         existing.setName(request.name().trim());
         existing.setPrice(request.price());
         existing.setStockQuantity(request.stockQuantity());
+        if (previousStock == 0 && request.stockQuantity() > 0) {
+            stockAlertService.notifyBackInStock(id);
+        }
 
         return toResponseDTO(existing, ratingSummaries(List.of(existing)).get(existing.getId()));
     }

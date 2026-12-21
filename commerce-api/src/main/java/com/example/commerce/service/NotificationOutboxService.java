@@ -8,6 +8,8 @@ import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.ReturnStatus;
+import com.example.commerce.entity.Product;
+import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -117,6 +119,19 @@ public class NotificationOutboxService {
         );
     }
 
+    public void enqueueBackInStock(StockAlertSubscription subscription) {
+        Product product = subscription.getProduct();
+        String eventKey = "stock-alert:" + subscription.getId() + ":"
+            + subscription.getNotificationGeneration();
+        enqueue(
+            eventKey,
+            subscription.getUser().getEmail(),
+            product.getName() + " is back in stock",
+            product.getName() + " (" + product.getSku() + ") is back in stock.\n"
+                + "Price: " + currency + " " + product.getPrice().toPlainString() + "."
+        );
+    }
+
     @Transactional(readOnly = true)
     public List<Long> findDueIds(Instant now) {
         return repository.findDueIds(
@@ -177,11 +192,15 @@ public class NotificationOutboxService {
     }
 
     private void enqueue(String eventKey, Order order, String subject, String body) {
+        enqueue(eventKey, order.getUser().getEmail(), subject, body);
+    }
+
+    private void enqueue(String eventKey, String recipientEmail, String subject, String body) {
         if (repository.existsByEventKey(eventKey)) return;
 
         NotificationOutboxEntry entry = new NotificationOutboxEntry();
         entry.setEventKey(eventKey);
-        entry.setRecipientEmail(order.getUser().getEmail());
+        entry.setRecipientEmail(recipientEmail);
         entry.setSubject(subject);
         entry.setBodyText(body);
         repository.save(entry);

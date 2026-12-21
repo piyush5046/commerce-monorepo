@@ -1,0 +1,141 @@
+package com.example.commerce.service;
+
+import com.example.commerce.dto.StockAlertRequestDTO;
+import com.example.commerce.dto.WishlistItemResponseDTO;
+import com.example.commerce.entity.Product;
+import com.example.commerce.entity.StockAlertSubscription;
+import com.example.commerce.entity.User;
+import com.example.commerce.entity.WishlistItem;
+import com.example.commerce.exception.ResourceNotFoundException;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.StockAlertSubscriptionRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.repository.WishlistItemRepository;
+import java.util.List;
+import java.util.Set;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class WishlistService {
+
+    private final WishlistItemRepository wishlistRepository;
+    private final StockAlertSubscriptionRepository alertRepository;
+    private final ProductRepository productRepository;
+    private final UserRepository userRepository;
+
+    public WishlistService(
+        WishlistItemRepository wishlistRepository,
+        StockAlertSubscriptionRepository alertRepository,
+        ProductRepository productRepository,
+        UserRepository userRepository
+    ) {
+        this.wishlistRepository = wishlistRepository;
+        this.alertRepository = alertRepository;
+        this.productRepository = productRepository;
+        this.userRepository = userRepository;
+    }
+
+    public List<WishlistItemResponseDTO> getWishlist(Authentication auth) {
+        User user = resolveUser(auth);
+        List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        Set<Long> activeAlerts = Set.copyOf(alertRepository.findActiveProductIdsByUserId(user.getId()));
+        return items.stream()
+            .map(item -> toResponse(item, activeAlerts.contains(item.getProduct().getId())))
+            .toList();
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO addProduct(Authentication auth, Long productId) {
+        User user = resolveUser(auth);
+        Product product = findProductOrThrow(productId);
+        WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId)
+            .orElseGet(() -> {
+                WishlistItem newItem = new WishlistItem();
+                newItem.setUser(user);
+                newItem.setProduct(product);
+                return wishlistRepository.save(newItem);
+            });
+        boolean notify = alertRepository.findByUserIdAndProductId(user.getId(), productId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        return toResponse(item, notify);
+    }
+
+    @Transactional
+    public void removeProduct(Authentication auth, Long productId) {
+        User user = resolveUser(auth);
+        alertRepository.findByUserIdAndProductId(user.getId(), productId).ifPresent(subscription -> {
+            subscription.setActive(false);
+            alertRepository.save(subscription);
+        });
+        wishlistRepository.deleteByUserIdAndProductId(user.getId(), productId);
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO setStockAlert(
+        Authentication auth,
+        Long productId,
+        StockAlertRequestDTO request
+    ) {
+        User user = resolveUser(auth);
+        Product product = productRepository.findByIdForUpdate(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+
+        WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId)
+            .orElse(null);
+        if (Boolean.TRUE.equals(request.notifyWhenAvailable()) && product.getStockQuantity() > 0) {
+            throw new IllegalArgumentException("This product is already in stock; no alert is needed");
+        }
+        if (item == null && !Boolean.TRUE.equals(request.notifyWhenAvailable())) {
+            throw new ResourceNotFoundException("Wishlist item not found for product id: " + productId);
+        }
+        if (item == null) {
+            item = new WishlistItem();
+            item.setUser(user);
+            item.setProduct(product);
+            item = wishlistRepository.save(item);
+        }
+
+        StockAlertSubscription subscription = alertRepository
+            .findByUserIdAndProductId(user.getId(), productId)
+            .orElse(null);
+        if (Boolean.TRUE.equals(request.notifyWhenAvailable())) {
+            if (subscription == null) {
+                subscription = new StockAlertSubscription();
+                subscription.setUser(user);
+                subscription.setProduct(product);
+                subscription.setActive(true);
+            } else if (!subscription.isActive()) {
+                subscription.setNotificationGeneration(subscription.getNotificationGeneration() + 1);
+                subscription.setActive(true);
+            }
+        } else if (subscription != null) {
+            subscription.setActive(false);
+        }
+        if (subscription != null) alertRepository.save(subscription);
+
+        boolean notify = subscription != null && subscription.isActive();
+        return toResponse(item, notify);
+    }
+
+    private Product findProductOrThrow(Long productId) {
+        return productRepository.findById(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+    }
+
+    private WishlistItemResponseDTO toResponse(WishlistItem item, boolean notifyWhenAvailable) {
+        return new WishlistItemResponseDTO(item, notifyWhenAvailable);
+    }
+
+    private User resolveUser(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return userRepository.findByEmailIgnoreCase(auth.getName())
+            .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+    }
+}

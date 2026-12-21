@@ -36,6 +36,7 @@ public class ReturnRequestService {
     private final UserRepository userRepository;
     private final PaymentService paymentService;
     private final NotificationOutboxService notificationOutboxService;
+    private final StockAlertService stockAlertService;
     private final int returnWindowDays;
 
     public ReturnRequestService(
@@ -46,6 +47,7 @@ public class ReturnRequestService {
         UserRepository userRepository,
         PaymentService paymentService,
         NotificationOutboxService notificationOutboxService,
+        StockAlertService stockAlertService,
         @Value("${app.returns.window-days:8}") int returnWindowDays
     ) {
         if (returnWindowDays < 1) {
@@ -58,6 +60,7 @@ public class ReturnRequestService {
         this.userRepository = userRepository;
         this.paymentService = paymentService;
         this.notificationOutboxService = notificationOutboxService;
+        this.stockAlertService = stockAlertService;
         this.returnWindowDays = returnWindowDays;
     }
 
@@ -180,7 +183,9 @@ public class ReturnRequestService {
 
         orderReturn.setReceivedAt(Instant.now());
         for (var item : order.getItems()) {
-            productRepository.restoreStock(item.getProduct().getId(), item.getQuantity());
+            Long productId = item.getProduct().getId();
+            productRepository.restoreStock(productId, item.getQuantity());
+            stockAlertService.notifyBackInStock(productId);
         }
 
         PaymentStatus refundStatus = paymentService.refundPayment(payment);
