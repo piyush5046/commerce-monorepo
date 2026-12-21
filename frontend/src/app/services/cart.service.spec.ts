@@ -33,6 +33,8 @@ describe('CartService', () => {
       name: 'Guest Item',
       price: 18,
       stockQuantity: 4,
+      averageRating: 0,
+      reviewCount: 0,
     });
 
     expect(cart.items()).toEqual([

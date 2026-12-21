@@ -8,6 +8,7 @@ import { CheckoutComponent } from './checkout/checkout.component';
 import { OrdersHistoryComponent } from './orders/orders-history.component';
 import { AdminOrdersComponent } from './orders/admin-orders.component';
 import { ShippingAddressesComponent } from './addresses/shipping-addresses.component';
+import { AdminReviewsComponent } from './catalog/admin-reviews.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -17,5 +18,6 @@ export const routes: Routes = [
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },
   { path: 'admin/orders', component: AdminOrdersComponent, canActivate: [adminGuard] },
+  { path: 'admin/reviews', component: AdminReviewsComponent, canActivate: [adminGuard] },
   { path: '**', redirectTo: '' },
 ];

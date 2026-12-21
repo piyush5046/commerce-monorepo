@@ -6,6 +6,8 @@ export interface Product {
   name: string;
   price: number;
   stockQuantity: number;
+  averageRating: number;
+  reviewCount: number;
 }
 
 export interface ProductRequest {
