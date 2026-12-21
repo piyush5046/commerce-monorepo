@@ -53,6 +53,8 @@ import { OrderService, OrderStatus } from '../services/order.service';
               @if (order.couponCode) {
                 {{ order.couponCode }}: −{{ order.discountAmount | currency }}<br />
               }
+              Shipping: {{ order.shippingAmount | currency }}<br />
+              Tax: {{ order.taxAmount | currency }}<br />
               Total: {{ order.totalAmount | currency }}
             </td>
             <td>{{ order.createdAt | date:'short' }}</td>

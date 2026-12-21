@@ -53,6 +53,9 @@ export interface OrderResponse {
   paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'REFUND_FAILED' | null;
   subtotalAmount: number;
   discountAmount: number;
+  shippingAmount: number;
+  taxAmount: number;
+  taxRate: number;
   couponCode: string | null;
   totalAmount: number;
   createdAt: string;

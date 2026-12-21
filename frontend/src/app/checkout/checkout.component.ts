@@ -71,7 +71,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
           @if (couponQuote(); as quote) {
             <button type="button" (click)="removeCoupon()">Remove coupon</button>
             <p>Discount ({{ quote.code }}): −{{ quote.discountAmount | currency }}</p>
-            <p><strong>Estimated total:</strong> {{ quote.totalAmount | currency }}</p>
+            <p>Shipping and tax are calculated for the selected address at checkout.</p>
           } @else {
             <button
               type="button"
@@ -172,7 +172,10 @@ import { ShippingAddressService } from '../services/shipping-address.service';
         @if (order.couponCode) {
           <p>Discount ({{ order.couponCode }}): −{{ order.discountAmount | currency }}</p>
         }
-        <p>Status: {{ order.status }} | Total: {{ order.totalAmount | currency }}</p>
+        <p>Shipping: {{ order.shippingAmount | currency }}</p>
+        <p>Tax: {{ order.taxAmount | currency }}</p>
+        <p>Status: {{ order.status }}</p>
+        <p><strong>Total: {{ order.totalAmount | currency }}</strong></p>
         <button
           type="button"
           [disabled]="paying() || payment()?.status === 'SUCCEEDED'"

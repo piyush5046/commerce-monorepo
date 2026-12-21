@@ -2,6 +2,7 @@ package com.example.commerce.exception;
 
 import com.example.commerce.service.InvalidPaymentWebhookException;
 import com.example.commerce.service.PaymentProviderException;
+import com.example.commerce.service.TaxProviderException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -115,6 +116,18 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(PaymentProviderException.class)
     public ResponseEntity<ApiErrorResponse> handlePaymentProviderFailure(PaymentProviderException ex) {
+        ApiErrorResponse body = new ApiErrorResponse(
+            Instant.now(),
+            HttpStatus.SERVICE_UNAVAILABLE.value(),
+            "Service Unavailable",
+            ex.getMessage(),
+            null
+        );
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
+    }
+
+    @ExceptionHandler(TaxProviderException.class)
+    public ResponseEntity<ApiErrorResponse> handleTaxProviderFailure(TaxProviderException ex) {
         ApiErrorResponse body = new ApiErrorResponse(
             Instant.now(),
             HttpStatus.SERVICE_UNAVAILABLE.value(),
