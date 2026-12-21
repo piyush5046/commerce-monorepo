@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 
 public interface PaymentProvider {
     PaymentResult createCheckoutSession(CheckoutRequest request);
+    boolean expireCheckoutSession(String providerReference);
     RefundResult createRefund(RefundRequest request);
 
     record CheckoutRequest(

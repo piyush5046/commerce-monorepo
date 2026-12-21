@@ -328,6 +328,74 @@ class PaymentIntegrationTest {
     }
 
     @Test
+    void shouldCancelAndRestoreStockWhenStripeCheckoutSessionExpires() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = new Product();
+        product.setSku("EXPIRED-SESSION-" + UUID.randomUUID());
+        product.setName("Expired Checkout Item");
+        product.setPrice(new BigDecimal("30.00"));
+        product.setStockQuantity(4);
+        product = productRepository.saveAndFlush(product);
+
+        OrderResponseDTO orderResponse = createOrder(customer, product.getId());
+        Order order = orderRepository.findById(orderResponse.id()).orElseThrow();
+        String sessionId = "cs_expired_" + UUID.randomUUID().toString().replace("-", "");
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setAmount(order.getTotalAmount());
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setPaymentMethod("STRIPE");
+        payment.setProviderReference(sessionId);
+        payment.setIdempotencyKey(UUID.randomUUID().toString());
+        paymentRepository.saveAndFlush(payment);
+
+        String payload = """
+            {
+              "id": "evt_expired_checkout",
+              "object": "event",
+              "api_version": "%s",
+              "created": 1700000000,
+              "data": {
+                "object": {
+                  "id": "%s",
+                  "object": "checkout.session",
+                  "amount_total": 3000,
+                  "client_reference_id": "%d",
+                  "currency": "usd",
+                  "payment_status": "unpaid",
+                  "status": "expired"
+                }
+              },
+              "livemode": false,
+              "pending_webhooks": 1,
+              "type": "checkout.session.expired"
+            }
+            """.formatted(Stripe.API_VERSION, sessionId, order.getId());
+        String signature = Webhook.Signature.generateSignatureHeader(
+            payload,
+            "test_webhook_secret",
+            Instant.now().getEpochSecond()
+        );
+
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+            .andExpect(status().isOk());
+
+        assertThat(paymentRepository.findByProviderReference(sessionId).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.FAILED);
+        assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())
+            .isEqualTo(OrderStatus.CANCELLED);
+        mockMvc.perform(get("/api/products/{id}", product.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.stockQuantity").value(4));
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "payment:" + payment.getId() + ":FAILED"
+        )).isPresent();
+    }
+
+    @Test
     void shouldRejectStripeWebhookWithInvalidSignature() throws Exception {
         mockMvc.perform(post("/api/payments/webhook")
                 .header("Stripe-Signature", "t=1,v1=invalid")

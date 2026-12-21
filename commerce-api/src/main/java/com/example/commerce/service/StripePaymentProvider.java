@@ -76,6 +76,24 @@ public class StripePaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public boolean expireCheckoutSession(String providerReference) {
+        if (secretKey.isBlank()) {
+            throw new PaymentProviderException("Stripe is not configured. Set STRIPE_SECRET_KEY.");
+        }
+        RequestOptions options = RequestOptions.builder()
+            .setApiKey(secretKey)
+            .build();
+        try {
+            Session session = Session.retrieve(providerReference, options);
+            if ("expired".equals(session.getStatus())) return true;
+            if (!"open".equals(session.getStatus())) return false;
+            return "expired".equals(session.expire(options).getStatus());
+        } catch (StripeException ex) {
+            throw new PaymentProviderException("Could not expire the Stripe Checkout session.", ex);
+        }
+    }
+
+    @Override
     public RefundResult createRefund(RefundRequest request) {
         if (secretKey.isBlank()) {
             throw new PaymentProviderException("Stripe is not configured. Set STRIPE_SECRET_KEY.");
