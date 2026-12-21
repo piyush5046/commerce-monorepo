@@ -2,7 +2,6 @@ package com.example.commerce.service;
 
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.PaymentStatus;
-import com.example.commerce.exception.PaymentProviderException;
 import com.example.commerce.repository.OrderRepository;
 import java.time.Duration;
 import java.time.Instant;
