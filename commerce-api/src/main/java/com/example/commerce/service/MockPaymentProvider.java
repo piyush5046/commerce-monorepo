@@ -18,6 +18,11 @@ public class MockPaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public boolean expireCheckoutSession(String providerReference) {
+        return true;
+    }
+
+    @Override
     public RefundResult createRefund(RefundRequest request) {
         return new RefundResult(PaymentStatus.REFUNDED, "mock-refund-" + UUID.randomUUID(), null);
     }

@@ -26,6 +26,8 @@ The API creates hosted Stripe Checkout sessions, supports full refunds for unshi
 
 For local development, set `PAYMENT_RETURN_URL_BASE=http://localhost:4200`, run `stripe listen --forward-to localhost:8080/api/payments/webhook`, and use the `whsec_...` secret printed by the CLI as `STRIPE_WEBHOOK_SECRET`. Use test-mode keys locally; `PAYMENT_PROVIDER=mock` is available for tests. Never commit payment secrets.
 
+Unpaid orders are automatically cancelled after 24 hours by default, restoring inventory and queueing a cancellation email. Configure the ISO-8601 duration with `ORDER_UNPAID_TIMEOUT` (for example, `PT2H`) and the scan interval with `ORDER_EXPIRATION_SCAN_INTERVAL_MS`. For pending Stripe sessions, the API expires the Checkout Session first and only releases stock after Stripe confirms it is expired; `checkout.session.expired` and asynchronous payment-failure webhooks also cancel the order.
+
 ## Continuous deployment
 
 Production deploys to Render from `main` after both CI jobs pass. The Render Docker service serves the Angular build and Spring Boot API from one origin, so the production frontend uses `/api` without a separate CORS origin.

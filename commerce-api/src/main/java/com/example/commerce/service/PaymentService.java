@@ -75,7 +75,7 @@ public class PaymentService {
             ? UUID.randomUUID().toString()
             : idempotencyKey.trim();
 
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
         if (!order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You do not have access to this order");
@@ -184,6 +184,11 @@ public class PaymentService {
             }
             paymentRepository.save(payment);
             notificationOutboxService.enqueuePaymentStatus(payment);
+            if (event.status() == PaymentStatus.FAILED
+                && (payment.getOrder().getStatus() == OrderStatus.PENDING
+                    || payment.getOrder().getStatus() == OrderStatus.CONFIRMED)) {
+                cancellationFinalizer.cancelAndRestoreStock(payment.getOrder().getId());
+            }
         }
     }
 
