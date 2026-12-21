@@ -136,4 +136,16 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.badRequest().body(body);
     }
+
+    @ExceptionHandler(InvalidCouponException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidCoupon(InvalidCouponException ex) {
+        ApiErrorResponse body = new ApiErrorResponse(
+            Instant.now(),
+            HttpStatus.BAD_REQUEST.value(),
+            "Bad Request",
+            ex.getMessage(),
+            null
+        );
+        return ResponseEntity.badRequest().body(body);
+    }
 }

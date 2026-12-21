@@ -3,6 +3,8 @@ package com.example.commerce.service;
 import com.example.commerce.dto.CartItemRequestDTO;
 import com.example.commerce.dto.CartItemResponseDTO;
 import com.example.commerce.dto.CartResponseDTO;
+import com.example.commerce.dto.CouponCodeRequestDTO;
+import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
@@ -30,17 +32,20 @@ public class CartService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final OrderService orderService;
+    private final CouponService couponService;
 
     public CartService(
         CartItemRepository cartItemRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
-        OrderService orderService
+        OrderService orderService,
+        CouponService couponService
     ) {
         this.cartItemRepository = cartItemRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.orderService = orderService;
+        this.couponService = couponService;
     }
 
     public CartResponseDTO getCart(Authentication auth) {
@@ -91,7 +96,21 @@ public class CartService {
     }
 
     @Transactional
-    public OrderResponseDTO checkout(Authentication auth, String idempotencyKey, Long shippingAddressId) {
+    public CouponQuoteDTO previewCoupon(Authentication auth, CouponCodeRequestDTO request) {
+        CartResponseDTO cart = getCart(auth);
+        if (cart.items().isEmpty()) {
+            throw new CartEmptyException("Cannot apply a coupon to an empty cart");
+        }
+        return couponService.preview(request.code(), cart.subtotal());
+    }
+
+    @Transactional
+    public OrderResponseDTO checkout(
+        Authentication auth,
+        String idempotencyKey,
+        Long shippingAddressId,
+        String couponCode
+    ) {
         User user = resolveUser(auth);
         var existingOrder = orderService.findOrderByIdempotencyKey(auth, idempotencyKey);
         if (existingOrder.isPresent()) {
@@ -110,7 +129,7 @@ public class CartService {
         OrderResponseDTO order = orderService.createOrder(
             auth,
             idempotencyKey,
-            new CreateOrderRequestDTO(orderItems, shippingAddressId)
+            new CreateOrderRequestDTO(orderItems, shippingAddressId, couponCode)
         );
         cartItemRepository.deleteAllByUserId(user.getId());
         return order;

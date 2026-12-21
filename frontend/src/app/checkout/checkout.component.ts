@@ -3,7 +3,7 @@ import { CurrencyPipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { switchMap, throwError } from 'rxjs';
-import { CartItem, OrderResponse } from '../models/order.model';
+import { CartItem, CouponQuote, OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
 import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
@@ -50,13 +50,38 @@ import { ShippingAddressService } from '../services/shipping-address.service';
                 <td>{{ item.availableStock ?? '—' }}</td>
                 <td>{{ item.price * item.quantity | currency }}</td>
                 <td>
-                  <button type="button" (click)="cart.removeItem(item.productId)">Remove</button>
+                  <button type="button" (click)="removeItem(item.productId)">Remove</button>
                 </td>
               </tr>
             }
           </tbody>
         </table>
         <p><strong>Subtotal:</strong> {{ cart.subtotal() | currency }}</p>
+        <section>
+          <label>
+            Coupon code
+            <input
+              type="text"
+              maxlength="32"
+              autocomplete="off"
+              [value]="couponCode()"
+              (input)="updateCouponCode($event)"
+            />
+          </label>
+          @if (couponQuote(); as quote) {
+            <button type="button" (click)="removeCoupon()">Remove coupon</button>
+            <p>Discount ({{ quote.code }}): −{{ quote.discountAmount | currency }}</p>
+            <p><strong>Estimated total:</strong> {{ quote.totalAmount | currency }}</p>
+          } @else {
+            <button
+              type="button"
+              [disabled]="couponApplying() || !couponCode().trim() || cart.updating()"
+              (click)="applyCoupon()"
+            >
+              {{ couponApplying() ? 'Applying...' : 'Apply coupon' }}
+            </button>
+          }
+        </section>
         @if (loadingAddresses()) {
           <p>Loading saved addresses...</p>
         } @else if (addresses().length === 0) {
@@ -92,6 +117,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
             type="button"
             [disabled]="
               submitting() ||
+              couponApplying() ||
               cart.loading() ||
               cart.syncing() ||
               cart.updating() ||
@@ -142,6 +168,10 @@ import { ShippingAddressService } from '../services/shipping-address.service';
     @if (confirmedOrder(); as order) {
       <div style="margin-top:16px; padding:12px; border:1px solid #16a34a;">
         <h3>Order Created: {{ order.orderNumber }}</h3>
+        <p>Subtotal: {{ order.subtotalAmount | currency }}</p>
+        @if (order.couponCode) {
+          <p>Discount ({{ order.couponCode }}): −{{ order.discountAmount | currency }}</p>
+        }
         <p>Status: {{ order.status }} | Total: {{ order.totalAmount | currency }}</p>
         <button
           type="button"
@@ -175,6 +205,9 @@ export class CheckoutComponent implements OnInit {
   readonly addresses = signal<ShippingAddress[]>([]);
   readonly selectedAddressId = signal<number | null>(null);
   readonly loadingAddresses = signal(true);
+  readonly couponCode = signal('');
+  readonly couponQuote = signal<CouponQuote | null>(null);
+  readonly couponApplying = signal(false);
 
   ngOnInit(): void {
     this.route.queryParamMap.subscribe((params) => {
@@ -213,7 +246,47 @@ export class CheckoutComponent implements OnInit {
   onQtyChange(productId: number, event: Event): void {
     const qty = Number((event.target as HTMLInputElement).value);
     this.orderPendingKey = null;
+    this.couponQuote.set(null);
     this.cart.updateQuantity(productId, qty);
+  }
+
+  removeItem(productId: number): void {
+    this.orderPendingKey = null;
+    this.couponQuote.set(null);
+    this.cart.removeItem(productId);
+  }
+
+  updateCouponCode(event: Event): void {
+    const code = (event.target as HTMLInputElement).value;
+    this.couponCode.set(code);
+    this.couponQuote.set(null);
+    this.orderPendingKey = null;
+  }
+
+  applyCoupon(): void {
+    const code = this.couponCode().trim();
+    if (!code) return;
+    this.couponApplying.set(true);
+    this.errorMessage.set(null);
+    this.cart.previewCoupon(code).subscribe({
+      next: (quote) => {
+        this.couponCode.set(quote.code);
+        this.couponQuote.set(quote);
+        this.orderPendingKey = null;
+        this.couponApplying.set(false);
+      },
+      error: (error) => {
+        this.errorMessage.set(error.error?.message ?? 'Could not apply this coupon.');
+        this.couponApplying.set(false);
+      },
+    });
+  }
+
+  removeCoupon(): void {
+    this.couponCode.set('');
+    this.couponQuote.set(null);
+    this.orderPendingKey = null;
+    this.errorMessage.set(null);
   }
 
   placeOrder(): void {
@@ -248,7 +321,11 @@ export class CheckoutComponent implements OnInit {
                 ),
             );
           }
-          return this.cart.checkout(shippingAddressId, idempotencyKey);
+          return this.cart.checkout(
+            shippingAddressId,
+            idempotencyKey,
+            this.couponQuote()?.code ?? null,
+          );
         }),
       )
       .subscribe({
