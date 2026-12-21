@@ -349,16 +349,19 @@ describe('CartService', () => {
     expect(cart.items()[0].price).toBe(29);
     expect(cart.items()[0].availableStock).toBe(6);
 
-    cart.checkout(42, 'checkout-key').subscribe((order) => (orderNumber = order.orderNumber));
+    cart.checkout(42, 'checkout-key', 'SAVE10').subscribe((order) => (orderNumber = order.orderNumber));
     const checkout = http.expectOne(`${environment.apiBaseUrl}/cart/checkout`);
     expect(checkout.request.method).toBe('POST');
-    expect(checkout.request.body).toEqual({ shippingAddressId: 42 });
+    expect(checkout.request.body).toEqual({ shippingAddressId: 42, couponCode: 'SAVE10' });
     expect(checkout.request.headers.get('Idempotency-Key')).toBe('checkout-key');
     checkout.flush({
       id: 20,
       orderNumber: 'ORD-20',
       idempotencyKey: 'checkout-key',
       status: 'CONFIRMED',
+      subtotalAmount: 58,
+      discountAmount: 0,
+      couponCode: null,
       totalAmount: 58,
       createdAt: '2026-12-21T00:00:00Z',
       items: [],

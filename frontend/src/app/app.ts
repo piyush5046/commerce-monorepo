@@ -17,6 +17,7 @@ import { CartService } from './services/cart.service';
       @if (auth.isAdmin()) {
         <a routerLink="/admin/orders">Admin Orders</a>
         <a routerLink="/admin/reviews">Admin Reviews</a>
+        <a routerLink="/admin/coupons">Admin Coupons</a>
       }
 
       @if (auth.isAuthenticated()) {

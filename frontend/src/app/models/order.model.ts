@@ -51,6 +51,9 @@ export interface OrderResponse {
   idempotencyKey: string;
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'REFUND_FAILED' | null;
+  subtotalAmount: number;
+  discountAmount: number;
+  couponCode: string | null;
   totalAmount: number;
   createdAt: string;
   carrier?: string | null;
@@ -60,4 +63,24 @@ export interface OrderResponse {
   items: OrderItemResponse[];
   shippingAddress: ShippingAddressSnapshot | null;
   returnRequest?: ReturnRequestResponse | null;
+}
+
+export interface CouponQuote {
+  code: string;
+  type: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  subtotal: number;
+  discountAmount: number;
+  totalAmount: number;
+}
+
+export interface Coupon {
+  id: number;
+  code: string;
+  type: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  value: number;
+  expiresAt: string | null;
+  maxRedemptions: number | null;
+  redemptionCount: number;
+  active: boolean;
+  createdAt: string;
 }

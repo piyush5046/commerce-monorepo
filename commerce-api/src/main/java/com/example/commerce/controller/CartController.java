@@ -3,6 +3,8 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.CartItemRequestDTO;
 import com.example.commerce.dto.CartCheckoutRequestDTO;
 import com.example.commerce.dto.CartResponseDTO;
+import com.example.commerce.dto.CouponCodeRequestDTO;
+import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.service.CartService;
 import jakarta.validation.Valid;
@@ -66,13 +68,26 @@ public class CartController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/coupon/preview")
+    public CouponQuoteDTO previewCoupon(
+        @Valid @RequestBody CouponCodeRequestDTO request,
+        Authentication auth
+    ) {
+        return cartService.previewCoupon(auth, request);
+    }
+
     @PostMapping("/checkout")
     public ResponseEntity<OrderResponseDTO> checkout(
         @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
         @Valid @RequestBody CartCheckoutRequestDTO request,
         Authentication auth
     ) {
-        OrderResponseDTO created = cartService.checkout(auth, idempotencyKey, request.shippingAddressId());
+        OrderResponseDTO created = cartService.checkout(
+            auth,
+            idempotencyKey,
+            request.shippingAddressId(),
+            request.couponCode()
+        );
         return ResponseEntity
             .created(URI.create("/api/orders/" + created.id()))
             .body(created);

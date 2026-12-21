@@ -17,7 +17,7 @@ import {
 import { environment } from '../../environments/environment';
 import { AuthService } from '../auth/auth.service';
 import { CartApiResponse } from '../models/cart.model';
-import { CartItem, OrderResponse } from '../models/order.model';
+import { CartItem, CouponQuote, OrderResponse } from '../models/order.model';
 import { Product } from '../models/product.model';
 
 const STORAGE_KEY = 'commerce_cart_v1';
@@ -175,14 +175,26 @@ export class CartService {
     );
   }
 
-  checkout(shippingAddressId: number, idempotencyKey: string): Observable<OrderResponse> {
+  previewCoupon(code: string): Observable<CouponQuote> {
+    return this.http.post<CouponQuote>(`${this.apiUrl}/coupon/preview`, { code });
+  }
+
+  checkout(
+    shippingAddressId: number,
+    idempotencyKey: string,
+    couponCode?: string | null,
+  ): Observable<OrderResponse> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in before checking out.'));
     const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
     this.updating.set(true);
     this.errorMessage.set(null);
     return this.http
-      .post<OrderResponse>(`${this.apiUrl}/checkout`, { shippingAddressId }, { headers })
+      .post<OrderResponse>(
+        `${this.apiUrl}/checkout`,
+        { shippingAddressId, ...(couponCode ? { couponCode } : {}) },
+        { headers },
+      )
       .pipe(
         tap(() => {
           if (!this.isCurrentSession(session)) return;

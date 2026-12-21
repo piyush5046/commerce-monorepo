@@ -30,6 +30,15 @@ describe('CheckoutComponent', () => {
       loading: signal(false),
       syncing: signal(false),
       updating: signal(false),
+      previewCoupon: vi.fn(() =>
+        of({
+          code: 'SAVE10',
+          type: 'PERCENTAGE' as const,
+          subtotal: 24,
+          discountAmount: 2.4,
+          totalAmount: 21.6,
+        }),
+      ),
       removeItem: vi.fn(),
       updateQuantity: vi.fn(),
       refresh: vi.fn(() => {
@@ -43,6 +52,9 @@ describe('CheckoutComponent', () => {
           orderNumber: 'ORD-21',
           idempotencyKey: 'checkout-key',
           status: 'CONFIRMED',
+          subtotalAmount: 24,
+          discountAmount: 0,
+          couponCode: null,
           totalAmount: 24,
           createdAt: '2026-12-21T00:00:00Z',
           items: [],
@@ -92,10 +104,15 @@ describe('CheckoutComponent', () => {
     expect(component.errorMessage()).toContain('Cart details changed');
     expect(cartItems()[0].price).toBe(12);
 
+    component.couponCode.set('SAVE10');
+    component.applyCoupon();
+    expect(cart.previewCoupon).toHaveBeenCalledWith('SAVE10');
+    expect(component.couponQuote()?.discountAmount).toBe(2.4);
+
     component.placeOrder();
 
     expect(cart.refresh).toHaveBeenCalledTimes(2);
-    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String));
+    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String), 'SAVE10');
     expect(component.confirmedOrder()?.orderNumber).toBe('ORD-21');
   });
 });

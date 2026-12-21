@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderItemResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
@@ -56,6 +57,7 @@ public class OrderService {
     private final PaymentService paymentService;
     private final OrderCancellationFinalizer cancellationFinalizer;
     private final NotificationOutboxService notificationOutboxService;
+    private final CouponService couponService;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -67,7 +69,8 @@ public class OrderService {
         PaymentRepository paymentRepository,
         PaymentService paymentService,
         OrderCancellationFinalizer cancellationFinalizer,
-        NotificationOutboxService notificationOutboxService
+        NotificationOutboxService notificationOutboxService,
+        CouponService couponService
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -79,6 +82,7 @@ public class OrderService {
         this.paymentService = paymentService;
         this.cancellationFinalizer = cancellationFinalizer;
         this.notificationOutboxService = notificationOutboxService;
+        this.couponService = couponService;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -154,15 +158,26 @@ public class OrderService {
         order.setUser(user);
         order.setShippingAddress(new ShippingAddressSnapshot(address));
 
+        Map<Long, Product> productsById = new LinkedHashMap<>();
         BigDecimal total = BigDecimal.ZERO;
+        for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
+            Long productId = entry.getKey();
+            int qty = entry.getValue();
+            Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+            productsById.put(productId, product);
+            total = total.add(product.getPrice().multiply(BigDecimal.valueOf(qty)));
+        }
+
+        CouponQuoteDTO couponQuote = request.couponCode() == null || request.couponCode().isBlank()
+            ? null
+            : couponService.redeem(request.couponCode(), total);
+        BigDecimal discount = couponQuote == null ? BigDecimal.ZERO : couponQuote.discountAmount();
 
         for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
             Long productId = entry.getKey();
             int qty = entry.getValue();
-
-            Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
-
+            Product product = productsById.get(productId);
             int updatedRows = productRepository.decrementStockIfAvailable(productId, qty);
             if (updatedRows == 0) {
                 throw new InsufficientStockException(
@@ -182,10 +197,12 @@ public class OrderService {
             orderItem.setLineTotal(lineTotal);
 
             order.addItem(orderItem);
-            total = total.add(lineTotal);
         }
 
-        order.setTotalAmount(total);
+        order.setSubtotalAmount(total);
+        order.setDiscountAmount(discount);
+        order.setCouponCodeSnapshot(couponQuote == null ? null : couponQuote.code());
+        order.setTotalAmount(total.subtract(discount));
 
         try {
             Order saved = orderRepository.saveAndFlush(order);
@@ -364,6 +381,9 @@ public class OrderService {
             order.getIdempotencyKey(),
             order.getStatus(),
             paymentStatus,
+            order.getSubtotalAmount(),
+            order.getDiscountAmount(),
+            order.getCouponCodeSnapshot(),
             order.getTotalAmount(),
             order.getCreatedAt(),
             order.getCarrier(),

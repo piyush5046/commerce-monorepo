@@ -48,7 +48,13 @@ import { OrderService, OrderStatus } from '../services/order.service';
                 Not shipped
               }
             </td>
-            <td>{{ order.totalAmount | currency }}</td>
+            <td>
+              Subtotal: {{ order.subtotalAmount | currency }}<br />
+              @if (order.couponCode) {
+                {{ order.couponCode }}: −{{ order.discountAmount | currency }}<br />
+              }
+              Total: {{ order.totalAmount | currency }}
+            </td>
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
               @for (item of order.items; track item.productId) {
