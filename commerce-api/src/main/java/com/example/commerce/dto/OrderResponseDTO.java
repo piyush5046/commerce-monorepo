@@ -12,5 +12,6 @@ public record OrderResponseDTO(
     OrderStatus status,
     BigDecimal totalAmount,
     Instant createdAt,
-    List<OrderItemResponseDTO> items
+    List<OrderItemResponseDTO> items,
+    ShippingAddressSnapshotDTO shippingAddress
 ) {}

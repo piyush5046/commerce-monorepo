@@ -89,14 +89,18 @@ class CartIntegrationTest {
         AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = createProduct(8);
         addItem(customer, product.id(), 3).andExpect(status().isOk());
+        long addressId = createAddress(customer);
         String idempotencyKey = UUID.randomUUID().toString();
 
         MvcResult checkout = mockMvc.perform(post("/api/cart/checkout")
                 .header("Authorization", "Bearer " + customer.token())
-                .header("Idempotency-Key", idempotencyKey))
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + "}"))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("CONFIRMED"))
             .andExpect(jsonPath("$.totalAmount").value(30.00))
+            .andExpect(jsonPath("$.shippingAddress.addressLine1").value("123 Main Street"))
             .andReturn();
         String orderNumber = objectMapper.readTree(checkout.getResponse().getContentAsString())
             .get("orderNumber").asString();
@@ -111,13 +115,17 @@ class CartIntegrationTest {
 
         mockMvc.perform(post("/api/cart/checkout")
                 .header("Authorization", "Bearer " + customer.token())
-                .header("Idempotency-Key", idempotencyKey))
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + "}"))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.orderNumber").value(orderNumber));
 
         mockMvc.perform(post("/api/cart/checkout")
                 .header("Authorization", "Bearer " + customer.token())
-                .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + "}"))
             .andExpect(status().isBadRequest());
 
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(5);
@@ -159,5 +167,27 @@ class CartIntegrationTest {
             .andExpect(status().isCreated())
             .andReturn();
         return objectMapper.readValue(result.getResponse().getContentAsString(), AuthResponseDTO.class);
+    }
+
+    private long createAddress(AuthResponseDTO customer) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/addresses")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "label":"Home",
+                      "recipientName":"Taylor Customer",
+                      "phone":"555-0100",
+                      "addressLine1":"123 Main Street",
+                      "city":"Springfield",
+                      "region":"CA",
+                      "postalCode":"90210",
+                      "country":"US",
+                      "defaultAddress":true
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
     }
 }

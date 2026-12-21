@@ -118,7 +118,8 @@ class PaymentIntegrationTest {
 
     private OrderResponseDTO createOrder(AuthResponseDTO customer, Long productId) throws Exception {
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(productId, 1))
+            List.of(new OrderItemRequestDTO(productId, 1)),
+            createAddress(customer)
         );
         MvcResult result = mockMvc.perform(post("/api/orders")
                 .header("Authorization", "Bearer " + customer.token())
@@ -128,5 +129,27 @@ class PaymentIntegrationTest {
             .andExpect(status().isCreated())
             .andReturn();
         return objectMapper.readValue(result.getResponse().getContentAsString(), OrderResponseDTO.class);
+    }
+
+    private long createAddress(AuthResponseDTO customer) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/addresses")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "label":"Home",
+                      "recipientName":"Taylor Customer",
+                      "phone":"555-0100",
+                      "addressLine1":"123 Main Street",
+                      "city":"Springfield",
+                      "region":"CA",
+                      "postalCode":"90210",
+                      "country":"US",
+                      "defaultAddress":true
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
     }
 }
