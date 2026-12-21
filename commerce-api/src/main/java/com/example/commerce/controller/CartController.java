@@ -1,6 +1,7 @@
 package com.example.commerce.controller;
 
 import com.example.commerce.dto.CartItemRequestDTO;
+import com.example.commerce.dto.CartCheckoutRequestDTO;
 import com.example.commerce.dto.CartResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.service.CartService;
@@ -68,9 +69,10 @@ public class CartController {
     @PostMapping("/checkout")
     public ResponseEntity<OrderResponseDTO> checkout(
         @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+        @Valid @RequestBody CartCheckoutRequestDTO request,
         Authentication auth
     ) {
-        OrderResponseDTO created = cartService.checkout(auth, idempotencyKey);
+        OrderResponseDTO created = cartService.checkout(auth, idempotencyKey, request.shippingAddressId());
         return ResponseEntity
             .created(URI.create("/api/orders/" + created.id()))
             .body(created);

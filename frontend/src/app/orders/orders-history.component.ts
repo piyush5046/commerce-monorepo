@@ -17,6 +17,7 @@ import { OrderService } from '../services/order.service';
           <th>Total</th>
           <th>Created</th>
           <th>Items</th>
+          <th>Ship to</th>
           <th>Action</th>
         </tr>
       </thead>
@@ -35,13 +36,22 @@ import { OrderService } from '../services/order.service';
               </ul>
             </td>
             <td>
+              @if (order.shippingAddress; as address) {
+                {{ address.recipientName }}<br />
+                {{ address.addressLine1 }}@if (address.addressLine2) {, {{ address.addressLine2 }}}<br />
+                {{ address.city }}, {{ address.region }} {{ address.postalCode }}, {{ address.country }}
+              } @else {
+                Not available
+              }
+            </td>
+            <td>
               @if (order.status === 'CONFIRMED' || order.status === 'SHIPPED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="6">No orders yet.</td></tr>
+          <tr><td colspan="7">No orders yet.</td></tr>
         }
       </tbody>
     </table>

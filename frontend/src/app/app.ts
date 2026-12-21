@@ -11,6 +11,7 @@ import { CartService } from './services/cart.service';
     <nav style="display:flex; gap:16px; align-items:center; margin-bottom:16px;">
       <a routerLink="/">Catalog</a>
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
+      <a routerLink="/addresses">Addresses</a>
       <a routerLink="/orders">Orders</a>
 
       @if (auth.isAdmin()) {

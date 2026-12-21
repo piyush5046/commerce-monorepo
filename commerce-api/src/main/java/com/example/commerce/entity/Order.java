@@ -2,6 +2,7 @@ package com.example.commerce.entity;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -50,6 +51,9 @@ public class Order {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    @Embedded
+    private ShippingAddressSnapshot shippingAddress;
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) {
@@ -83,4 +87,6 @@ public class Order {
     
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
+    public ShippingAddressSnapshot getShippingAddress() { return shippingAddress; }
+    public void setShippingAddress(ShippingAddressSnapshot shippingAddress) { this.shippingAddress = shippingAddress; }
 }

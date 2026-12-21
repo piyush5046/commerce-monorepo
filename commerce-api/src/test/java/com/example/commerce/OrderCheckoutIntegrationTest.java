@@ -48,6 +48,7 @@ class OrderCheckoutIntegrationTest {
     @Test
     void shouldSupportIdempotentReplayAndStockRestorationOnCancel() throws Exception {
         AuthResponseDTO customer = registerCustomer();
+        long addressId = createAddress(customer);
         ProductResponseDTO product = productService.createProduct(
             new ProductRequestDTO(
                 "ORD-SKU-" + System.nanoTime(),
@@ -58,7 +59,8 @@ class OrderCheckoutIntegrationTest {
         );
 
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.id(), 3))
+            List.of(new OrderItemRequestDTO(product.id(), 3)),
+            addressId
         );
         String body = objectMapper.writeValueAsString(request);
         String idempotencyKey = UUID.randomUUID().toString();
@@ -111,6 +113,7 @@ class OrderCheckoutIntegrationTest {
     @Test
     void shouldReturn409ConflictAndRollbackStockWhenInsufficient() throws Exception {
         AuthResponseDTO customer = registerCustomer();
+        long addressId = createAddress(customer);
         ProductResponseDTO product = productService.createProduct(
             new ProductRequestDTO(
                 "LOW-SKU-" + System.nanoTime(),
@@ -121,7 +124,8 @@ class OrderCheckoutIntegrationTest {
         );
 
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.id(), 5))
+            List.of(new OrderItemRequestDTO(product.id(), 5)),
+            addressId
         );
 
         mockMvc.perform(post("/api/orders")
@@ -146,5 +150,27 @@ class OrderCheckoutIntegrationTest {
             .andExpect(status().isCreated())
             .andReturn();
         return objectMapper.readValue(result.getResponse().getContentAsString(), AuthResponseDTO.class);
+    }
+
+    private long createAddress(AuthResponseDTO customer) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/addresses")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "label":"Home",
+                      "recipientName":"Taylor Customer",
+                      "phone":"555-0100",
+                      "addressLine1":"123 Main Street",
+                      "city":"Springfield",
+                      "region":"CA",
+                      "postalCode":"90210",
+                      "country":"US",
+                      "defaultAddress":true
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
     }
 }

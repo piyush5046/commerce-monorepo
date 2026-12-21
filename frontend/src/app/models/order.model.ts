@@ -1,3 +1,5 @@
+import { ShippingAddressSnapshot } from './shipping-address.model';
+
 export interface CartItem {
   productId: number;
   sku: string;
@@ -8,6 +10,7 @@ export interface CartItem {
 
 export interface CreateOrderRequest {
   items: { productId: number; quantity: number }[];
+  shippingAddressId: number;
 }
 
 export interface OrderItemResponse {
@@ -27,4 +30,5 @@ export interface OrderResponse {
   totalAmount: number;
   createdAt: string;
   items: OrderItemResponse[];
+  shippingAddress: ShippingAddressSnapshot | null;
 }

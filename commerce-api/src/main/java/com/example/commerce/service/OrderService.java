@@ -4,16 +4,20 @@ import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderItemResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.ShippingAddressSnapshotDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderItem;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.ShippingAddress;
+import com.example.commerce.entity.ShippingAddressSnapshot;
 import com.example.commerce.entity.User;
 import com.example.commerce.exception.InsufficientStockException;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.ShippingAddressRepository;
 import com.example.commerce.repository.UserRepository;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -34,15 +38,18 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final ShippingAddressRepository addressRepository;
 
     public OrderService(
         OrderRepository orderRepository,
         ProductRepository productRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        ShippingAddressRepository addressRepository
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
+        this.addressRepository = addressRepository;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -90,6 +97,13 @@ public class OrderService {
             return toResponseDTO(existing.get());
         }
 
+        ShippingAddress address = addressRepository.findByIdAndUserId(
+            request.shippingAddressId(),
+            user.getId()
+        ).orElseThrow(() -> new ResourceNotFoundException(
+            "Shipping address not found with id: " + request.shippingAddressId()
+        ));
+
         // Merge duplicate productIds in the same cart submission
         Map<Long, Integer> requestedQtyByProduct = new LinkedHashMap<>();
         for (OrderItemRequestDTO item : request.items()) {
@@ -101,6 +115,7 @@ public class OrderService {
         order.setIdempotencyKey(normalizedKey);
         order.setStatus(OrderStatus.CONFIRMED);
         order.setUser(user);
+        order.setShippingAddress(new ShippingAddressSnapshot(address));
 
         BigDecimal total = BigDecimal.ZERO;
 
@@ -245,7 +260,10 @@ public class OrderService {
             order.getStatus(),
             order.getTotalAmount(),
             order.getCreatedAt(),
-            items
+            items,
+            order.getShippingAddress() == null
+                ? null
+                : new ShippingAddressSnapshotDTO(order.getShippingAddress())
         );
     }
 }

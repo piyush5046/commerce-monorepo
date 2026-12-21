@@ -91,7 +91,7 @@ public class CartService {
     }
 
     @Transactional
-    public OrderResponseDTO checkout(Authentication auth, String idempotencyKey) {
+    public OrderResponseDTO checkout(Authentication auth, String idempotencyKey, Long shippingAddressId) {
         User user = resolveUser(auth);
         var existingOrder = orderService.findOrderByIdempotencyKey(auth, idempotencyKey);
         if (existingOrder.isPresent()) {
@@ -110,7 +110,7 @@ public class CartService {
         OrderResponseDTO order = orderService.createOrder(
             auth,
             idempotencyKey,
-            new CreateOrderRequestDTO(orderItems)
+            new CreateOrderRequestDTO(orderItems, shippingAddressId)
         );
         cartItemRepository.deleteAllByUserId(user.getId());
         return order;

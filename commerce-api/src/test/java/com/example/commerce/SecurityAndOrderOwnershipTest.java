@@ -99,7 +99,8 @@ class SecurityAndOrderOwnershipTest {
         AuthResponseDTO userB = registerUser("user-b-" + UUID.randomUUID() + "@example.com");
 
         CreateOrderRequestDTO orderRequest = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.getId(), 2))
+            List.of(new OrderItemRequestDTO(product.getId(), 2)),
+            createAddress(userA)
         );
 
         // User A creates an order
@@ -175,7 +176,8 @@ class SecurityAndOrderOwnershipTest {
 
         AuthResponseDTO customer = registerUser("lifecycle-" + UUID.randomUUID() + "@example.com");
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.getId(), 2))
+            List.of(new OrderItemRequestDTO(product.getId(), 2)),
+            createAddress(customer)
         );
 
         MvcResult createResult = mockMvc.perform(post("/api/orders")
@@ -230,7 +232,8 @@ class SecurityAndOrderOwnershipTest {
 
         AuthResponseDTO customer = registerUser("cancel-" + UUID.randomUUID() + "@example.com");
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.getId(), 3))
+            List.of(new OrderItemRequestDTO(product.getId(), 3)),
+            createAddress(customer)
         );
 
         MvcResult createResult = mockMvc.perform(post("/api/orders")
@@ -280,5 +283,27 @@ class SecurityAndOrderOwnershipTest {
             result.getResponse().getContentAsString(),
             AuthResponseDTO.class
         );
+    }
+
+    private long createAddress(AuthResponseDTO customer) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/addresses")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "label":"Home",
+                      "recipientName":"Taylor Customer",
+                      "phone":"555-0100",
+                      "addressLine1":"123 Main Street",
+                      "city":"Springfield",
+                      "region":"CA",
+                      "postalCode":"90210",
+                      "country":"US",
+                      "defaultAddress":true
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
     }
 }

@@ -4,6 +4,8 @@
 - `frontend/`: Angular UI (`http://localhost:4200`)
 - Database: MySQL (`commerce_db`)
 
+Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
+
 ## Continuous deployment
 
 Production deploys to Render from `main` after both CI jobs pass. The Render Docker service serves the Angular build and Spring Boot API from one origin, so the production frontend uses `/api` without a separate CORS origin.

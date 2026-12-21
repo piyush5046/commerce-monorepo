@@ -1,16 +1,19 @@
 //Reuses generated keys across retries for both order creation and mock payment:
 import { CurrencyPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
 import { CartService } from '../services/cart.service';
 import { OrderService } from '../services/order.service';
 import { PaymentService } from '../services/payment.service';
+import { ShippingAddress } from '../models/shipping-address.model';
+import { ShippingAddressService } from '../services/shipping-address.service';
 
 @Component({
   selector: 'app-checkout',
   standalone: true,
-  imports: [CurrencyPipe],
+  imports: [CurrencyPipe, RouterLink],
   template: `
     <h2>Cart & Checkout</h2>
 
@@ -36,9 +39,34 @@ import { PaymentService } from '../services/payment.service';
           </tbody>
         </table>
         <p><strong>Subtotal:</strong> {{ cart.subtotal() | currency }}</p>
-        <button type="button" [disabled]="submitting()" (click)="placeOrder()">
-          {{ submitting() ? 'Submitting...' : 'Place Order' }}
-        </button>
+        @if (loadingAddresses()) {
+          <p>Loading saved addresses...</p>
+        } @else if (addresses().length === 0) {
+          <p>You need a shipping address before placing your order. <a routerLink="/addresses">Add an address</a></p>
+        } @else {
+          <label>
+            Ship to
+            <select [value]="selectedAddressId() ?? ''" (change)="selectAddress($event)">
+              @for (address of addresses(); track address.id) {
+                <option [value]="address.id">
+                  {{ address.label }} — {{ address.addressLine1 }}, {{ address.city }}
+                  {{ address.defaultAddress ? '(Default)' : '' }}
+                </option>
+              }
+            </select>
+          </label>
+          @if (selectedAddress(); as address) {
+            <p>
+              {{ address.recipientName }} · {{ address.phone }}<br />
+              {{ address.addressLine1 }}@if (address.addressLine2) {, {{ address.addressLine2 }}}<br />
+              {{ address.city }}, {{ address.region }} {{ address.postalCode }}, {{ address.country }}
+            </p>
+          }
+          <button type="button" [disabled]="submitting() || !selectedAddressId()" (click)="placeOrder()">
+            {{ submitting() ? 'Submitting...' : 'Place Order' }}
+          </button>
+          <a routerLink="/addresses">Manage saved addresses</a>
+        }
       }
     }
 
@@ -65,10 +93,11 @@ import { PaymentService } from '../services/payment.service';
     }
   `,
 })
-export class CheckoutComponent {
+export class CheckoutComponent implements OnInit {
   readonly cart = inject(CartService);
   private readonly orderService = inject(OrderService);
   private readonly paymentService = inject(PaymentService);
+  private readonly addressService = inject(ShippingAddressService);
 
   private orderPendingKey: string | null = null;
   private paymentPendingKey: string | null = null;
@@ -78,6 +107,34 @@ export class CheckoutComponent {
   readonly confirmedOrder = signal<OrderResponse | null>(null);
   readonly payment = signal<PaymentResponse | null>(null);
   readonly paymentMethod = signal('MOCK_SUCCESS');
+  readonly addresses = signal<ShippingAddress[]>([]);
+  readonly selectedAddressId = signal<number | null>(null);
+  readonly loadingAddresses = signal(true);
+
+  ngOnInit(): void {
+    this.addressService.getAddresses().subscribe({
+      next: addresses => {
+        this.addresses.set(addresses);
+        this.selectedAddressId.set(
+          addresses.find(address => address.defaultAddress)?.id ?? addresses[0]?.id ?? null
+        );
+        this.loadingAddresses.set(false);
+      },
+      error: error => {
+        this.errorMessage.set(error.error?.message ?? 'Could not load saved addresses.');
+        this.loadingAddresses.set(false);
+      },
+    });
+  }
+
+  selectedAddress(): ShippingAddress | null {
+    return this.addresses().find(address => address.id === this.selectedAddressId()) ?? null;
+  }
+
+  selectAddress(event: Event): void {
+    const id = Number((event.target as HTMLSelectElement).value);
+    this.selectedAddressId.set(Number.isInteger(id) && id > 0 ? id : null);
+  }
 
   onQtyChange(productId: number, event: Event): void {
     const qty = Number((event.target as HTMLInputElement).value);
@@ -87,13 +144,14 @@ export class CheckoutComponent {
 
   placeOrder(): void {
     const items = this.cart.items().map(i => ({ productId: i.productId, quantity: i.quantity }));
-    if (items.length === 0) return;
+    const shippingAddressId = this.selectedAddressId();
+    if (items.length === 0 || shippingAddressId === null) return;
 
     this.orderPendingKey ??= crypto.randomUUID();
     this.submitting.set(true);
     this.errorMessage.set(null);
 
-    this.orderService.createOrder({ items }, this.orderPendingKey).subscribe({
+    this.orderService.createOrder({ items, shippingAddressId }, this.orderPendingKey).subscribe({
       next: order => {
         this.confirmedOrder.set(order);
         this.orderPendingKey = null;
