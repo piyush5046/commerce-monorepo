@@ -63,6 +63,6 @@ public class OrderController {
         @Valid @RequestBody UpdateOrderStatusRequestDTO request,
         Authentication auth
     ) {
-        return orderService.updateOrderStatus(id, request.status(), auth);
+        return orderService.updateOrderStatus(id, request, auth);
     }
 }

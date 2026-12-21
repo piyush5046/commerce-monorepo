@@ -28,8 +28,13 @@ export interface OrderResponse {
   orderNumber: string;
   idempotencyKey: string;
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | null;
   totalAmount: number;
   createdAt: string;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  shippedAt?: string | null;
+  deliveredAt?: string | null;
   items: OrderItemResponse[];
   shippingAddress: ShippingAddressSnapshot | null;
 }

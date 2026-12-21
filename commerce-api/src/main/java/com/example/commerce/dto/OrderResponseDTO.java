@@ -1,6 +1,7 @@
 package com.example.commerce.dto;
 
 import com.example.commerce.entity.OrderStatus;
+import com.example.commerce.entity.PaymentStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -10,8 +11,13 @@ public record OrderResponseDTO(
     String orderNumber,
     String idempotencyKey,
     OrderStatus status,
+    PaymentStatus paymentStatus,
     BigDecimal totalAmount,
     Instant createdAt,
+    String carrier,
+    String trackingNumber,
+    Instant shippedAt,
+    Instant deliveredAt,
     List<OrderItemResponseDTO> items,
     ShippingAddressSnapshotDTO shippingAddress
 ) {}

@@ -22,8 +22,17 @@ export class OrderService {
     return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
   }
 
-  updateOrderStatus(id: number, status: OrderStatus): Observable<OrderResponse> {
-    return this.http.patch<OrderResponse>(`${this.apiUrl}/${id}/status`, { status });
+  updateOrderStatus(
+    id: number,
+    status: OrderStatus,
+    carrier?: string,
+    trackingNumber?: string,
+  ): Observable<OrderResponse> {
+    return this.http.patch<OrderResponse>(`${this.apiUrl}/${id}/status`, {
+      status,
+      carrier,
+      trackingNumber,
+    });
   }
 }
 
