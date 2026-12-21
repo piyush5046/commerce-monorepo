@@ -22,6 +22,7 @@ import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.OrderReturnRepository;
+import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
@@ -60,6 +61,7 @@ class ReturnRequestIntegrationTest {
     @Autowired PaymentRepository paymentRepository;
     @Autowired OrderRepository orderRepository;
     @Autowired OrderReturnRepository returnRepository;
+    @Autowired NotificationOutboxRepository notificationOutboxRepository;
     @Autowired UserRepository userRepository;
     @Autowired JwtService jwtService;
 
@@ -78,6 +80,10 @@ class ReturnRequestIntegrationTest {
                     """))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("REQUESTED"));
+        OrderReturn orderReturn = returnRepository.findByOrderId(order.id()).orElseThrow();
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "return:" + orderReturn.getId() + ":REQUESTED"
+        )).isPresent();
         assertStock(product.getId(), 1);
 
         mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
@@ -93,6 +99,9 @@ class ReturnRequestIntegrationTest {
                     """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "return:" + orderReturn.getId() + ":APPROVED"
+        )).isPresent();
         assertStock(product.getId(), 1);
 
         mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
@@ -100,8 +109,12 @@ class ReturnRequestIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("REFUNDED"));
         assertStock(product.getId(), 2);
-        assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
-            .orElseThrow().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        Payment refundedPayment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
+            .orElseThrow();
+        assertThat(refundedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "payment:" + refundedPayment.getId() + ":REFUNDED"
+        )).isPresent();
 
         mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
                 .header("Authorization", bearer(adminToken)))

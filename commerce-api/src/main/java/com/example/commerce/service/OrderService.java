@@ -52,6 +52,7 @@ public class OrderService {
     private final PaymentRepository paymentRepository;
     private final PaymentService paymentService;
     private final OrderCancellationFinalizer cancellationFinalizer;
+    private final NotificationOutboxService notificationOutboxService;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -61,7 +62,8 @@ public class OrderService {
         ShippingAddressRepository addressRepository,
         PaymentRepository paymentRepository,
         PaymentService paymentService,
-        OrderCancellationFinalizer cancellationFinalizer
+        OrderCancellationFinalizer cancellationFinalizer,
+        NotificationOutboxService notificationOutboxService
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -71,6 +73,7 @@ public class OrderService {
         this.paymentRepository = paymentRepository;
         this.paymentService = paymentService;
         this.cancellationFinalizer = cancellationFinalizer;
+        this.notificationOutboxService = notificationOutboxService;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -222,7 +225,9 @@ public class OrderService {
         }
         order.setStatus(newStatus);
 
-        return toResponseDTO(orderRepository.save(order));
+        Order savedOrder = orderRepository.save(order);
+        notificationOutboxService.enqueueOrderStatus(savedOrder, newStatus);
+        return toResponseDTO(savedOrder);
     }
 
     @Transactional

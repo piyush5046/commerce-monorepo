@@ -20,6 +20,7 @@ import com.example.commerce.entity.Product;
 import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
@@ -66,6 +67,9 @@ class SecurityAndOrderOwnershipTest {
 
     @Autowired
     private PaymentRepository paymentRepository;
+
+    @Autowired
+    private NotificationOutboxRepository notificationOutboxRepository;
 
     @Test
     void shouldReturn401WhenAccessingOrdersWithoutToken() throws Exception {
@@ -241,6 +245,8 @@ class SecurityAndOrderOwnershipTest {
             .andExpect(jsonPath("$.carrier").value("UPS"))
             .andExpect(jsonPath("$.trackingNumber").value("1Z123"))
             .andExpect(jsonPath("$.shippedAt").isNotEmpty());
+        assertThat(notificationOutboxRepository.findByEventKey("order:" + order.id() + ":SHIPPED"))
+            .isPresent();
 
         mockMvc.perform(post("/api/orders/{id}/cancel", order.id())
             .header("Authorization", "Bearer " + customer.token()))
@@ -260,6 +266,8 @@ class SecurityAndOrderOwnershipTest {
             .andExpect(jsonPath("$.status").value("DELIVERED"))
             .andExpect(jsonPath("$.deliveredAt").isNotEmpty())
             .andExpect(jsonPath("$.trackingNumber").value("1Z123"));
+        assertThat(notificationOutboxRepository.findByEventKey("order:" + order.id() + ":DELIVERED"))
+            .isPresent();
 
         mockMvc.perform(get("/api/orders")
                 .header("Authorization", "Bearer " + customer.token()))
@@ -311,6 +319,8 @@ class SecurityAndOrderOwnershipTest {
                 .contentType(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(notificationOutboxRepository.findByEventKey("order:" + order.id() + ":CANCELLED"))
+            .isPresent();
 
         Product reloaded = productRepository.findById(product.getId()).orElseThrow();
         assertThat(reloaded.getStockQuantity()).isEqualTo(7);

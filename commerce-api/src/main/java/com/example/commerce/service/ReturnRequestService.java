@@ -35,6 +35,7 @@ public class ReturnRequestService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final PaymentService paymentService;
+    private final NotificationOutboxService notificationOutboxService;
     private final int returnWindowDays;
 
     public ReturnRequestService(
@@ -44,6 +45,7 @@ public class ReturnRequestService {
         ProductRepository productRepository,
         UserRepository userRepository,
         PaymentService paymentService,
+        NotificationOutboxService notificationOutboxService,
         @Value("${app.returns.window-days:8}") int returnWindowDays
     ) {
         if (returnWindowDays < 1) {
@@ -55,6 +57,7 @@ public class ReturnRequestService {
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.paymentService = paymentService;
+        this.notificationOutboxService = notificationOutboxService;
         this.returnWindowDays = returnWindowDays;
     }
 
@@ -103,7 +106,9 @@ public class ReturnRequestService {
         orderReturn.setOrder(order);
         orderReturn.setReason(request.reason().trim());
         orderReturn.setStatus(ReturnStatus.REQUESTED);
-        return toResponse(returnRepository.save(orderReturn));
+        OrderReturn savedReturn = returnRepository.save(orderReturn);
+        notificationOutboxService.enqueueReturnStatus(savedReturn);
+        return toResponse(savedReturn);
     }
 
     @Transactional
@@ -128,12 +133,17 @@ public class ReturnRequestService {
             orderReturn.setAdminNote(request.adminNote().isBlank() ? null : request.adminNote().trim());
         }
 
+        ReturnStatus previousStatus = orderReturn.getStatus();
         ReturnStatus decision = request.decision() == ReturnDecision.APPROVE
             ? ReturnStatus.APPROVED
             : ReturnStatus.REJECTED;
         review(orderReturn, decision);
 
-        return toResponse(returnRepository.save(orderReturn));
+        OrderReturn savedReturn = returnRepository.save(orderReturn);
+        if (savedReturn.getStatus() != previousStatus) {
+            notificationOutboxService.enqueueReturnStatus(savedReturn);
+        }
+        return toResponse(savedReturn);
     }
 
     @Transactional

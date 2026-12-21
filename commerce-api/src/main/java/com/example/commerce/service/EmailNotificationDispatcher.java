@@ -1,0 +1,71 @@
+package com.example.commerce.service;
+
+import com.example.commerce.entity.NotificationOutboxEntry;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.mail.MailException;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+@EnableScheduling
+@ConditionalOnProperty(name = "app.notifications.enabled", havingValue = "true")
+public class EmailNotificationDispatcher {
+
+    private static final Logger logger = LoggerFactory.getLogger(EmailNotificationDispatcher.class);
+
+    private final NotificationOutboxService outboxService;
+    private final JavaMailSender mailSender;
+    private final String fromAddress;
+
+    public EmailNotificationDispatcher(
+        NotificationOutboxService outboxService,
+        JavaMailSender mailSender,
+        @Value("${app.notifications.from:no-reply@example.com}") String fromAddress
+    ) {
+        this.outboxService = outboxService;
+        this.mailSender = mailSender;
+        this.fromAddress = fromAddress;
+    }
+
+    @Scheduled(fixedDelayString = "${app.notifications.dispatch-interval-ms:5000}")
+    public void dispatchPending() {
+        Instant now = Instant.now();
+        outboxService.failExpiredClaims(now);
+        for (Long id : outboxService.findDueIds(now)) {
+            NotificationOutboxEntry entry = outboxService.claim(id, now, now.plus(5, ChronoUnit.MINUTES))
+                .orElse(null);
+            if (entry == null) continue;
+
+            try {
+                send(entry);
+                if (!outboxService.markSent(entry.getId(), Instant.now())) {
+                    logger.warn("Email notification {} was sent but its outbox claim was lost", entry.getId());
+                }
+            } catch (MailException ex) {
+                outboxService.recordFailure(entry.getId(), ex.getClass().getSimpleName(), Instant.now());
+                logger.warn(
+                    "Email notification {} delivery attempt failed ({})",
+                    entry.getId(),
+                    ex.getClass().getSimpleName()
+                );
+            }
+        }
+    }
+
+    private void send(NotificationOutboxEntry entry) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(fromAddress);
+        message.setTo(entry.getRecipientEmail());
+        message.setSubject(entry.getSubject());
+        message.setText(entry.getBodyText());
+        mailSender.send(message);
+    }
+}

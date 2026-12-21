@@ -17,6 +17,7 @@ import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.stripe.Stripe;
@@ -51,6 +52,7 @@ class PaymentIntegrationTest {
     @Autowired ProductRepository productRepository;
     @Autowired PaymentRepository paymentRepository;
     @Autowired OrderRepository orderRepository;
+    @Autowired NotificationOutboxRepository notificationOutboxRepository;
 
     @Test
     void shouldRecordSucceededPaymentAndReplayItIdempotently() throws Exception {
@@ -82,7 +84,10 @@ class PaymentIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
 
-        assertThat(paymentRepository.findByIdempotencyKey(paymentKey)).isPresent();
+        Payment payment = paymentRepository.findByIdempotencyKey(paymentKey).orElseThrow();
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "payment:" + payment.getId() + ":SUCCEEDED"
+        )).isPresent();
     }
 
     @Test
@@ -104,6 +109,12 @@ class PaymentIntegrationTest {
                 .content("{\"paymentMethod\":\"MOCK_FAILURE\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("FAILED"));
+
+        Payment failedPayment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
+            .orElseThrow();
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "payment:" + failedPayment.getId() + ":FAILED"
+        )).isPresent();
 
         mockMvc.perform(post("/api/orders/{id}/payments", order.id())
                 .header("Authorization", "Bearer " + customer.token())
@@ -148,6 +159,9 @@ class PaymentIntegrationTest {
             .orElseThrow();
         assertThat(refundedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(refundedPayment.getRefundReference()).isNotBlank();
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "payment:" + refundedPayment.getId() + ":REFUNDED"
+        )).isPresent();
 
         mockMvc.perform(post(cancelPath, order.id())
                 .header("Authorization", "Bearer " + customer.token()))
