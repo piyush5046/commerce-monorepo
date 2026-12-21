@@ -98,4 +98,16 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
+
+    @ExceptionHandler(CartEmptyException.class)
+    public ResponseEntity<ApiErrorResponse> handleEmptyCart(CartEmptyException ex) {
+        ApiErrorResponse body = new ApiErrorResponse(
+            Instant.now(),
+            HttpStatus.BAD_REQUEST.value(),
+            "Bad Request",
+            ex.getMessage(),
+            null
+        );
+        return ResponseEntity.badRequest().body(body);
+    }
 }

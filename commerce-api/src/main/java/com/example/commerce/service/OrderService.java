@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
@@ -62,6 +63,15 @@ public class OrderService {
             throw new AccessDeniedException("You do not have access to this order");
         }
         return toResponseDTO(order);
+    }
+
+    public Optional<OrderResponseDTO> findOrderByIdempotencyKey(Authentication auth, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        User user = resolveUser(auth);
+        return orderRepository.findByUserIdAndIdempotencyKey(user.getId(), idempotencyKey.trim())
+            .map(this::toResponseDTO);
     }
 
     @Transactional
