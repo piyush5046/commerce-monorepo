@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.entity.StockAlertSubscription;
+import com.example.commerce.entity.OrderItem;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
@@ -29,14 +30,25 @@ public class StockAlertService {
     public void notifyBackInStock(Long productId) {
         var product = productRepository.findById(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        Long rootId = product.getParentProduct() == null ? productId : product.getParentProduct().getId();
+        productRepository.findByIdForUpdate(rootId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + rootId));
         if (product.getStockQuantity() <= 0) return;
 
         List<StockAlertSubscription> subscriptions = subscriptionRepository
-            .findActiveByProductIdForUpdate(productId);
+            .findActiveByProductIdForUpdate(rootId);
         for (var subscription : subscriptions) {
             notificationOutboxService.enqueueBackInStock(subscription);
             subscription.setActive(false);
         }
         subscriptionRepository.saveAll(subscriptions);
+    }
+
+    public void lockProductsForRestock(List<OrderItem> items) {
+        items.stream().map(OrderItem::getProduct)
+            .map(product -> product.getParentProduct() == null ? product.getId() : product.getParentProduct().getId())
+            .distinct().sorted()
+            .forEach(id -> productRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id)));
     }
 }

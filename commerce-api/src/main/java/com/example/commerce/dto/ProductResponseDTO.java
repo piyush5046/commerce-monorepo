@@ -12,5 +12,10 @@ public record ProductResponseDTO(
     long reviewCount,
     String description,
     String imageUrl,
-    CategoryResponseDTO category
+    CategoryResponseDTO category,
+    Long parentProductId,
+    String variantSize,
+    String variantColor,
+    boolean hasVariants,
+    long totalStock
 ) {}

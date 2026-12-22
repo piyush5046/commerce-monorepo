@@ -30,6 +30,38 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     boolean existsBySku(String sku);
     boolean existsBySkuAndIdNot(String sku, Long id);
+    boolean existsByParentProductIdAndVariantKeyAndIdNot(Long parentId, String key, Long id);
+    boolean existsByParentProductIdAndVariantKey(Long parentId, String key);
+    List<Product> findByParentProductIdOrderById(Long parentId);
+
+    @EntityGraph(attributePaths = "parentProduct")
+    @Query("""
+        select p from Product p left join p.parentProduct parent
+        where (:status = 'all'
+            or (:status = 'out_of_stock' and p.stockQuantity = 0)
+            or (:status = 'low_stock' and p.stockQuantity > 0 and p.stockQuantity <= :threshold)
+            or (:status = 'in_stock' and p.stockQuantity > 0))
+          and (lower(p.sku) like :pattern escape '!'
+            or lower(coalesce(parent.name, p.name)) like :pattern escape '!')
+        """)
+    Page<Product> findInventory(@Param("status") String status, @Param("threshold") int threshold,
+                                @Param("pattern") String pattern, Pageable pageable);
+
+    @Query("select coalesce(p.parentProduct.id, p.id) from Product p where p.id = :id")
+    Optional<Long> findRootId(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select p from Product p where p.parentProduct.id = :parentId and p.stockQuantity > 0")
+    List<Product> findAvailableVariantsForUpdate(@Param("parentId") Long parentId);
+
+    @EntityGraph(attributePaths = "category")
+    List<Product> findByParentProductIsNull();
+
+    @Query("""
+        select p.parentProduct.id, count(p), sum(p.stockQuantity)
+        from Product p where p.parentProduct.id in :ids group by p.parentProduct.id
+        """)
+    List<Object[]> summarizeVariants(@Param("ids") List<Long> ids);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select product from Product product where product.id = :productId")

@@ -14,6 +14,7 @@ import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.User;
@@ -179,6 +180,40 @@ class WishlistIntegrationTest {
 
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(1);
         assertThat(outboxRepository.findByEventKey(alertKey(subscription))).isPresent();
+    }
+
+    @Test
+    void cancellationOfVariantNotifiesParentSubscribers() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(0);
+        var variant = productService.createVariant(product.id(), new ProductVariantRequestDTO(
+            "VARIANT-" + UUID.randomUUID(), "M", "Blue", new BigDecimal("20.00"), 1));
+        mockMvc.perform(put("/api/wishlist/{id}/stock-alert", product.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isConflict());
+        long addressId = createAddress(customer);
+        MvcResult result = mockMvc.perform(post("/api/orders")
+                .header("Authorization", bearer(customer.token()))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CreateOrderRequestDTO(
+                    List.of(new OrderItemRequestDTO(variant.id(), 1)), addressId))))
+            .andExpect(status().isCreated()).andReturn();
+        long orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(put("/api/wishlist/{id}/stock-alert", product.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk());
+        StockAlertSubscription subscription = alertRepository
+            .findByUserIdAndProductId(userId(customer), product.id()).orElseThrow();
+        mockMvc.perform(post("/api/orders/{id}/cancel", orderId)
+                .header("Authorization", bearer(customer.token())))
+            .andExpect(status().isOk());
+        assertThat(outboxRepository.findByEventKey(alertKey(subscription))).isPresent();
+        mockMvc.perform(get("/api/wishlist").header("Authorization", bearer(customer.token())))
+            .andExpect(jsonPath("$[0].stockQuantity").value(1))
+            .andExpect(jsonPath("$[0].notifyWhenAvailable").value(false));
     }
 
     private ProductResponseDTO createProduct(int stock) {

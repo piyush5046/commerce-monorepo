@@ -38,7 +38,7 @@ describe('ProductDetailComponent', () => {
         { provide: ProductService, useValue: { getProduct: () => of(product) } },
         { provide: CartService, useValue: cart },
         { provide: WishlistService, useValue: wishlist },
-        { provide: AuthService, useValue: { isAuthenticated: () => true } },
+        { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
         {
           provide: ProductReviewService,
           useValue: { getProductReviews: () => of({
@@ -93,7 +93,7 @@ describe('ProductDetailComponent', () => {
           updating: signal(false), errorMessage: signal(null),
         } },
         { provide: WishlistService, useValue: { errorMessage: signal(null) } },
-        { provide: AuthService, useValue: { isAuthenticated: () => false } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
         { provide: ProductReviewService, useValue: { getProductReviews: getReviews } },
       ],
     }).compileComponents();
@@ -119,5 +119,72 @@ describe('ProductDetailComponent', () => {
     fixture.detectChanges();
     expect(element.textContent).toContain('Invalid product.');
     expect(getProduct).toHaveBeenCalledTimes(3);
+  });
+
+  it('selects an option and adds its SKU and stock to the cart', async () => {
+    const root = { ...product, hasVariants: true };
+    const option = { ...product, id: 2, sku: 'CHAIR-BLUE', price: 25, stockQuantity: 2,
+      parentProductId: 1, variantSize: 'M', variantColor: 'Blue' };
+    const cart = {
+      addProduct: vi.fn(), loading: signal(false), syncing: signal(false),
+      updating: signal(false), errorMessage: signal(null),
+    };
+    await TestBed.configureTestingModule({
+      imports: [ProductDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '2' })) } },
+        { provide: ProductService, useValue: { getProduct: (id: number) => of(id === 2 ? option : root), getVariants: () => of([root, option]) } },
+        { provide: CartService, useValue: cart },
+        { provide: WishlistService, useValue: { errorMessage: signal(null) } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
+        { provide: ProductReviewService, useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ProductDetailComponent);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('CHAIR-BLUE');
+    const select = element.querySelector<HTMLSelectElement>('select')!;
+    select.value = '2';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(element.textContent).toContain('CHAIR-BLUE');
+    expect(element.textContent).toContain('In stock (2)');
+    element.querySelector<HTMLButtonElement>('article button')!.click();
+    expect(cart.addProduct).toHaveBeenCalledWith(option);
+  });
+
+  it('lets an administrator create an option and reloads the choices', async () => {
+    const option = { ...product, id: 2, sku: 'CHAIR-BLUE', price: 25, stockQuantity: 2,
+      parentProductId: 1, variantSize: 'M', variantColor: 'Blue' };
+    const getVariants = vi.fn().mockReturnValueOnce(of([product])).mockReturnValue(of([product, option]));
+    const createVariant = vi.fn(() => of(option));
+    await TestBed.configureTestingModule({
+      imports: [ProductDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
+        { provide: ProductService, useValue: { getProduct: () => of(product), getVariants, createVariant } },
+        { provide: CartService, useValue: {
+          addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
+        } },
+        { provide: WishlistService, useValue: { errorMessage: signal(null) } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => true } },
+        { provide: ProductReviewService, useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ProductDetailComponent);
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    const inputs = form.querySelectorAll<HTMLInputElement>('input');
+    ['CHAIR-BLUE', 'M', 'Blue', '25', '2'].forEach((value, i) => inputs[i].value = value);
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(createVariant).toHaveBeenCalledWith(1, {
+      sku: 'CHAIR-BLUE', size: 'M', color: 'Blue', price: 25, stockQuantity: 2,
+    });
+    expect(getVariants).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).toContain('Size: M, Color: Blue');
   });
 });

@@ -10,6 +10,10 @@ Product names link to detail pages with descriptions, an image, availability, re
 
 Administrators can create categories from the catalog and assign each product one optional category. Customers can filter search results by category and see it on product detail pages. `GET /api/categories` is public; `POST /api/categories` requires an administrator. Category names are unique ignoring case and surrounding whitespace. Product create/update accepts `categoryId`; on update, omitting it preserves the current category, while `clearCategory: true` removes it. `categoryId` and `clearCategory: true` cannot be combined. Existing products remain uncategorized after migration V18.
 
+Products retain their existing SKU, price, and stock as a purchasable default option. Administrators can add and edit options with a unique SKU and at least one of size or color on the product page. Public `GET /api/products/{id}/variants` lists the default and its options; administrator-only `POST /api/products/{id}/variants` and `PUT /api/products/{id}/variants/{variantId}` accept `sku`, `size`, `color`, `price`, and `stockQuantity`. Each option has its own cart line and inventory, and orders snapshot its SKU, size, color, and price. Wishlists and stock alerts refer to the product as a whole. Search matches option SKUs and prices and considers all options for availability; price sorting and the catalog price use the default option's price. Migration V19 preserves existing products and order history.
+
+Administrators can manage default and variant SKU inventory at `/admin/inventory`, search by product name or SKU, and filter by availability. Low stock means 1 through the selected threshold (default 5); zero is out of stock. `GET /api/admin/inventory` accepts `q`, `status` (`all`, `out_of_stock`, `low_stock`, `in_stock`), `threshold`, `page`, and `size`. `PUT /api/admin/inventory/{id}` accepts `expectedStock` and `stockQuantity`; it returns 409 if the displayed quantity has changed. Restocking from zero queues existing back-in-stock notifications.
+
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
 Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.
@@ -42,10 +46,10 @@ Unpaid orders are automatically cancelled after 24 hours by default, restoring i
 
 Production deploys to Render from `main` after both CI jobs pass. The Render Docker service serves the Angular build and Spring Boot API from one origin, so the production frontend uses `/api` without a separate CORS origin.
 
-1. Create a production MySQL database reachable by Render. Supply its JDBC URL (including `jdbc:mysql://`, database name, and any required SSL parameters), username, and password when creating the Render Blueprint from `render.yaml`.
+1. Create a production MySQL database reachable by Render, with encrypted transport enforced. Supply its JDBC URL (for example `jdbc:mysql://host:port/database`, without query parameters), username, and password when creating the Render Blueprint from `render.yaml`.
 2. Create the Render service from this repository's Blueprint. Render builds the root `Dockerfile`; the Spring Boot application runs Flyway migrations at startup.
-3. Ensure the service has `SPRING_DATASOURCE_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a strong `JWT_SECRET` of at least 32 bytes. `JWT_EXPIRATION_HOURS` defaults to 24.
+3. Ensure the service has `SPRING_DATASOURCE_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a strong `JWT_SECRET` of at least 32 bytes. Set `MYSQL_CA_CERT_BASE64` to the base64-encoded PEM certificate of the database's dedicated CA. The Blueprint enables `MYSQL_VERIFY_CA`, which requires the certificate and configures Connector/J to verify it. Use a CA dedicated to this database: `VERIFY_CA` does not verify the hostname. `JWT_EXPIRATION_HOURS` defaults to 24.
 4. After the first successful deployment, create a Render deploy hook for the service and add its URL as the GitHub Actions repository secret `RENDER_DEPLOY_HOOK` (Settings → Secrets and variables → Actions).
-5. Merge a change to `main`. The `deploy` job runs only after backend and frontend CI succeeds and calls the Render deploy hook.
+5. Merge a change to `main`. Render automatic deploys are disabled; the `deploy` job runs only after backend and frontend CI succeeds and calls the Render deploy hook for that tested commit.
 
 Do not commit production database credentials, JWT secrets, or deploy-hook URLs. Verify the app's health at `/api/products` and confirm database migrations succeeded in the Render logs.

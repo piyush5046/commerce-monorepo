@@ -2,12 +2,23 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { Product, ProductRequest, ProductSearchFilters, ProductSearchPage } from '../models/product.model';
+import { InventoryItem, InventoryPage, InventoryStatus, Product, ProductRequest, ProductSearchFilters, ProductSearchPage, ProductVariantRequest } from '../models/product.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProductService {
   private readonly http = inject(HttpClient);
   private readonly apiUrl = `${environment.apiBaseUrl}/products`;
+  private readonly inventoryUrl = `${environment.apiBaseUrl}/admin/inventory`;
+
+  getInventory(status: InventoryStatus, threshold: number, q: string, page: number): Observable<InventoryPage> {
+    const params = new HttpParams().set('status', status).set('threshold', threshold).set('q', q)
+      .set('page', page).set('size', 20);
+    return this.http.get<InventoryPage>(this.inventoryUrl, { params });
+  }
+
+  updateStock(id: number, expectedStock: number, stockQuantity: number): Observable<InventoryItem> {
+    return this.http.put<InventoryItem>(`${this.inventoryUrl}/${id}`, { expectedStock, stockQuantity });
+  }
 
   getProducts(): Observable<Product[]> {
     return this.http.get<Product[]>(this.apiUrl);
@@ -15,6 +26,18 @@ export class ProductService {
 
   getProduct(id: number): Observable<Product> {
     return this.http.get<Product>(`${this.apiUrl}/${id}`);
+  }
+
+  getVariants(id: number): Observable<Product[]> {
+    return this.http.get<Product[]>(`${this.apiUrl}/${id}/variants`);
+  }
+
+  createVariant(id: number, payload: ProductVariantRequest): Observable<Product> {
+    return this.http.post<Product>(`${this.apiUrl}/${id}/variants`, payload);
+  }
+
+  updateVariant(id: number, variantId: number, payload: ProductVariantRequest): Observable<Product> {
+    return this.http.put<Product>(`${this.apiUrl}/${id}/variants/${variantId}`, payload);
   }
 
   searchProducts(filters: ProductSearchFilters): Observable<ProductSearchPage> {

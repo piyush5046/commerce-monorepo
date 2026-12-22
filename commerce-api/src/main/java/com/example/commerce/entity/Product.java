@@ -41,6 +41,19 @@ public class Product {
     @JoinColumn(name = "category_id")
     private Category category;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_product_id")
+    private Product parentProduct;
+
+    @Column(name = "variant_size", length = 64)
+    private String variantSize;
+
+    @Column(name = "variant_color", length = 64)
+    private String variantColor;
+
+    @Column(name = "variant_key", length = 260)
+    private String variantKey;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -64,4 +77,12 @@ public class Product {
 
     public Category getCategory() { return category; }
     public void setCategory(Category category) { this.category = category; }
+
+    public Product getParentProduct() { return parentProduct; }
+    public void setParentProduct(Product parentProduct) { this.parentProduct = parentProduct; }
+    public String getVariantSize() { return variantSize; }
+    public void setVariantSize(String variantSize) { this.variantSize = variantSize; }
+    public String getVariantColor() { return variantColor; }
+    public void setVariantColor(String variantColor) { this.variantColor = variantColor; }
+    public void setVariantKey(String variantKey) { this.variantKey = variantKey; }
 }

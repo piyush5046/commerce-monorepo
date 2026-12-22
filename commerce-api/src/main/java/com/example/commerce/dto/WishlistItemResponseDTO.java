@@ -14,21 +14,22 @@ public record WishlistItemResponseDTO(
     boolean notifyWhenAvailable,
     Instant addedAt
 ) {
-    public WishlistItemResponseDTO(WishlistItem item, boolean notifyWhenAvailable) {
-        this(item.getProduct(), notifyWhenAvailable, item.getCreatedAt());
+    public WishlistItemResponseDTO(WishlistItem item, boolean notifyWhenAvailable, int totalStock) {
+        this(item.getProduct(), notifyWhenAvailable, item.getCreatedAt(), totalStock);
     }
 
     private WishlistItemResponseDTO(
         Product product,
         boolean notifyWhenAvailable,
-        Instant addedAt
+        Instant addedAt,
+        int totalStock
     ) {
         this(
             product.getId(),
             product.getSku(),
             product.getName(),
             product.getPrice(),
-            product.getStockQuantity(),
+            totalStock,
             notifyWhenAvailable,
             addedAt
         );

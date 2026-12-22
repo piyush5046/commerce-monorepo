@@ -25,4 +25,24 @@ describe('ProductService search', () => {
     request.flush({ products: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
     http.verify();
   });
+
+  it('sends inventory filters and guarded stock updates to the admin API', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(ProductService);
+    service.getInventory('low_stock', 5, 'chair', 1).subscribe();
+    const list = http.expectOne((req) => req.url === `${environment.apiBaseUrl}/admin/inventory`);
+    expect(list.request.params.get('status')).toBe('low_stock');
+    expect(list.request.params.get('threshold')).toBe('5');
+    expect(list.request.params.get('q')).toBe('chair');
+    expect(list.request.params.get('page')).toBe('1');
+    list.flush({ items: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
+
+    service.updateStock(12, 3, 8).subscribe();
+    const update = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12`);
+    expect(update.request.method).toBe('PUT');
+    expect(update.request.body).toEqual({ expectedStock: 3, stockQuantity: 8 });
+    update.flush({});
+    http.verify();
+  });
 });

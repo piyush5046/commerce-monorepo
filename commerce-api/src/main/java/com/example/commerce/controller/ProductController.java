@@ -2,6 +2,7 @@ package com.example.commerce.controller;
 
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.service.ProductService;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
@@ -84,6 +85,26 @@ public class ProductController {
     @GetMapping("/{id}")
     public ProductResponseDTO getProduct(@PathVariable Long id) {
         return productService.getProductById(id);
+    }
+
+    @GetMapping("/{id}/variants")
+    public List<ProductResponseDTO> getVariants(@PathVariable Long id) {
+        return productService.getVariants(id);
+    }
+
+    @PostMapping("/{id}/variants")
+    public ResponseEntity<ProductResponseDTO> createVariant(
+        @PathVariable Long id, @Valid @RequestBody ProductVariantRequestDTO request
+    ) {
+        ProductResponseDTO created = productService.createVariant(id, request);
+        return ResponseEntity.created(URI.create("/api/products/" + created.id())).body(created);
+    }
+
+    @PutMapping("/{id}/variants/{variantId}")
+    public ProductResponseDTO updateVariant(
+        @PathVariable Long id, @PathVariable Long variantId, @Valid @RequestBody ProductVariantRequestDTO request
+    ) {
+        return productService.updateVariant(id, variantId, request);
     }
 
     @PostMapping

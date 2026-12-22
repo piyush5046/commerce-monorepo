@@ -7,6 +7,8 @@ export interface CartItem {
   price: number;
   quantity: number;
   availableStock?: number;
+  size?: string | null;
+  color?: string | null;
 }
 
 export interface CreateOrderRequest {
@@ -23,6 +25,8 @@ export interface OrderItemResponse {
   unitPriceSnapshot: number;
   lineTotal: number;
   reviewSubmitted: boolean;
+  variantSizeSnapshot?: string | null;
+  variantColorSnapshot?: string | null;
 }
 
 export type ReturnStatus =

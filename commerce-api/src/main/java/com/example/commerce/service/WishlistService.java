@@ -13,6 +13,8 @@ import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.WishlistItemRepository;
 import java.util.List;
 import java.util.Set;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -43,8 +45,12 @@ public class WishlistService {
         User user = resolveUser(auth);
         List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
         Set<Long> activeAlerts = Set.copyOf(alertRepository.findActiveProductIdsByUserId(user.getId()));
+        Map<Long, Long> variantStock = items.isEmpty() ? Map.of() : productRepository.summarizeVariants(
+            items.stream().map(item -> item.getProduct().getId()).toList()
+        ).stream().collect(Collectors.toMap(row -> (Long) row[0], row -> ((Number) row[2]).longValue()));
         return items.stream()
-            .map(item -> toResponse(item, activeAlerts.contains(item.getProduct().getId())))
+            .map(item -> new WishlistItemResponseDTO(item, activeAlerts.contains(item.getProduct().getId()),
+                stockTotal(item.getProduct(), variantStock.getOrDefault(item.getProduct().getId(), 0L))))
             .toList();
     }
 
@@ -84,10 +90,12 @@ public class WishlistService {
         User user = resolveUser(auth);
         Product product = productRepository.findByIdForUpdate(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        if (product.getParentProduct() != null) throw new ResourceNotFoundException("Product not found with id: " + productId);
 
         WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId)
             .orElse(null);
-        if (Boolean.TRUE.equals(request.notifyWhenAvailable()) && product.getStockQuantity() > 0) {
+        if (Boolean.TRUE.equals(request.notifyWhenAvailable()) && (product.getStockQuantity() > 0
+            || !productRepository.findAvailableVariantsForUpdate(productId).isEmpty())) {
             throw new IllegalArgumentException("This product is already in stock; no alert is needed");
         }
         if (item == null && !Boolean.TRUE.equals(request.notifyWhenAvailable())) {
@@ -123,14 +131,21 @@ public class WishlistService {
     }
 
     private Product findProductOrThrow(Long productId) {
-        return productRepository.findById(productId)
+        Product product = productRepository.findById(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        if (product.getParentProduct() != null) throw new ResourceNotFoundException("Product not found with id: " + productId);
+        return product;
     }
 
     private WishlistItemResponseDTO toResponse(WishlistItem item, boolean notifyWhenAvailable) {
-        return new WishlistItemResponseDTO(item, notifyWhenAvailable);
+        List<Object[]> stats = productRepository.summarizeVariants(List.of(item.getProduct().getId()));
+        long stock = stats.isEmpty() ? 0 : ((Number) stats.get(0)[2]).longValue();
+        return new WishlistItemResponseDTO(item, notifyWhenAvailable, stockTotal(item.getProduct(), stock));
     }
 
+    private int stockTotal(Product product, long variantStock) {
+        return (int) Math.min(Integer.MAX_VALUE, product.getStockQuantity() + variantStock);
+    }
     private User resolveUser(Authentication auth) {
         if (auth == null || auth.getName() == null) {
             throw new AccessDeniedException("Authentication required");

@@ -185,11 +185,13 @@ public class CartService {
                 return new CartItemResponseDTO(
                     product.getId(),
                     product.getSku(),
-                    product.getName(),
+                    product.getParentProduct() == null ? product.getName() : product.getParentProduct().getName(),
                     product.getPrice(),
                     product.getStockQuantity(),
                     item.getQuantity(),
-                    lineTotal
+                    lineTotal,
+                    product.getVariantSize(),
+                    product.getVariantColor()
                 );
             })
             .toList();

@@ -38,10 +38,13 @@ public class OrderCancellationFinalizer {
         }
 
         order.setStatus(OrderStatus.CANCELLED);
-        for (var item : order.getItems()) {
-            Long productId = item.getProduct().getId();
-            productRepository.restoreStock(productId, item.getQuantity());
-            stockAlertService.notifyBackInStock(productId);
+        stockAlertService.lockProductsForRestock(order.getItems());
+        var items = order.getItems().stream()
+            .map(item -> java.util.Map.entry(item.getProduct().getId(), item.getQuantity()))
+            .sorted(java.util.Map.Entry.comparingByKey()).toList();
+        for (var item : items) {
+            productRepository.restoreStock(item.getKey(), item.getValue());
+            stockAlertService.notifyBackInStock(item.getKey());
         }
         Order cancelledOrder = orderRepository.save(order);
         notificationOutboxService.enqueueOrderStatus(cancelledOrder, OrderStatus.CANCELLED);

@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.CategoryResponseDTO;
+import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ProductReviewStatus;
 import com.example.commerce.exception.ResourceNotFoundException;
@@ -47,10 +48,11 @@ public class ProductService {
     }
 
     public List<ProductResponseDTO> getAllProducts() {
-        List<Product> products = productRepository.findAll();
+        List<Product> products = productRepository.findByParentProductIsNull();
         Map<Long, ProductReviewRepository.RatingSummary> summaries = ratingSummaries(products);
+        Map<Long, VariantStats> variants = variantStats(products);
         return products.stream()
-            .map(product -> toResponseDTO(product, summaries.get(product.getId())))
+            .map(product -> toResponseDTO(product, summaries.get(product.getId()), variants.get(product.getId())))
             .toList();
     }
 
@@ -64,29 +66,62 @@ public class ProductService {
     ) {
         Specification<Product> filters = (root, criteriaQuery, builder) -> {
             var predicates = new ArrayList<Predicate>();
+            predicates.add(builder.isNull(root.get("parentProduct")));
             if (query != null && !query.isBlank()) {
                 String escaped = query.trim().toLowerCase(Locale.ROOT)
                     .replace("!", "!!").replace("%", "!%").replace("_", "!_");
                 String pattern = "%" + escaped + "%";
+                var matchingSku = criteriaQuery.subquery(Long.class);
+                var variant = matchingSku.from(Product.class);
+                matchingSku.select(variant.get("id")).where(
+                    builder.equal(variant.get("parentProduct").get("id"), root.get("id")),
+                    builder.like(builder.lower(variant.get("sku")), pattern, '!')
+                );
                 predicates.add(builder.or(
                     builder.like(builder.lower(root.get("name")), pattern, '!'),
-                    builder.like(builder.lower(root.get("sku")), pattern, '!')
+                    builder.like(builder.lower(root.get("sku")), pattern, '!'),
+                    builder.exists(matchingSku)
                 ));
             }
-            if (minPrice != null) predicates.add(builder.greaterThanOrEqualTo(root.get("price"), minPrice));
-            if (maxPrice != null) predicates.add(builder.lessThanOrEqualTo(root.get("price"), maxPrice));
-            if (inStock) predicates.add(builder.greaterThan(root.get("stockQuantity"), 0));
+            if (minPrice != null || maxPrice != null) {
+                var rootPrices = new ArrayList<Predicate>();
+                var variantPrices = new ArrayList<Predicate>();
+                var matchingPrice = criteriaQuery.subquery(Long.class);
+                var variant = matchingPrice.from(Product.class);
+                variantPrices.add(builder.equal(variant.get("parentProduct").get("id"), root.get("id")));
+                if (minPrice != null) {
+                    rootPrices.add(builder.greaterThanOrEqualTo(root.get("price"), minPrice));
+                    variantPrices.add(builder.greaterThanOrEqualTo(variant.get("price"), minPrice));
+                }
+                if (maxPrice != null) {
+                    rootPrices.add(builder.lessThanOrEqualTo(root.get("price"), maxPrice));
+                    variantPrices.add(builder.lessThanOrEqualTo(variant.get("price"), maxPrice));
+                }
+                matchingPrice.select(variant.get("id")).where(variantPrices.toArray(Predicate[]::new));
+                predicates.add(builder.or(builder.and(rootPrices.toArray(Predicate[]::new)), builder.exists(matchingPrice)));
+            }
+            if (inStock) {
+                var available = criteriaQuery.subquery(Long.class);
+                var variant = available.from(Product.class);
+                available.select(variant.get("id")).where(
+                    builder.equal(variant.get("parentProduct").get("id"), root.get("id")),
+                    builder.greaterThan(variant.get("stockQuantity"), 0)
+                );
+                predicates.add(builder.or(builder.greaterThan(root.get("stockQuantity"), 0), builder.exists(available)));
+            }
             if (categoryId != null) predicates.add(builder.equal(root.get("category").get("id"), categoryId));
             return builder.and(predicates.toArray(Predicate[]::new));
         };
         Page<Product> products = productRepository.findAll(filters, pageable);
         Map<Long, ProductReviewRepository.RatingSummary> summaries = ratingSummaries(products.getContent());
-        return products.map(product -> toResponseDTO(product, summaries.get(product.getId())));
+        Map<Long, VariantStats> variants = variantStats(products.getContent());
+        return products.map(product -> toResponseDTO(product, summaries.get(product.getId()), variants.get(product.getId())));
     }
 
     public ProductResponseDTO getProductById(Long id) {
         Product product = findProductOrThrow(id);
-        return toResponseDTO(product, ratingSummaries(List.of(product)).get(product.getId()));
+        Product root = rootProduct(product);
+        return toResponseDTO(product, ratingSummaries(List.of(root)).get(root.getId()), variantStats(List.of(product)).get(product.getId()));
     }
 
     @Transactional
@@ -106,13 +141,16 @@ public class ProductService {
         applyCategory(product, request);
 
         Product saved = productRepository.save(product);
-        return toResponseDTO(saved, null);
+        return toResponseDTO(saved, null, null);
     }
 
     @Transactional
     public ProductResponseDTO updateProduct(Long id, ProductRequestDTO request) {
         Product existing = productRepository.findByIdForUpdate(id)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+        if (existing.getParentProduct() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use the variant endpoint to update this SKU");
+        }
         String normalizedSku = request.sku().trim();
 
         if (productRepository.existsBySkuAndIdNot(normalizedSku, id)) {
@@ -131,12 +169,93 @@ public class ProductService {
             stockAlertService.notifyBackInStock(id);
         }
 
-        return toResponseDTO(existing, ratingSummaries(List.of(existing)).get(existing.getId()));
+        return toResponseDTO(existing, ratingSummaries(List.of(existing)).get(existing.getId()), variantStats(List.of(existing)).get(id));
+    }
+
+    public List<ProductResponseDTO> getVariants(Long productId) {
+        Product root = findRoot(productId);
+        var products = new ArrayList<Product>();
+        products.add(root);
+        products.addAll(productRepository.findByParentProductIdOrderById(productId));
+        var summary = ratingSummaries(List.of(root)).get(root.getId());
+        VariantStats stats = variantStats(List.of(root)).get(root.getId());
+        return products.stream().map(product -> toResponseDTO(product, summary, product == root ? stats : null)).toList();
+    }
+
+    @Transactional
+    public ProductResponseDTO createVariant(Long productId, ProductVariantRequestDTO request) {
+        Product root = lockRoot(productId);
+        Product variant = new Product();
+        variant.setParentProduct(root);
+        applyVariant(variant, root, request);
+        Product saved = productRepository.saveAndFlush(variant);
+        if (saved.getStockQuantity() > 0) stockAlertService.notifyBackInStock(saved.getId());
+        return toResponseDTO(saved, ratingSummaries(List.of(root)).get(productId), null);
+    }
+
+    @Transactional
+    public ProductResponseDTO updateVariant(Long productId, Long variantId, ProductVariantRequestDTO request) {
+        Product root = lockRoot(productId);
+        Product variant = productRepository.findByIdForUpdate(variantId)
+            .filter(item -> item.getParentProduct() != null && item.getParentProduct().getId().equals(productId))
+            .orElseThrow(() -> new ResourceNotFoundException("Variant not found"));
+        int previousStock = variant.getStockQuantity();
+        applyVariant(variant, root, request);
+        productRepository.flush();
+        if (previousStock == 0 && variant.getStockQuantity() > 0) stockAlertService.notifyBackInStock(variantId);
+        return toResponseDTO(variant, ratingSummaries(List.of(root)).get(productId), null);
+    }
+
+    private void applyVariant(Product variant, Product root, ProductVariantRequestDTO request) {
+        String size = normalizeOptional(request.size());
+        String color = normalizeOptional(request.color());
+        if (size == null && color == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A size or color is required");
+        }
+        String sizeKey = size == null ? "" : size.toLowerCase(Locale.ROOT);
+        String colorKey = color == null ? "" : color.toLowerCase(Locale.ROOT);
+        String key = sizeKey.length() + ":" + sizeKey + colorKey.length() + ":" + colorKey;
+        boolean duplicate = variant.getId() == null
+            ? productRepository.existsByParentProductIdAndVariantKey(root.getId(), key)
+            : productRepository.existsByParentProductIdAndVariantKeyAndIdNot(root.getId(), key, variant.getId());
+        if (duplicate) throw new ResponseStatusException(HttpStatus.CONFLICT, "Variant options already exist");
+        String sku = request.sku().trim();
+        if (variant.getId() == null ? productRepository.existsBySku(sku)
+            : productRepository.existsBySkuAndIdNot(sku, variant.getId())) {
+            throw new DataIntegrityViolationException("Duplicate SKU: " + sku);
+        }
+        variant.setSku(sku);
+        variant.setName(root.getName());
+        variant.setPrice(request.price());
+        variant.setStockQuantity(request.stockQuantity());
+        variant.setVariantSize(size);
+        variant.setVariantColor(color);
+        variant.setVariantKey(key);
+    }
+
+    private Product lockRoot(Long id) {
+        Product product = productRepository.findByIdForUpdate(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+        if (product.getParentProduct() != null) throw new ResourceNotFoundException("Product not found with id: " + id);
+        return product;
+    }
+
+    private Product findRoot(Long id) {
+        Product product = findProductOrThrow(id);
+        if (product.getParentProduct() != null) throw new ResourceNotFoundException("Product not found with id: " + id);
+        return product;
+    }
+
+    private Product rootProduct(Product product) {
+        return product.getParentProduct() == null ? product : product.getParentProduct();
     }
 
     @Transactional
     public void deleteProduct(Long id) {
         Product existing = findProductOrThrow(id);
+        if (existing.getParentProduct() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Variants cannot be deleted independently");
+        }
         productRepository.delete(existing);
     }
 
@@ -174,21 +293,37 @@ public class ProductService {
             ));
     }
 
+    private Map<Long, VariantStats> variantStats(List<Product> products) {
+        if (products.isEmpty()) return Map.of();
+        return productRepository.summarizeVariants(products.stream().map(Product::getId).toList()).stream()
+            .collect(Collectors.toMap(row -> (Long) row[0],
+                row -> new VariantStats(((Number) row[1]).longValue(), ((Number) row[2]).longValue())));
+    }
+
+    private record VariantStats(long count, long stock) {}
+
     private ProductResponseDTO toResponseDTO(
         Product product,
-        ProductReviewRepository.RatingSummary summary
+        ProductReviewRepository.RatingSummary summary,
+        VariantStats stats
     ) {
+        Product root = rootProduct(product);
         return new ProductResponseDTO(
             product.getId(),
             product.getSku(),
-            product.getName(),
+            root.getName(),
             product.getPrice(),
             product.getStockQuantity(),
             summary == null || summary.getAverageRating() == null ? 0 : summary.getAverageRating(),
             summary == null ? 0 : summary.getReviewCount(),
-            product.getDescription(),
-            product.getImageUrl(),
-            product.getCategory() == null ? null : new CategoryResponseDTO(product.getCategory())
+            root.getDescription(),
+            root.getImageUrl(),
+            root.getCategory() == null ? null : new CategoryResponseDTO(root.getCategory()),
+            product.getParentProduct() == null ? null : root.getId(),
+            product.getVariantSize(),
+            product.getVariantColor(),
+            stats != null && stats.count() > 0,
+            product.getStockQuantity() + (stats == null ? 0 : stats.stock())
         );
     }
 }

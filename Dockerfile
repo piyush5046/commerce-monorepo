@@ -15,5 +15,7 @@ RUN chmod +x ./mvnw && ./mvnw -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=backend-build /workspace/commerce-api/target/commerce-api-0.0.1-SNAPSHOT.jar ./app.jar
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
 EXPOSE 8080
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "/app/docker-entrypoint.sh"]
+CMD ["sh", "-c", "exec java -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
