@@ -38,6 +38,9 @@ public class NotificationOutboxEntry {
     @Column(nullable = false)
     private int attempts;
 
+    @Column(name = "retry_generation", nullable = false)
+    private int retryGeneration;
+
     @Column(name = "next_attempt_at", nullable = false)
     private Instant nextAttemptAt;
 
@@ -73,6 +76,7 @@ public class NotificationOutboxEntry {
     public void setStatus(NotificationOutboxStatus status) { this.status = status; }
     public int getAttempts() { return attempts; }
     public void setAttempts(int attempts) { this.attempts = attempts; }
+    public int getRetryGeneration() { return retryGeneration; }
     public Instant getNextAttemptAt() { return nextAttemptAt; }
     public void setNextAttemptAt(Instant nextAttemptAt) { this.nextAttemptAt = nextAttemptAt; }
     public Instant getLeaseExpiresAt() { return leaseExpiresAt; }

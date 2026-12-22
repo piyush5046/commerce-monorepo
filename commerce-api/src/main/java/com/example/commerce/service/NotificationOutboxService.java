@@ -157,30 +157,24 @@ public class NotificationOutboxService {
         return repository.findById(id);
     }
 
-    public boolean markSent(Long id, Instant sentAt) {
+    public boolean markSent(NotificationOutboxEntry claim, Instant sentAt) {
         return repository.markSent(
-            id,
+            claim.getId(),
             NotificationOutboxStatus.PROCESSING,
             NotificationOutboxStatus.SENT,
-            sentAt
+            sentAt,
+            claim.getLeaseExpiresAt(),
+            claim.getRetryGeneration()
         ) == 1;
     }
 
-    public void recordFailure(Long id, String errorType, Instant failedAt) {
-        NotificationOutboxEntry entry = repository.findById(id)
-            .orElseThrow(() -> new IllegalStateException("Notification outbox entry not found: " + id));
-        if (entry.getStatus() != NotificationOutboxStatus.PROCESSING) return;
-
-        entry.setLastError(errorType);
-        entry.setLeaseExpiresAt(null);
-        if (entry.getAttempts() >= MAX_ATTEMPTS) {
-            entry.setStatus(NotificationOutboxStatus.FAILED);
-        } else {
-            long retryDelaySeconds = Math.min(3600, 30L << Math.min(entry.getAttempts() - 1, 7));
-            entry.setStatus(NotificationOutboxStatus.PENDING);
-            entry.setNextAttemptAt(failedAt.plus(retryDelaySeconds, ChronoUnit.SECONDS));
-        }
-        repository.save(entry);
+    public boolean recordFailure(NotificationOutboxEntry claim, String errorType, Instant failedAt) {
+        boolean failed = claim.getAttempts() >= MAX_ATTEMPTS;
+        long retryDelaySeconds = Math.min(3600, 30L << Math.min(claim.getAttempts() - 1, 7));
+        return repository.recordFailure(claim.getId(), NotificationOutboxStatus.PROCESSING,
+            failed ? NotificationOutboxStatus.FAILED : NotificationOutboxStatus.PENDING, errorType,
+            failed ? failedAt : failedAt.plus(retryDelaySeconds, ChronoUnit.SECONDS),
+            claim.getLeaseExpiresAt(), claim.getRetryGeneration()) == 1;
     }
 
     private void enqueue(String eventKey, Order order, String subject, String body) {

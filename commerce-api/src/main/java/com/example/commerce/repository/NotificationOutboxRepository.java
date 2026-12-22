@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface NotificationOutboxRepository extends JpaRepository<NotificationOutboxEntry, Long> {
+public interface NotificationOutboxRepository extends JpaRepository<NotificationOutboxEntry, Long>,
+    JpaSpecificationExecutor<NotificationOutboxEntry> {
 
     boolean existsByEventKey(String eventKey);
 
@@ -72,12 +74,44 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
             entry.leaseExpiresAt = null,
             entry.lastError = null
         where entry.id = :id and entry.status = :processing
+          and entry.leaseExpiresAt = :leaseExpiresAt and entry.retryGeneration = :generation
         """)
     int markSent(
         @Param("id") Long id,
         @Param("processing") NotificationOutboxStatus processing,
         @Param("sent") NotificationOutboxStatus sent,
-        @Param("sentAt") Instant sentAt
+        @Param("sentAt") Instant sentAt,
+        @Param("leaseExpiresAt") Instant leaseExpiresAt,
+        @Param("generation") int generation
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :status, entry.lastError = :lastError,
+            entry.leaseExpiresAt = null, entry.nextAttemptAt = :nextAttemptAt
+        where entry.id = :id and entry.status = :processing
+          and entry.leaseExpiresAt = :leaseExpiresAt and entry.retryGeneration = :generation
+        """)
+    int recordFailure(
+        @Param("id") Long id, @Param("processing") NotificationOutboxStatus processing,
+        @Param("status") NotificationOutboxStatus status, @Param("lastError") String lastError,
+        @Param("nextAttemptAt") Instant nextAttemptAt, @Param("leaseExpiresAt") Instant leaseExpiresAt,
+        @Param("generation") int generation
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :pending, entry.attempts = 0, entry.nextAttemptAt = :now,
+            entry.leaseExpiresAt = null, entry.retryGeneration = entry.retryGeneration + 1
+        where entry.id = :id and entry.status = :failed and entry.retryGeneration = :generation
+          and entry.retryGeneration < 2147483647
+        """)
+    int retryFailed(
+        @Param("id") Long id, @Param("failed") NotificationOutboxStatus failed,
+        @Param("pending") NotificationOutboxStatus pending, @Param("generation") int generation,
+        @Param("now") Instant now
     );
 
     Optional<NotificationOutboxEntry> findByEventKey(String eventKey);
