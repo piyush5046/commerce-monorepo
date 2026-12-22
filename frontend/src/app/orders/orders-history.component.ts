@@ -1,4 +1,5 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderResponse } from '../models/order.model';
 import { OrderService } from '../services/order.service';
@@ -8,7 +9,7 @@ import { RouterLink } from '@angular/router';
 @Component({
   selector: 'app-orders-history',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, RouterLink],
+  imports: [MoneyPipe, DatePipe, RouterLink],
   template: `
     <h2>Orders History</h2>
     @if (message()) {
@@ -39,20 +40,20 @@ import { RouterLink } from '@angular/router';
             <td>{{ order.status }}</td>
             <td>{{ order.paymentStatus ?? 'NOT PAID' }}</td>
             <td>
-              Subtotal: {{ order.subtotalAmount | currency }}<br />
+              Subtotal: {{ order.subtotalAmount | money:order.currency }}<br />
               @if (order.couponCode) {
-                {{ order.couponCode }}: −{{ order.discountAmount | currency }}<br />
+                {{ order.couponCode }}: −{{ order.discountAmount | money:order.currency }}<br />
               }
-              Shipping: {{ order.shippingAmount | currency }}<br />
-              Tax: {{ order.taxAmount | currency }}<br />
-              Total: {{ order.totalAmount | currency }}
+              Shipping: {{ order.shippingAmount | money:order.currency }}<br />
+              Tax: {{ order.taxAmount | money:order.currency }}<br />
+              Total: {{ order.totalAmount | money:order.currency }}
             </td>
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
               <ul>
                 @for (item of order.items; track item.id) {
                   <li>
-                    {{ item.skuSnapshot }} × {{ item.quantity }} @ {{ item.unitPriceSnapshot | currency }}
+                    {{ item.skuSnapshot }} × {{ item.quantity }} @ {{ item.unitPriceSnapshot | money:order.currency }}
                     @if (item.variantSizeSnapshot) { Size: {{ item.variantSizeSnapshot }} }
                     @if (item.variantColorSnapshot) { Color: {{ item.variantColorSnapshot }} }
                     @if (order.status === 'DELIVERED') {

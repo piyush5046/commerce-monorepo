@@ -13,6 +13,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface SalesAnalyticsRepository extends JpaRepository<Order, Long> {
     interface OrderTotals {
+        String getCurrency();
         OrderStatus getOrderStatus();
         PaymentStatus getPaymentStatus();
         long getOrderCount();
@@ -27,7 +28,7 @@ public interface SalesAnalyticsRepository extends JpaRepository<Order, Long> {
     }
 
     @Query("""
-        select o.status as orderStatus, p.status as paymentStatus,
+        select o.currency as currency, o.status as orderStatus, p.status as paymentStatus,
                count(o) as orderCount, sum(o.totalAmount) as totalAmount
         from Order o left join Payment p on p.order = o
         where o.createdAt >= :start and o.createdAt < :end
@@ -35,7 +36,7 @@ public interface SalesAnalyticsRepository extends JpaRepository<Order, Long> {
               select p2.id from Payment p2 where p2.order = o
               and (p2.createdAt > p.createdAt or (p2.createdAt = p.createdAt and p2.id > p.id))
           ))
-        group by o.status, p.status
+        group by o.currency, o.status, p.status
         """)
     List<OrderTotals> orderTotals(@Param("start") Instant start, @Param("end") Instant end);
 
@@ -44,6 +45,7 @@ public interface SalesAnalyticsRepository extends JpaRepository<Order, Long> {
                sum(i.quantity) as units, sum(i.lineTotal) as merchandiseAmount
         from OrderItem i join Payment p on p.order = i.order
         where i.order.createdAt >= :start and i.order.createdAt < :end
+          and ((:currency is null and i.order.currency is null) or i.order.currency = :currency)
           and p.status in :paidStatuses
           and not exists (
               select p2.id from Payment p2 where p2.order = i.order
@@ -53,5 +55,6 @@ public interface SalesAnalyticsRepository extends JpaRepository<Order, Long> {
         order by sum(i.quantity) desc, i.skuSnapshot asc, i.productNameSnapshot asc
         """)
     List<ProductTotals> topProducts(@Param("start") Instant start, @Param("end") Instant end,
-        @Param("paidStatuses") List<PaymentStatus> paidStatuses, Pageable pageable);
+        @Param("paidStatuses") List<PaymentStatus> paidStatuses, @Param("currency") String currency,
+        Pageable pageable);
 }

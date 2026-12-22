@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { StoreCurrencyService } from '../services/store-currency.service';
 import { provideRouter } from '@angular/router';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
@@ -35,6 +37,7 @@ describe('CatalogTableComponent role controls', () => {
       imports: [CatalogTableComponent],
       providers: [
         provideRouter([]),
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         {
           provide: AuthService,
           useValue: { isAdmin: () => isAdmin, isAuthenticated: () => false },

@@ -15,14 +15,15 @@ public record CreateOrderRequestDTO(
     @NotNull Long shippingAddressId,
     @Size(max = 32) String couponCode,
     @Pattern(regexp = "(?i)STANDARD|EXPRESS") String shippingOptionCode,
-    @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal quotedTotalAmount
+    @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal quotedTotalAmount,
+    @Pattern(regexp = "[A-Z]{3}") String quotedCurrency
 ) {
     public CreateOrderRequestDTO(List<OrderItemRequestDTO> items, Long shippingAddressId) {
-        this(items, shippingAddressId, null, null, null);
+        this(items, shippingAddressId, null, null, null, null);
     }
 
     public CreateOrderRequestDTO(List<OrderItemRequestDTO> items, Long shippingAddressId, String couponCode) {
-        this(items, shippingAddressId, couponCode, null, null);
+        this(items, shippingAddressId, couponCode, null, null, null);
     }
 
     public CreateOrderRequestDTO(
@@ -31,6 +32,6 @@ public record CreateOrderRequestDTO(
         String couponCode,
         BigDecimal quotedTotalAmount
     ) {
-        this(items, shippingAddressId, couponCode, null, quotedTotalAmount);
+        this(items, shippingAddressId, couponCode, null, quotedTotalAmount, null);
     }
 }

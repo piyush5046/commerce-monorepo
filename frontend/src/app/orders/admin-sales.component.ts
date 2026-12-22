@@ -24,36 +24,47 @@ import { SalesAnalyticsService, SalesDashboard } from '../services/sales-analyti
       <button type="button" (click)="load()">Retry loading sales</button>
     } @else if (dashboard(); as data) {
       <h3>{{ data.from }} to {{ data.to }} (UTC)</h3>
-      <p>Amounts use the currently configured currency ({{ data.currency }}). Changing the configured
-        currency does not convert or separate historical orders.</p>
-      <ul>
-        <li>Orders: {{ data.orderCount }}</li>
-        <li>Paid orders, including refunded: {{ data.paidOrders }}</li>
-        <li>Gross paid: {{ data.currency }} {{ data.grossPaid | number:'1.2-2' }}</li>
-        <li>Completed refunds: {{ data.refundedOrders }} ({{ data.currency }} {{ data.refundedAmount | number:'1.2-2' }})</li>
-        <li>Net paid after completed refunds: {{ data.currency }} {{ data.netPaid | number:'1.2-2' }}</li>
-        <li>Refunds pending: {{ data.pendingRefundOrders }}; refunds failed: {{ data.failedRefundOrders }}</li>
-      </ul>
+      <p>Orders: {{ data.orderCount }}</p>
       <h3>Current order statuses</h3>
       <ul>
         @for (status of statuses; track status) {
           <li>{{ status }}: {{ data.orderStatuses[status] }}</li>
         }
       </ul>
-      <h3>Top 10 retained SKUs</h3>
+      @for (group of data.groups; track group.currency) {
+      <h3>{{ group.currency ?? 'Unknown currency' }}</h3>
+      @if (group.currency === null) {
+        <p>Monetary totals are unavailable until these orders are reconciled individually.</p>
+      }
+      <ul>
+        <li>Orders: {{ group.orderCount }}</li>
+        <li>Paid orders, including refunded: {{ group.paidOrders }}</li>
+        @if (group.currency !== null) {
+          <li>Gross paid: {{ group.currency }} {{ group.grossPaid | number:'1.2-2' }}</li>
+          <li>Completed refunds: {{ group.refundedOrders }} ({{ group.currency }} {{ group.refundedAmount | number:'1.2-2' }})</li>
+          <li>Net paid after completed refunds: {{ group.currency }} {{ group.netPaid | number:'1.2-2' }}</li>
+        } @else {
+          <li>Completed refunds: {{ group.refundedOrders }}</li>
+        }
+        <li>Refunds pending: {{ group.pendingRefundOrders }}; refunds failed: {{ group.failedRefundOrders }}</li>
+      </ul>
+      <h4>Top 10 retained SKUs</h4>
       <p>Ranked by units from paid orders excluding completed refunds. Pending and failed refunds remain
         included. Merchandise totals are before order discounts, shipping and tax; names and SKUs are order snapshots.</p>
       <table border="1" cellpadding="8">
         <thead><tr><th>Product</th><th>SKU</th><th>Units</th><th>Merchandise total</th></tr></thead>
         <tbody>
-          @for (product of data.topProducts; track $index) {
+          @for (product of group.topProducts; track $index) {
             <tr><td>{{ product.name }}</td><td>{{ product.sku }}</td><td>{{ product.units }}</td>
-              <td>{{ data.currency }} {{ product.merchandiseAmount | number:'1.2-2' }}</td></tr>
+              <td>@if (group.currency !== null) { {{ group.currency }} {{ product.merchandiseAmount | number:'1.2-2' }} } @else { Unavailable }</td></tr>
           } @empty {
             <tr><td colspan="4">No retained paid products in this period.</td></tr>
           }
         </tbody>
       </table>
+      } @empty {
+        <p>No orders in this period.</p>
+      }
       <button type="button" (click)="load()">Refresh</button>
     }
   `,

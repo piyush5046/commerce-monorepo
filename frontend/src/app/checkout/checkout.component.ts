@@ -1,5 +1,5 @@
 //Reuses generated keys across retries for both order creation and mock payment:
-import { CurrencyPipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subscription, switchMap, throwError } from 'rxjs';
@@ -13,7 +13,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
 @Component({
   selector: 'app-checkout',
   standalone: true,
-  imports: [CurrencyPipe, RouterLink],
+  imports: [MoneyPipe, RouterLink],
   template: `
     <h2>Cart & Checkout</h2>
 
@@ -38,7 +38,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
               <tr>
                 <td>{{ item.sku }}</td>
                 <td>{{ item.name }} @if (item.size) { Size: {{ item.size }} } @if (item.color) { Color: {{ item.color }} }</td>
-                <td>{{ item.price | currency }}</td>
+                <td>{{ item.price | money }}</td>
                 <td>
                   <input
                     type="number"
@@ -49,7 +49,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
                   />
                 </td>
                 <td>{{ item.availableStock ?? '—' }}</td>
-                <td>{{ item.price * item.quantity | currency }}</td>
+                <td>{{ item.price * item.quantity | money }}</td>
                 <td>
                   <button type="button" [disabled]="submitting()" (click)="removeItem(item.productId)">Remove</button>
                 </td>
@@ -57,7 +57,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
             }
           </tbody>
         </table>
-        <p><strong>Subtotal:</strong> {{ cart.subtotal() | currency }}</p>
+        <p><strong>Subtotal:</strong> {{ cart.subtotal() | money }}</p>
         <section>
           <label>
             Coupon code
@@ -72,7 +72,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
           </label>
           @if (couponQuote(); as quote) {
             <button type="button" [disabled]="submitting()" (click)="removeCoupon()">Remove coupon</button>
-            <p>Discount ({{ quote.code }}): −{{ quote.discountAmount | currency }}</p>
+            <p>Discount ({{ quote.code }}): −{{ quote.discountAmount | money }}</p>
             <p>Shipping and tax are calculated for the selected address at checkout.</p>
           } @else {
             <button
@@ -132,18 +132,18 @@ import { ShippingAddressService } from '../services/shipping-address.service';
                       [checked]="selectedShippingOptionCode() === option.code"
                       (change)="selectShippingOption(option.code)"
                     />
-                    {{ option.label }} — {{ option.shippingAmount | currency }}
-                    (estimated total {{ option.totalAmount | currency }})
+                    {{ option.label }} — {{ option.shippingAmount | money:quote.currency }}
+                    (estimated total {{ option.totalAmount | money:quote.currency }})
                   </label>
                 }
               </fieldset>
-              <p>Subtotal: {{ quote.subtotalAmount | currency }}</p>
+              <p>Subtotal: {{ quote.subtotalAmount | money:quote.currency }}</p>
               @if (quote.discountAmount > 0) {
-                <p>Discount{{ quote.couponCode ? ' (' + quote.couponCode + ')' : '' }}: −{{ quote.discountAmount | currency }}</p>
+                <p>Discount{{ quote.couponCode ? ' (' + quote.couponCode + ')' : '' }}: −{{ quote.discountAmount | money:quote.currency }}</p>
               }
-              <p>Shipping: {{ quote.shippingAmount | currency }}</p>
-              <p>Tax: {{ quote.taxAmount | currency }}</p>
-              <p><strong>Estimated total: {{ quote.totalAmount | currency }}</strong></p>
+              <p>Shipping: {{ quote.shippingAmount | money:quote.currency }}</p>
+              <p>Tax: {{ quote.taxAmount | money:quote.currency }}</p>
+              <p><strong>Estimated total: {{ quote.totalAmount | money:quote.currency }}</strong></p>
             </section>
           } @else if (quoteErrorMessage()) {
             <p style="color:#b91c1c;">{{ quoteErrorMessage() }}</p>
@@ -206,14 +206,14 @@ import { ShippingAddressService } from '../services/shipping-address.service';
     @if (confirmedOrder(); as order) {
       <div style="margin-top:16px; padding:12px; border:1px solid #16a34a;">
         <h3>Order Created: {{ order.orderNumber }}</h3>
-        <p>Subtotal: {{ order.subtotalAmount | currency }}</p>
+        <p>Subtotal: {{ order.subtotalAmount | money:order.currency }}</p>
         @if (order.couponCode) {
-          <p>Discount ({{ order.couponCode }}): −{{ order.discountAmount | currency }}</p>
+          <p>Discount ({{ order.couponCode }}): −{{ order.discountAmount | money:order.currency }}</p>
         }
-        <p>Shipping: {{ order.shippingAmount | currency }}</p>
-        <p>Tax: {{ order.taxAmount | currency }}</p>
+        <p>Shipping: {{ order.shippingAmount | money:order.currency }}</p>
+        <p>Tax: {{ order.taxAmount | money:order.currency }}</p>
         <p>Status: {{ order.status }}</p>
-        <p><strong>Total: {{ order.totalAmount | currency }}</strong></p>
+        <p><strong>Total: {{ order.totalAmount | money:order.currency }}</strong></p>
         <button
           type="button"
           [disabled]="paying() || payment()?.status === 'SUCCEEDED'"
@@ -322,6 +322,11 @@ export class CheckoutComponent implements OnInit, OnDestroy {
     this.quoteSubscription = this.cart.quoteCheckout(addressId, couponCode, shippingOptionCode).subscribe({
       next: (quote) => {
         if (fingerprint !== this.quoteFingerprint) return;
+        if (typeof quote.currency !== 'string' || !/^[A-Z]{3}$/.test(quote.currency)) {
+          this.quoteErrorMessage.set('Checkout estimate has no valid currency. Please retry.');
+          this.quoteLoading.set(false);
+          return;
+        }
         this.checkoutQuote.set(quote);
         this.quoteLoading.set(false);
       },
@@ -409,6 +414,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
       quote.couponCode,
       quote.shippingOptionCode,
       quote.totalAmount,
+      quote.currency,
       currentCartSnapshot,
     ]);
     if (fingerprint !== this.orderPendingFingerprint) {
@@ -448,6 +454,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
             quote.couponCode,
             quote.shippingOptionCode,
             quote.totalAmount,
+            quote.currency,
           );
         }),
       )

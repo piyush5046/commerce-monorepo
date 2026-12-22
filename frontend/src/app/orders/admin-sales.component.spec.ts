@@ -5,11 +5,13 @@ import { AdminSalesComponent } from './admin-sales.component';
 
 describe('AdminSalesComponent', () => {
   const dashboard: SalesDashboard = {
-    from: '2026-01-01', to: '2026-01-31', currency: 'USD', orderCount: 2, paidOrders: 2,
+    from: '2026-01-01', to: '2026-01-31', orderCount: 2,
+    orderStatuses: { PENDING: 0, CONFIRMED: 0, SHIPPED: 0, DELIVERED: 1, CANCELLED: 1 },
+    groups: [{ currency: 'USD', orderCount: 2, paidOrders: 2,
     grossPaid: 30, refundedOrders: 1, refundedAmount: 10, netPaid: 20,
     pendingRefundOrders: 0, failedRefundOrders: 0,
-    orderStatuses: { PENDING: 0, CONFIRMED: 0, SHIPPED: 0, DELIVERED: 1, CANCELLED: 1 },
     topProducts: [{ sku: 'CHAIR', name: 'Chair', units: 2, merchandiseAmount: 20 }],
+    }],
   };
 
   it('displays the cohort and applies dates', async () => {
@@ -46,5 +48,21 @@ describe('AdminSalesComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Could not load sales');
     fixture.nativeElement.querySelector('button[type="button"]').click();
     expect(fixture.componentInstance.dashboard()).toEqual(dashboard);
+  });
+
+  it('shows separate currencies without monetary totals for unknown orders', async () => {
+    const unknown = { ...dashboard.groups[0], currency: null, grossPaid: null, refundedAmount: null,
+      netPaid: null, topProducts: [{ sku: 'LEGACY', name: 'Old item', units: 1, merchandiseAmount: null }] };
+    const service = { dashboard: () => of({ ...dashboard, groups: [unknown, dashboard.groups[0]] }) };
+    await TestBed.configureTestingModule({
+      imports: [AdminSalesComponent],
+      providers: [{ provide: SalesAnalyticsService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminSalesComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Unknown currency');
+    expect(fixture.nativeElement.textContent).toContain('Monetary totals are unavailable');
+    expect(fixture.nativeElement.textContent).toContain('USD 20.00');
+    expect(fixture.nativeElement.textContent).toContain('Unavailable');
   });
 });

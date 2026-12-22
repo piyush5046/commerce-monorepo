@@ -11,6 +11,7 @@ public record CheckoutQuoteDTO(
     BigDecimal taxRate,
     String couponCode,
     BigDecimal totalAmount,
+    String currency,
     String shippingOptionCode,
     List<ShippingOptionQuoteDTO> shippingOptions
 ) {}

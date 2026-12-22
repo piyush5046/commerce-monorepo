@@ -129,7 +129,8 @@ public class CartService {
         Long shippingAddressId,
         String couponCode,
         String shippingOptionCode,
-        BigDecimal quotedTotalAmount
+        BigDecimal quotedTotalAmount,
+        String quotedCurrency
     ) {
         User user = resolveUser(auth);
         var existingOrder = orderService.findOrderByIdempotencyKey(auth, idempotencyKey);
@@ -149,7 +150,8 @@ public class CartService {
         OrderResponseDTO order = orderService.createOrder(
             auth,
             idempotencyKey,
-            new CreateOrderRequestDTO(orderItems, shippingAddressId, couponCode, shippingOptionCode, quotedTotalAmount)
+            new CreateOrderRequestDTO(orderItems, shippingAddressId, couponCode, shippingOptionCode,
+                quotedTotalAmount, quotedCurrency)
         );
         cartItemRepository.deleteAllByUserId(user.getId());
         return order;

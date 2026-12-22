@@ -199,6 +199,7 @@ export class CartService {
     couponCode?: string | null,
     shippingOptionCode = 'STANDARD',
     quotedTotalAmount?: number,
+    quotedCurrency?: string,
   ): Observable<OrderResponse> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in before checking out.'));
@@ -213,6 +214,7 @@ export class CartService {
           ...(couponCode ? { couponCode } : {}),
           shippingOptionCode,
           ...(quotedTotalAmount !== undefined ? { quotedTotalAmount } : {}),
+          ...(quotedCurrency !== undefined ? { quotedCurrency } : {}),
         },
         { headers },
       )

@@ -1,4 +1,4 @@
-import { CurrencyPipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { WishlistService } from '../services/wishlist.service';
@@ -6,7 +6,7 @@ import { WishlistService } from '../services/wishlist.service';
 @Component({
   selector: 'app-wishlist',
   standalone: true,
-  imports: [CurrencyPipe, RouterLink],
+  imports: [MoneyPipe, RouterLink],
   template: `
     <h2>Wishlist</h2>
     @if (wishlist.errorMessage()) {
@@ -29,7 +29,7 @@ import { WishlistService } from '../services/wishlist.service';
           @for (item of wishlist.items(); track item.productId) {
             <tr>
               <td>{{ item.name }} ({{ item.sku }})</td>
-              <td>{{ item.price | currency }}</td>
+              <td>{{ item.price | money }}</td>
               <td>
                 @if (item.stockQuantity > 0) {
                   In stock ({{ item.stockQuantity }})

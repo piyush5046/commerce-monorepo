@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.config.StoreCurrency;
 import com.example.commerce.dto.CheckoutQuoteDTO;
 import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
@@ -66,6 +67,7 @@ public class OrderService {
     private final ShippingRateService shippingRateService;
     private final TaxProvider taxProvider;
     private final InventoryMovementService movements;
+    private final StoreCurrency currency;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -81,7 +83,8 @@ public class OrderService {
         CouponService couponService,
         ShippingRateService shippingRateService,
         TaxProvider taxProvider,
-        InventoryMovementService movements
+        InventoryMovementService movements,
+        StoreCurrency currency
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -97,6 +100,7 @@ public class OrderService {
         this.shippingRateService = shippingRateService;
         this.taxProvider = taxProvider;
         this.movements = movements;
+        this.currency = currency;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -185,7 +189,7 @@ public class OrderService {
                 );
             })
             .toList();
-        return pricing.toDTO(selectedOption, options);
+        return pricing.toDTO(selectedOption, options, currency.current());
     }
 
     @Transactional
@@ -213,6 +217,7 @@ public class OrderService {
         order.setOrderNumber("ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         order.setIdempotencyKey(normalizedKey);
         order.setStatus(OrderStatus.CONFIRMED);
+        order.setCurrency(currency.current());
         order.setUser(user);
         order.setShippingAddress(new ShippingAddressSnapshot(address));
 
@@ -231,8 +236,9 @@ public class OrderService {
 
         String selectedOption = shippingRateService.normalizeOptionCode(request.shippingOptionCode());
         CheckoutPricing pricing = calculatePricing(total, address, request.couponCode(), true, selectedOption);
-        if (request.quotedTotalAmount() != null
-            && request.quotedTotalAmount().compareTo(pricing.totalAmount()) != 0) {
+        if ((request.quotedTotalAmount() != null
+            && request.quotedTotalAmount().compareTo(pricing.totalAmount()) != 0)
+            || (request.quotedCurrency() != null && !request.quotedCurrency().equals(currency.current()))) {
             throw new CheckoutPriceChangedException(
                 "Checkout pricing changed. Review the updated quote and place your order again."
             );
@@ -364,7 +370,7 @@ public class OrderService {
         BigDecimal totalAmount,
         String shippingOptionCode
     ) {
-        CheckoutQuoteDTO toDTO(String selectedOption, List<ShippingOptionQuoteDTO> shippingOptions) {
+        CheckoutQuoteDTO toDTO(String selectedOption, List<ShippingOptionQuoteDTO> shippingOptions, String currency) {
             return new CheckoutQuoteDTO(
                 subtotalAmount,
                 discountAmount,
@@ -373,6 +379,7 @@ public class OrderService {
                 taxRate,
                 couponCode,
                 totalAmount,
+                currency,
                 selectedOption,
                 shippingOptions
             );
@@ -548,6 +555,7 @@ public class OrderService {
             order.getIdempotencyKey(),
             order.getStatus(),
             paymentStatus,
+            order.getCurrency(),
             order.getSubtotalAmount(),
             order.getDiscountAmount(),
             order.getShippingAmount(),

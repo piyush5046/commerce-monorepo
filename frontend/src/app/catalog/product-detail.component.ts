@@ -1,4 +1,5 @@
-import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, Subscription, of, switchMap } from 'rxjs';
@@ -13,7 +14,7 @@ import { ProductReviewsResponse } from '../models/product-review.model';
 @Component({
   selector: 'app-product-detail',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, RouterLink],
+  imports: [MoneyPipe, DatePipe, DecimalPipe, RouterLink],
   template: `
     <p><a routerLink="/">Back to products</a></p>
     @if (loading()) {
@@ -41,7 +42,7 @@ import { ProductReviewsResponse } from '../models/product-review.model';
             Choose an option
             <select [value]="selectedVariant()?.id" (change)="selectVariant($event)">
               @for (variant of variants(); track variant.id) {
-                <option [value]="variant.id">{{ variantLabel(variant) }} — {{ variant.price | currency }}
+                <option [value]="variant.id">{{ variantLabel(variant) }} — {{ variant.price | money }}
                   {{ variant.stockQuantity > 0 ? '' : '(out of stock)' }}</option>
               }
             </select>
@@ -53,7 +54,7 @@ import { ProductReviewsResponse } from '../models/product-review.model';
           <p>Category: {{ category.name }}</p>
         }
         <p style="white-space:pre-line;">{{ item.description || 'No description available.' }}</p>
-        <p><strong>{{ selected.price | currency }}</strong></p>
+        <p><strong>{{ selected.price | money }}</strong></p>
         <p>{{ selected.stockQuantity > 0 ? 'In stock (' + selected.stockQuantity + ')' : 'Out of stock' }}</p>
         <p>Rating: {{ item.averageRating | number:'1.1-1' }} / 5 ({{ item.reviewCount }} reviews)</p>
         <button type="button"

@@ -62,6 +62,18 @@ public class Order {
     @Column(name = "coupon_code_snapshot", length = 32)
     private String couponCodeSnapshot;
 
+    @Column(length = 3)
+    private String currency;
+
+    @Column(name = "currency_reconciled_by", length = 255)
+    private String currencyReconciledBy;
+
+    @Column(name = "currency_reconciled_at")
+    private Instant currencyReconciledAt;
+
+    @Column(name = "currency_reconciliation_note", length = 500)
+    private String currencyReconciliationNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -127,6 +139,11 @@ public class Order {
     public void setTaxRate(BigDecimal taxRate) { this.taxRate = taxRate; }
     public String getCouponCodeSnapshot() { return couponCodeSnapshot; }
     public void setCouponCodeSnapshot(String couponCodeSnapshot) { this.couponCodeSnapshot = couponCodeSnapshot; }
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+    public void setCurrencyReconciledBy(String actor) { this.currencyReconciledBy = actor; }
+    public void setCurrencyReconciledAt(Instant at) { this.currencyReconciledAt = at; }
+    public void setCurrencyReconciliationNote(String note) { this.currencyReconciliationNote = note; }
 
     public Instant getCreatedAt() { return createdAt; }
 
