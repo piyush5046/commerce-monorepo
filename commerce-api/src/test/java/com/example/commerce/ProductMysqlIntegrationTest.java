@@ -6,6 +6,8 @@ import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.InventoryMovementRepository;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.service.InventoryService;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
@@ -35,6 +37,9 @@ class ProductMysqlIntegrationTest {
 
     @Autowired
     private InventoryService inventory;
+
+    @Autowired
+    private InventoryMovementRepository movements;
 
     @Test
     void shouldPersistAndFetchProductInMysql() {
@@ -80,6 +85,11 @@ class ProductMysqlIntegrationTest {
                     .containsExactlyInAnyOrder(200, 409);
             }
             assertThat(productService.getProductById(variant.id()).stockQuantity()).isIn(5, 6);
+            var history = movements.findByProductId(variant.id(), PageRequest.of(0, 10, Sort.by("id"))).getContent();
+            assertThat(history).hasSize(2);
+            assertThat(history.get(1).getReason()).isEqualTo(InventoryMovementReason.ADMIN_ADJUSTMENT);
+            assertThat(history.get(1).getPreviousStock()).isEqualTo(4);
+            assertThat(history.get(1).getNewStock()).isEqualTo(productService.getProductById(variant.id()).stockQuantity());
         } finally {
             productService.deleteProduct(root.id());
         }

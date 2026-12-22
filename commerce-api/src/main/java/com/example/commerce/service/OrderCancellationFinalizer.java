@@ -1,10 +1,10 @@
 package com.example.commerce.service;
 
 import com.example.commerce.entity.Order;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.repository.OrderRepository;
-import com.example.commerce.repository.ProductRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,24 +12,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderCancellationFinalizer {
 
     private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
     private final NotificationOutboxService notificationOutboxService;
     private final StockAlertService stockAlertService;
+    private final InventoryMovementService movements;
 
     public OrderCancellationFinalizer(
         OrderRepository orderRepository,
-        ProductRepository productRepository,
         NotificationOutboxService notificationOutboxService,
-        StockAlertService stockAlertService
+        StockAlertService stockAlertService,
+        InventoryMovementService movements
     ) {
         this.orderRepository = orderRepository;
-        this.productRepository = productRepository;
         this.notificationOutboxService = notificationOutboxService;
         this.stockAlertService = stockAlertService;
+        this.movements = movements;
     }
 
     @Transactional
-    public void cancelAndRestoreStock(Long orderId) {
+    public void cancelAndRestoreStock(Long orderId, String actor) {
         Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new InvalidOrderStatusException("Order no longer exists."));
         if (order.getStatus() == OrderStatus.CANCELLED) return;
@@ -43,7 +43,7 @@ public class OrderCancellationFinalizer {
             .map(item -> java.util.Map.entry(item.getProduct().getId(), item.getQuantity()))
             .sorted(java.util.Map.Entry.comparingByKey()).toList();
         for (var item : items) {
-            productRepository.restoreStock(item.getKey(), item.getValue());
+            movements.restore(item.getKey(), item.getValue(), InventoryMovementReason.ORDER_CANCELLED, order, actor);
             stockAlertService.notifyBackInStock(item.getKey());
         }
         Order cancelledOrder = orderRepository.save(order);

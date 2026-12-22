@@ -1,12 +1,16 @@
 package com.example.commerce.controller;
 
 import com.example.commerce.dto.InventoryItemDTO;
+import com.example.commerce.entity.InventoryMovement;
+import com.example.commerce.entity.InventoryMovementReason;
+import com.example.commerce.service.InventoryMovementService;
 import com.example.commerce.service.InventoryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.springframework.data.domain.Page;
@@ -27,9 +31,27 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdminInventoryController {
     private static final Set<String> STATUSES = Set.of("all", "out_of_stock", "low_stock", "in_stock");
     private final InventoryService inventoryService;
+    private final InventoryMovementService movementService;
 
-    public AdminInventoryController(InventoryService inventoryService) {
+    public AdminInventoryController(InventoryService inventoryService, InventoryMovementService movementService) {
         this.inventoryService = inventoryService;
+        this.movementService = movementService;
+    }
+
+    @GetMapping("/movements")
+    public MovementPage movements(
+        @RequestParam(required = false) Long productId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        if ((productId != null && productId <= 0) || page < 0 || size < 1 || size > 100
+            || (long) page * size > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid movement filter or page");
+        }
+        Page<Movement> result = movementService.list(productId, PageRequest.of(page, size, Sort.by("id").descending()))
+            .map(Movement::new);
+        return new MovementPage(result.getContent(), result.getNumber(), result.getSize(),
+            result.getTotalElements(), result.getTotalPages());
     }
 
     @GetMapping
@@ -66,6 +88,19 @@ public class AdminInventoryController {
     public record InventoryPage(
         List<InventoryItemDTO> items, int page, int size, long totalElements, int totalPages
     ) {}
+
+    public record Movement(long id, long productId, String sku, String productName, int previousStock,
+        int newStock, long change, InventoryMovementReason reason, Long orderId, String orderNumber,
+        String actor, Instant createdAt) {
+        public Movement(InventoryMovement movement) {
+            this(movement.getId(), movement.getProductId(), movement.getSku(), movement.getProductName(),
+                movement.getPreviousStock(), movement.getNewStock(),
+                (long) movement.getNewStock() - movement.getPreviousStock(), movement.getReason(),
+                movement.getOrderId(), movement.getOrderNumber(), movement.getActor(), movement.getCreatedAt());
+        }
+    }
+
+    public record MovementPage(List<Movement> items, int page, int size, long totalElements, int totalPages) {}
 
     public record StockUpdate(
         @NotNull @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedStock,

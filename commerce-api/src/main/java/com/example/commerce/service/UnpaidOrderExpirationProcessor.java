@@ -70,7 +70,7 @@ public class UnpaidOrderExpirationProcessor {
             }
         }
 
-        cancellationFinalizer.cancelAndRestoreStock(orderId);
+        cancellationFinalizer.cancelAndRestoreStock(orderId, null);
         return true;
     }
 }

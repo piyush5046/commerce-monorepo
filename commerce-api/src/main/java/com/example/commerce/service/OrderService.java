@@ -11,6 +11,7 @@ import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.ShippingAddressSnapshotDTO;
 import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
 import com.example.commerce.entity.Order;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.OrderItem;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.OrderStatus;
@@ -64,6 +65,7 @@ public class OrderService {
     private final CouponService couponService;
     private final ShippingRateService shippingRateService;
     private final TaxProvider taxProvider;
+    private final InventoryMovementService movements;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -78,7 +80,8 @@ public class OrderService {
         NotificationOutboxService notificationOutboxService,
         CouponService couponService,
         ShippingRateService shippingRateService,
-        TaxProvider taxProvider
+        TaxProvider taxProvider,
+        InventoryMovementService movements
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -93,6 +96,7 @@ public class OrderService {
         this.couponService = couponService;
         this.shippingRateService = shippingRateService;
         this.taxProvider = taxProvider;
+        this.movements = movements;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -270,14 +274,22 @@ public class OrderService {
         order.setCouponCodeSnapshot(pricing.couponCode());
         order.setTotalAmount(pricing.totalAmount());
 
+        Order saved;
         try {
-            Order saved = orderRepository.saveAndFlush(order);
-            return toResponseDTO(saved);
+            saved = orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException ex) {
             return orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey)
                 .map(this::toResponseDTO)
                 .orElseThrow(() -> ex);
         }
+        for (var entry : requestedQtyByProduct.entrySet()) {
+            Product product = productsById.get(entry.getKey());
+            int before = product.getStockQuantity();
+            movements.record(product.getId(), product.getSku(), productNamesById.get(product.getId()),
+                before, before - entry.getValue(), InventoryMovementReason.ORDER_PLACED, saved,
+                InventoryMovementService.actor(auth));
+        }
+        return toResponseDTO(saved);
     }
 
     private CheckoutPricing calculatePricing(
@@ -429,14 +441,14 @@ public class OrderService {
         Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
             .orElse(null);
         if (payment == null || payment.getStatus() == PaymentStatus.FAILED) {
-            cancellationFinalizer.cancelAndRestoreStock(order.getId());
+            cancellationFinalizer.cancelAndRestoreStock(order.getId(), InventoryMovementService.actor(auth));
         } else if (payment.getStatus() == PaymentStatus.SUCCEEDED) {
             PaymentStatus refundStatus = paymentService.refundPayment(payment);
             if (refundStatus == PaymentStatus.REFUNDED) {
-                cancellationFinalizer.cancelAndRestoreStock(order.getId());
+                cancellationFinalizer.cancelAndRestoreStock(order.getId(), InventoryMovementService.actor(auth));
             }
         } else if (payment.getStatus() == PaymentStatus.REFUNDED) {
-            cancellationFinalizer.cancelAndRestoreStock(order.getId());
+            cancellationFinalizer.cancelAndRestoreStock(order.getId(), InventoryMovementService.actor(auth));
         } else if (payment.getStatus() == PaymentStatus.REFUND_PENDING) {
             return toResponseDTO(order);
         } else if (payment.getStatus() == PaymentStatus.PENDING) {

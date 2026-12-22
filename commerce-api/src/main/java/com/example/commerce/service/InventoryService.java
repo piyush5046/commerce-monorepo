@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.InventoryItemDTO;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import java.util.Locale;
@@ -16,10 +17,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class InventoryService {
     private final ProductRepository products;
     private final StockAlertService stockAlerts;
+    private final InventoryMovementService movements;
 
-    public InventoryService(ProductRepository products, StockAlertService stockAlerts) {
+    public InventoryService(ProductRepository products, StockAlertService stockAlerts, InventoryMovementService movements) {
         this.products = products;
         this.stockAlerts = stockAlerts;
+        this.movements = movements;
     }
 
     public Page<InventoryItemDTO> list(String status, int threshold, String query, Pageable pageable) {
@@ -40,6 +43,8 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock changed. Refresh and try again.");
         }
         product.setStockQuantity(stockQuantity);
+        movements.record(product, expectedStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
+            InventoryMovementService.currentActor());
         if (expectedStock == 0 && stockQuantity > 0) {
             products.flush();
             stockAlerts.notifyBackInStock(id);

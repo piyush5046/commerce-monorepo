@@ -39,7 +39,7 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/", "/index.html", "/favicon.ico", "/*.js", "/*.css", "/assets/**",
                     "/login", "/register", "/checkout", "/addresses", "/orders", "/admin/orders",
-                    "/admin/coupons", "/admin/inventory", "/admin/sales", "/wishlist"
+                    "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales", "/wishlist"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()

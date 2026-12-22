@@ -5,6 +5,7 @@ import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.CategoryResponseDTO;
 import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.ProductReviewStatus;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
@@ -34,17 +35,20 @@ public class ProductService {
     private final ProductReviewRepository reviewRepository;
     private final StockAlertService stockAlertService;
     private final CategoryRepository categoryRepository;
+    private final InventoryMovementService movements;
 
     public ProductService(
         ProductRepository productRepository,
         ProductReviewRepository reviewRepository,
         StockAlertService stockAlertService,
-        CategoryRepository categoryRepository
+        CategoryRepository categoryRepository,
+        InventoryMovementService movements
     ) {
         this.productRepository = productRepository;
         this.reviewRepository = reviewRepository;
         this.stockAlertService = stockAlertService;
         this.categoryRepository = categoryRepository;
+        this.movements = movements;
     }
 
     public List<ProductResponseDTO> getAllProducts() {
@@ -141,6 +145,7 @@ public class ProductService {
         applyCategory(product, request);
 
         Product saved = productRepository.save(product);
+        movements.record(saved, 0, InventoryMovementReason.INITIAL_STOCK, null, InventoryMovementService.currentActor());
         return toResponseDTO(saved, null, null);
     }
 
@@ -165,6 +170,8 @@ public class ProductService {
         if (request.description() != null) existing.setDescription(normalizeOptional(request.description()));
         if (request.imageUrl() != null) existing.setImageUrl(normalizeOptional(request.imageUrl()));
         applyCategory(existing, request);
+        movements.record(existing, previousStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
+            InventoryMovementService.currentActor());
         if (previousStock == 0 && request.stockQuantity() > 0) {
             stockAlertService.notifyBackInStock(id);
         }
@@ -189,6 +196,7 @@ public class ProductService {
         variant.setParentProduct(root);
         applyVariant(variant, root, request);
         Product saved = productRepository.saveAndFlush(variant);
+        movements.record(saved, 0, InventoryMovementReason.INITIAL_STOCK, null, InventoryMovementService.currentActor());
         if (saved.getStockQuantity() > 0) stockAlertService.notifyBackInStock(saved.getId());
         return toResponseDTO(saved, ratingSummaries(List.of(root)).get(productId), null);
     }
@@ -201,6 +209,8 @@ public class ProductService {
             .orElseThrow(() -> new ResourceNotFoundException("Variant not found"));
         int previousStock = variant.getStockQuantity();
         applyVariant(variant, root, request);
+        movements.record(variant, previousStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
+            InventoryMovementService.currentActor());
         productRepository.flush();
         if (previousStock == 0 && variant.getStockQuantity() > 0) stockAlertService.notifyBackInStock(variantId);
         return toResponseDTO(variant, ratingSummaries(List.of(root)).get(productId), null);
