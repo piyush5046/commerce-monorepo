@@ -22,6 +22,10 @@ export class OrderSearchStore {
     inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
   }
 
+  appliedFilters(): OrderSearchFilters {
+    return { ...this.filters };
+  }
+
   apply(q: string, orderStatus: string, paymentStatus: string, from: string, to: string): void {
     const status = ORDER_STATUSES.find(value => value === orderStatus);
     const payment = PAYMENT_STATUSES.find(value => value === paymentStatus);

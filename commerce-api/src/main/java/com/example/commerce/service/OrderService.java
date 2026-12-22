@@ -7,6 +7,7 @@ import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderItemResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.OrderSearchFilter;
 import com.example.commerce.dto.ShippingOptionQuoteDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.ShippingAddressSnapshotDTO;
@@ -118,12 +119,11 @@ public class OrderService {
         return mapOrders(orders);
     }
 
-    public OrderSearchPage searchOrders(Authentication auth, String query, OrderStatus status,
-        PaymentStatus paymentStatus, boolean noPayment, Instant from, Instant before, int page, int size) {
+    public OrderSearchPage searchOrders(Authentication auth, OrderSearchFilter filter, int page, int size) {
         User user = resolveUser(auth);
         Page<Order> result = orderRepository.findAll(
-            OrderSearchSpecification.matching(isAdmin(auth) ? null : user.getId(), query.trim(),
-                status, paymentStatus, noPayment, from, before),
+            OrderSearchSpecification.matching(isAdmin(auth) ? null : user.getId(), filter.query(),
+                filter.status(), filter.paymentStatus(), filter.noPayment(), filter.from(), filter.before()),
             PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
         return new OrderSearchPage(mapOrders(result.getContent()), result.getNumber(), result.getSize(),
             result.getTotalElements(), result.getTotalPages());

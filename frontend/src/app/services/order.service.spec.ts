@@ -1,0 +1,23 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { environment } from '../../environments/environment';
+import { OrderService } from './order.service';
+
+describe('OrderService export', () => {
+  it('requests a CSV blob with the applied filters and no pagination', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(OrderService);
+    const http = TestBed.inject(HttpTestingController);
+    const filters = { q: 'ORD', status: 'SHIPPED' as const, paymentStatus: 'NOT_PAID' as const, from: '', to: '' };
+    service.exportOrders(filters).subscribe();
+    const request = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/orders/export`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.responseType).toBe('blob');
+    expect(request.request.params.get('q')).toBe('ORD');
+    expect(request.request.params.get('paymentStatus')).toBe('NOT_PAID');
+    expect(request.request.params.has('page')).toBe(false);
+    request.flush(new Blob(['csv']));
+    http.verify();
+  });
+});
