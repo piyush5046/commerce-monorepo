@@ -2,8 +2,11 @@ package com.example.commerce.controller;
 
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.LoginRequestDTO;
+import com.example.commerce.dto.PasswordResetCompletionDTO;
+import com.example.commerce.dto.PasswordResetRequestDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.service.AuthService;
+import com.example.commerce.service.PasswordResetService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -19,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, PasswordResetService passwordResetService) {
         this.authService = authService;
+        this.passwordResetService = passwordResetService;
     }
 
     @PostMapping("/register")
@@ -33,5 +38,17 @@ public class AuthController {
     @PostMapping("/login")
     public AuthResponseDTO login(@Valid @RequestBody LoginRequestDTO request) {
         return authService.login(request);
+    }
+
+    @PostMapping("/password-reset")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody PasswordResetRequestDTO request) {
+        passwordResetService.requestReset(request.email());
+    }
+
+    @PostMapping("/password-reset/complete")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void completePasswordReset(@Valid @RequestBody PasswordResetCompletionDTO request) {
+        passwordResetService.completeReset(request);
     }
 }

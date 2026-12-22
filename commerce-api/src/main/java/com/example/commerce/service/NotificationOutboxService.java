@@ -124,6 +124,10 @@ public class NotificationOutboxService {
         );
     }
 
+    public void enqueueAccountMessage(String eventKey, String recipientEmail, String subject, String body) {
+        enqueue(eventKey, recipientEmail, subject, body);
+    }
+
     @Transactional(readOnly = true)
     public List<Long> findDueIds(Instant now) {
         return repository.findDueIds(

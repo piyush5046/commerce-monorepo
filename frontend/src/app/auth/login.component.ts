@@ -31,6 +31,7 @@ import { AuthService } from './auth.service';
     }
 
     <p>Need an account? <a routerLink="/register">Register</a></p>
+    <p><a routerLink="/forgot-password">Forgot your password?</a></p>
   `,
 })
 export class LoginComponent {

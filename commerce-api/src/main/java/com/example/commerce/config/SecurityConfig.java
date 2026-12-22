@@ -38,7 +38,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/", "/index.html", "/favicon.ico", "/*.js", "/*.css", "/assets/**",
-                    "/login", "/register", "/checkout", "/addresses", "/orders", "/admin/orders",
+                    "/login", "/register", "/forgot-password", "/reset-password", "/account", "/checkout",
+                    "/addresses", "/orders", "/admin/orders",
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales",
                     "/admin/notifications", "/wishlist"
                 ).permitAll()

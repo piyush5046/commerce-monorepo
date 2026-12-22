@@ -22,8 +22,14 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
+    @Column(name = "display_name", nullable = false, length = 100)
+    private String displayName = "";
+
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
+
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
@@ -42,8 +48,12 @@ public class User {
     public Long getId() { return id; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+    public String getDisplayName() { return displayName; }
+    public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+    public int getTokenVersion() { return tokenVersion; }
+    public void incrementTokenVersion() { tokenVersion++; }
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
     public Instant getCreatedAt() { return createdAt; }

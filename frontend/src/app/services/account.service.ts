@@ -1,0 +1,32 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { environment } from '../../environments/environment';
+import { AuthResponse } from '../models/auth.model';
+import { AccountProfile } from '../models/account.model';
+
+@Injectable({ providedIn: 'root' })
+export class AccountService {
+  private readonly http = inject(HttpClient);
+  private readonly accountUrl = `${environment.apiBaseUrl}/account`;
+  private readonly authUrl = `${environment.apiBaseUrl}/auth`;
+
+  getProfile() {
+    return this.http.get<AccountProfile>(this.accountUrl);
+  }
+
+  updateProfile(displayName: string) {
+    return this.http.put<AccountProfile>(this.accountUrl, { displayName });
+  }
+
+  changePassword(currentPassword: string, newPassword: string) {
+    return this.http.put<AuthResponse>(`${this.accountUrl}/password`, { currentPassword, newPassword });
+  }
+
+  requestPasswordReset(email: string) {
+    return this.http.post<void>(`${this.authUrl}/password-reset`, { email });
+  }
+
+  completePasswordReset(token: string, newPassword: string) {
+    return this.http.post<void>(`${this.authUrl}/password-reset/complete`, { token, newPassword });
+  }
+}
