@@ -57,4 +57,24 @@ export interface ProductSearchPage {
   totalElements: number;
   totalPages: number;
 }
+
+export type InventoryStatus = 'all' | 'out_of_stock' | 'low_stock' | 'in_stock';
+
+export interface InventoryItem {
+  id: number;
+  productId: number;
+  name: string;
+  sku: string;
+  size: string | null;
+  color: string | null;
+  stockQuantity: number;
+}
+
+export interface InventoryPage {
+  items: InventoryItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
 import { Category } from './category.model';

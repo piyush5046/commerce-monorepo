@@ -8,7 +8,7 @@ import { CartService } from './services/cart.service';
   standalone: true,
   imports: [RouterLink, RouterOutlet],
   template: `
-    <nav style="display:flex; gap:16px; align-items:center; margin-bottom:16px;">
+    <nav style="display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-bottom:16px;">
       <a routerLink="/">Catalog</a>
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
       <a routerLink="/addresses">Addresses</a>
@@ -21,6 +21,7 @@ import { CartService } from './services/cart.service';
         <a routerLink="/admin/orders">Admin Orders</a>
         <a routerLink="/admin/reviews">Admin Reviews</a>
         <a routerLink="/admin/coupons">Admin Coupons</a>
+        <a routerLink="/admin/inventory">Admin Inventory</a>
       }
 
       @if (auth.isAuthenticated()) {
