@@ -1,1 +1,4 @@
 /* You can add global styles to this file, and also import other style files */
+@media print {
+  body:has(.order-receipt) app-root > :not(main) { display: none !important; }
+}

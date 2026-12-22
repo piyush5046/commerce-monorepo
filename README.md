@@ -20,6 +20,8 @@ The admin sales dashboard at `/admin/sales` reports an order cohort: `GET /api/a
 
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
+Customers and administrators can open `/orders/{id}/receipt` from order history, print or save it as a PDF through the browser, or download a plain-text copy. The receipt is generated from the existing authorized order API and includes item and shipping-address snapshots, original pricing, and payment/return statuses at generation time. The displayed total is not adjusted for refunds; the receipt is not a tax invoice or proof of payment. Historical order currencies are not stored, so amounts are intentionally shown without a currency label. Downloaded copies contain shipping details and should be stored securely.
+
 Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.
 
 Customers can request a full-order return within eight days after delivery. Administrators review the request and record receipt/inspection; inventory is restocked and a Stripe refund is requested only after inspection. Configure the eligibility window with `RETURN_WINDOW_DAYS` if needed.

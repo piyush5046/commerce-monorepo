@@ -2,11 +2,12 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderResponse } from '../models/order.model';
 import { OrderService, OrderStatus } from '../services/order.service';
+import { RouterLink } from '@angular/router';
 
 @Component({
   selector: 'app-admin-orders',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, RouterLink],
   template: `
     <h2>Admin Order Management</h2>
 
@@ -31,7 +32,7 @@ import { OrderService, OrderStatus } from '../services/order.service';
       <tbody>
         @for (order of orders(); track order.id) {
           <tr>
-            <td>{{ order.orderNumber }}</td>
+            <td>{{ order.orderNumber }}<br /><a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a></td>
             <td>{{ order.status }}</td>
             <td>{{ order.paymentStatus ?? 'NOT PAID' }}</td>
             <td>

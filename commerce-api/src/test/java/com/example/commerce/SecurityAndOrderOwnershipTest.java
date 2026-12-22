@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.commerce.dto.AuthResponseDTO;
@@ -128,6 +129,32 @@ class SecurityAndOrderOwnershipTest {
             createResult.getResponse().getContentAsString(),
             OrderResponseDTO.class
         );
+
+        Product updated = productRepository.findById(product.getId()).orElseThrow();
+        updated.setName("Renamed item");
+        updated.setPrice(new BigDecimal("99.00"));
+        productRepository.saveAndFlush(updated);
+        mockMvc.perform(get("/orders/{id}/receipt", userAOrder.id()))
+            .andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        mockMvc.perform(get("/api/orders/{id}", userAOrder.id()))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/orders/{id}", userAOrder.id())
+                .header("Authorization", "Bearer " + userA.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].productNameSnapshot").value("Desk Mat"))
+            .andExpect(jsonPath("$.items[0].unitPriceSnapshot").value(25.00))
+            .andExpect(jsonPath("$.totalAmount").value(50.00))
+            .andExpect(jsonPath("$.shippingAddress.addressLine1").value("123 Main Street"));
+
+        User admin = new User();
+        admin.setEmail("receipt-admin-" + UUID.randomUUID() + "@example.com");
+        admin.setPasswordHash("unused");
+        admin.setRole(Role.ADMIN);
+        userRepository.saveAndFlush(admin);
+        mockMvc.perform(get("/api/orders/{id}", userAOrder.id())
+                .header("Authorization", "Bearer " + jwtService.generateToken(admin)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].productNameSnapshot").value("Desk Mat"));
 
         // User B calling GET /api/orders/{id} for User A's order receives 403 Forbidden
         mockMvc.perform(get("/api/orders/{id}", userAOrder.id())
