@@ -33,6 +33,9 @@ import { ProductReviewsResponse } from '../models/product-review.model';
           <p>No product image available.</p>
         }
         <p>SKU: {{ item.sku }}</p>
+        @if (item.category; as category) {
+          <p>Category: {{ category.name }}</p>
+        }
         <p style="white-space:pre-line;">{{ item.description || 'No description available.' }}</p>
         <p><strong>{{ item.price | currency }}</strong></p>
         <p>{{ item.stockQuantity > 0 ? 'In stock (' + item.stockQuantity + ')' : 'Out of stock' }}</p>

@@ -1,12 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { Product, ProductSearchFilters, ProductSearchPage } from '../models/product.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { WishlistService } from '../services/wishlist.service';
+import { CategoryService } from '../services/category.service';
+import { Category } from '../models/category.model';
 import { CatalogTableComponent } from './catalog-table.component';
 
 describe('CatalogTableComponent role controls', () => {
@@ -20,12 +22,14 @@ describe('CatalogTableComponent role controls', () => {
     reviewCount: 0,
     description: null,
     imageUrl: null,
+    category: null,
   };
 
   async function renderAs(
     isAdmin: boolean,
     searchProducts: (filters: ProductSearchFilters) => Observable<ProductSearchPage> =
       () => of({ products: [product], page: 0, size: 20, totalElements: 1, totalPages: 1 }),
+    getCategories: () => Observable<Category[]> = () => of([{ id: 8, name: 'Furniture' }]),
   ) {
     await TestBed.configureTestingModule({
       imports: [CatalogTableComponent],
@@ -45,6 +49,10 @@ describe('CatalogTableComponent role controls', () => {
           },
         },
         { provide: ProductService, useValue: { searchProducts } },
+        { provide: CategoryService, useValue: {
+          getCategories,
+          createCategory: (name: string) => of({ id: 9, name }),
+        } },
         {
           provide: ProductReviewService,
           useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) },
@@ -86,6 +94,35 @@ describe('CatalogTableComponent role controls', () => {
     expect(element.textContent).toContain('Add to Cart');
   });
 
+  it('lets admins create categories for product assignment', async () => {
+    const fixture = await renderAs(true);
+    const element = fixture.nativeElement as HTMLElement;
+    const form = element.querySelector<HTMLFormElement>('form')!;
+    const input = form.querySelector<HTMLInputElement>('input')!;
+    expect(form.querySelector<HTMLButtonElement>('button')?.disabled).toBe(false);
+    input.value = 'Books';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.categories().map((category) => category.name)).toEqual(['Books', 'Furniture']);
+    expect(element.querySelector('app-product-form select')?.textContent).toContain('Books');
+    expect(input.value).toBe('');
+  });
+
+  it('prevents product saves when categories fail to load and supports retry', async () => {
+    const getCategories = vi.fn()
+      .mockReturnValueOnce(throwError(() => new Error('unavailable')))
+      .mockReturnValue(of([{ id: 8, name: 'Furniture' }]));
+    const fixture = await renderAs(true, undefined, getCategories);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Could not load categories.');
+    const productButton = element.querySelector<HTMLButtonElement>('app-product-form button[type=submit]')!;
+    expect(productButton.disabled).toBe(true);
+    fixture.componentInstance.loadCategories();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.categories()[0].name).toBe('Furniture');
+    expect(fixture.componentInstance.categoriesError()).toBeNull();
+  });
+
   it('applies filters, resets pagination, and ignores stale responses', async () => {
     const pending: Subject<ProductSearchPage>[] = [];
     const searchProducts = vi.fn((_filters: ProductSearchFilters) => {
@@ -107,13 +144,15 @@ describe('CatalogTableComponent role controls', () => {
     inputs[1].value = '5';
     inputs[2].value = '20';
     inputs[3].checked = true;
-    element.querySelector<HTMLSelectElement>('form select')!.value = 'price_desc';
+    const selects = element.querySelectorAll<HTMLSelectElement>('form select');
+    selects[0].value = '8';
+    selects[1].value = 'price_desc';
     element.querySelector<HTMLFormElement>('form')!.dispatchEvent(
       new Event('submit', { bubbles: true, cancelable: true }),
     );
     expect(searchProducts.mock.calls[2][0]).toEqual({
       q: 'mouse', minPrice: 5, maxPrice: 20, inStock: true,
-      sort: 'price_desc', page: 0, size: 20,
+      sort: 'price_desc', categoryId: 8, page: 0, size: 20,
     });
     pending[1].next({ products: [product], page: 1, size: 20, totalElements: 25, totalPages: 2 });
     expect(component.loading()).toBe(true);
@@ -122,7 +161,7 @@ describe('CatalogTableComponent role controls', () => {
     expect(component.page()).toBe(0);
     expect(fixture.nativeElement.textContent).toContain('No products found.');
 
-    component.applyFilters('', '30', '10', false, 'name_asc');
+    component.applyFilters('', '30', '10', false, 'name_asc', '');
     expect(searchProducts).toHaveBeenCalledTimes(3);
     expect(component.errorMessage()).toContain('valid price range');
   });

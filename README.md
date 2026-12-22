@@ -8,6 +8,8 @@ The product catalog supports case-insensitive name/SKU search, price and in-stoc
 
 Product names link to detail pages with descriptions, an image, availability, reviews, and cart/wishlist actions. Administrators can enter an optional description (up to 5,000 characters) and a public HTTP(S) image URL (up to 2,048 characters); the app does not upload or host images. Migration V17 leaves these fields empty for existing products. Older product-update clients can omit either field to preserve it; send an empty string to clear it.
 
+Administrators can create categories from the catalog and assign each product one optional category. Customers can filter search results by category and see it on product detail pages. `GET /api/categories` is public; `POST /api/categories` requires an administrator. Category names are unique ignoring case and surrounding whitespace. Product create/update accepts `categoryId`; on update, omitting it preserves the current category, while `clearCategory: true` removes it. `categoryId` and `clearCategory: true` cannot be combined. Existing products remain uncategorized after migration V18.
+
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
 Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.

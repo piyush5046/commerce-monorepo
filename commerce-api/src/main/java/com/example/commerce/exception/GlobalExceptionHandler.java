@@ -57,6 +57,13 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
+
+    @ExceptionHandler(CategoryNameConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleCategoryNameConflict(CategoryNameConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiErrorResponse(
+            Instant.now(), HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage(), null
+        ));
+    }
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<ApiErrorResponse> handleInsufficientStock(InsufficientStockException ex) {
         ApiErrorResponse body = new ApiErrorResponse(
