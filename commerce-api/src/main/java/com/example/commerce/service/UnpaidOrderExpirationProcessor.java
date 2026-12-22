@@ -29,6 +29,7 @@ public class UnpaidOrderExpirationProcessor {
     private final OrderCancellationFinalizer cancellationFinalizer;
     private final NotificationOutboxService notificationOutboxService;
     private final Duration unpaidTimeout;
+    private final OrderActivityService activity;
 
     public UnpaidOrderExpirationProcessor(
         OrderRepository orderRepository,
@@ -36,6 +37,7 @@ public class UnpaidOrderExpirationProcessor {
         PaymentProvider paymentProvider,
         OrderCancellationFinalizer cancellationFinalizer,
         NotificationOutboxService notificationOutboxService,
+        OrderActivityService activity,
         @Value("${app.orders.unpaid-timeout:PT24H}") Duration unpaidTimeout
     ) {
         if (unpaidTimeout.isNegative() || unpaidTimeout.isZero()) {
@@ -46,6 +48,7 @@ public class UnpaidOrderExpirationProcessor {
         this.paymentProvider = paymentProvider;
         this.cancellationFinalizer = cancellationFinalizer;
         this.notificationOutboxService = notificationOutboxService;
+        this.activity = activity;
         this.unpaidTimeout = unpaidTimeout;
     }
 
@@ -64,6 +67,7 @@ public class UnpaidOrderExpirationProcessor {
                 if (!paymentProvider.expireCheckoutSession(payment.getProviderReference())) return false;
                 payment.setStatus(PaymentStatus.FAILED);
                 paymentRepository.save(payment);
+                activity.record(order, "PAYMENT", PaymentStatus.FAILED.name(), null);
                 notificationOutboxService.enqueuePaymentStatus(payment);
             } else if (payment.getStatus() != PaymentStatus.FAILED) {
                 return false;

@@ -115,10 +115,11 @@ class SecurityAndOrderOwnershipTest {
             createAddress(userA)
         );
 
+        String orderKey = UUID.randomUUID().toString();
         // User A creates an order
         MvcResult createResult = mockMvc.perform(post("/api/orders")
                 .header("Authorization", "Bearer " + userA.token())
-                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("Idempotency-Key", orderKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(orderRequest)))
             .andExpect(status().isCreated())
@@ -129,6 +130,23 @@ class SecurityAndOrderOwnershipTest {
             createResult.getResponse().getContentAsString(),
             OrderResponseDTO.class
         );
+        mockMvc.perform(post("/api/orders")
+                .header("Authorization", "Bearer " + userA.token())
+                .header("Idempotency-Key", orderKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(orderRequest)))
+            .andExpect(status().isCreated());
+
+        Order legacy = new Order();
+        legacy.setOrderNumber("OLD-" + UUID.randomUUID());
+        legacy.setIdempotencyKey(UUID.randomUUID().toString());
+        legacy.setStatus(OrderStatus.CONFIRMED);
+        legacy.setTotalAmount(BigDecimal.TEN);
+        legacy.setUser(userRepository.findByEmailIgnoreCase(userA.email()).orElseThrow());
+        legacy = orderRepository.saveAndFlush(legacy);
+        mockMvc.perform(get("/api/orders/{id}/activity", legacy.getId())
+                .header("Authorization", "Bearer " + userA.token()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.events.length()").value(0));
 
         Product updated = productRepository.findById(product.getId()).orElseThrow();
         updated.setName("Renamed item");
@@ -155,6 +173,26 @@ class SecurityAndOrderOwnershipTest {
                 .header("Authorization", "Bearer " + jwtService.generateToken(admin)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].productNameSnapshot").value("Desk Mat"));
+
+        mockMvc.perform(get("/api/orders/{id}/activity", userAOrder.id()))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/orders/{id}/activity", userAOrder.id())
+                .header("Authorization", "Bearer " + userB.token()))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/orders/{id}/activity", userAOrder.id())
+                .header("Authorization", "Bearer " + userA.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events.length()").value(1))
+            .andExpect(jsonPath("$.events[0].category").value("ORDER"))
+            .andExpect(jsonPath("$.events[0].status").value("CREATED"))
+            .andExpect(jsonPath("$.events[0].actor").doesNotExist());
+        mockMvc.perform(get("/api/orders/{id}/activity", userAOrder.id())
+                .header("Authorization", "Bearer " + jwtService.generateToken(admin)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events[0].actor").value(userA.email()));
+        mockMvc.perform(get("/api/orders/{id}/activity", userAOrder.id())
+                .header("Authorization", "Bearer " + userA.token()).param("size", "101"))
+            .andExpect(status().isBadRequest());
 
         // User B calling GET /api/orders/{id} for User A's order receives 403 Forbidden
         mockMvc.perform(get("/api/orders/{id}", userAOrder.id())

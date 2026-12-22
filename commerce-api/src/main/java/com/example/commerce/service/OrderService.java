@@ -68,6 +68,7 @@ public class OrderService {
     private final TaxProvider taxProvider;
     private final InventoryMovementService movements;
     private final StoreCurrency currency;
+    private final OrderActivityService activity;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -84,7 +85,8 @@ public class OrderService {
         ShippingRateService shippingRateService,
         TaxProvider taxProvider,
         InventoryMovementService movements,
-        StoreCurrency currency
+        StoreCurrency currency,
+        OrderActivityService activity
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -101,6 +103,7 @@ public class OrderService {
         this.taxProvider = taxProvider;
         this.movements = movements;
         this.currency = currency;
+        this.activity = activity;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -288,6 +291,7 @@ public class OrderService {
                 .map(this::toResponseDTO)
                 .orElseThrow(() -> ex);
         }
+        activity.record(saved, "ORDER", "CREATED", InventoryMovementService.actor(auth));
         for (var entry : requestedQtyByProduct.entrySet()) {
             Product product = productsById.get(entry.getKey());
             int before = product.getStockQuantity();
@@ -422,6 +426,7 @@ public class OrderService {
         order.setStatus(newStatus);
 
         Order savedOrder = orderRepository.save(order);
+        activity.record(savedOrder, "ORDER", newStatus.name(), InventoryMovementService.actor(auth));
         notificationOutboxService.enqueueOrderStatus(savedOrder, newStatus);
         return toResponseDTO(savedOrder);
     }

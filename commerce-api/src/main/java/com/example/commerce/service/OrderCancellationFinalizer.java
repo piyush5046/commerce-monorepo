@@ -15,17 +15,20 @@ public class OrderCancellationFinalizer {
     private final NotificationOutboxService notificationOutboxService;
     private final StockAlertService stockAlertService;
     private final InventoryMovementService movements;
+    private final OrderActivityService activity;
 
     public OrderCancellationFinalizer(
         OrderRepository orderRepository,
         NotificationOutboxService notificationOutboxService,
         StockAlertService stockAlertService,
-        InventoryMovementService movements
+        InventoryMovementService movements,
+        OrderActivityService activity
     ) {
         this.orderRepository = orderRepository;
         this.notificationOutboxService = notificationOutboxService;
         this.stockAlertService = stockAlertService;
         this.movements = movements;
+        this.activity = activity;
     }
 
     @Transactional
@@ -47,6 +50,7 @@ public class OrderCancellationFinalizer {
             stockAlertService.notifyBackInStock(item.getKey());
         }
         Order cancelledOrder = orderRepository.save(order);
+        activity.record(cancelledOrder, "ORDER", "CANCELLED", actor);
         notificationOutboxService.enqueueOrderStatus(cancelledOrder, OrderStatus.CANCELLED);
     }
 }

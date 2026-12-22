@@ -4,11 +4,12 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderResponse } from '../models/order.model';
 import { OrderService, OrderStatus } from '../services/order.service';
 import { RouterLink } from '@angular/router';
+import { OrderActivityComponent } from './order-activity.component';
 
 @Component({
   selector: 'app-admin-orders',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, RouterLink],
+  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent],
   template: `
     <h2>Admin Order Management</h2>
 
@@ -33,7 +34,14 @@ import { RouterLink } from '@angular/router';
       <tbody>
         @for (order of orders(); track order.id) {
           <tr>
-            <td>{{ order.orderNumber }}<br /><a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a></td>
+            <td>
+              {{ order.orderNumber }}<br /><a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a>
+              <button type="button" [attr.aria-expanded]="activityOrderId() === order.id"
+                (click)="toggleActivity(order.id)">Activity</button>
+              @if (activityOrderId() === order.id) {
+                <app-order-activity [orderId]="order.id" [showActor]="true" />
+              }
+            </td>
             <td>{{ order.status }}</td>
             <td>{{ order.paymentStatus ?? 'NOT PAID' }}</td>
             <td>
@@ -146,6 +154,11 @@ export class AdminOrdersComponent implements OnInit {
   readonly orders = signal<OrderResponse[]>([]);
   readonly error = signal<string | null>(null);
   readonly reconciling = signal(false);
+  readonly activityOrderId = signal<number | null>(null);
+
+  toggleActivity(id: number): void {
+    this.activityOrderId.set(this.activityOrderId() === id ? null : id);
+  }
 
   ngOnInit(): void {
     this.reload();

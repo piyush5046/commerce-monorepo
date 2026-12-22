@@ -5,11 +5,12 @@ import { OrderResponse } from '../models/order.model';
 import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { RouterLink } from '@angular/router';
+import { OrderActivityComponent } from './order-activity.component';
 
 @Component({
   selector: 'app-orders-history',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, RouterLink],
+  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent],
   template: `
     <h2>Orders History</h2>
     @if (message()) {
@@ -140,6 +141,11 @@ import { RouterLink } from '@angular/router';
             </td>
             <td>
               <a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a>
+              <button type="button" [attr.aria-expanded]="activityOrderId() === order.id"
+                (click)="toggleActivity(order.id)">Activity</button>
+              @if (activityOrderId() === order.id) {
+                <app-order-activity [orderId]="order.id" />
+              }
               @if (order.status === 'CONFIRMED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
@@ -159,6 +165,11 @@ export class OrdersHistoryComponent implements OnInit {
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly reviewSubmittingId = signal<number | null>(null);
+  readonly activityOrderId = signal<number | null>(null);
+
+  toggleActivity(id: number): void {
+    this.activityOrderId.set(this.activityOrderId() === id ? null : id);
+  }
 
   ngOnInit(): void {
     this.reload();

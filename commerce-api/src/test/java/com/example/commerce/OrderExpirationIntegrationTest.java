@@ -15,10 +15,12 @@ import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.OrderActivityRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.service.NotificationOutboxService;
 import com.example.commerce.service.OrderCancellationFinalizer;
+import com.example.commerce.service.OrderActivityService;
 import com.example.commerce.service.PaymentProvider;
 import com.example.commerce.service.ProductService;
 import com.example.commerce.service.UnpaidOrderExpirationProcessor;
@@ -56,6 +58,8 @@ class OrderExpirationIntegrationTest {
     @Autowired private UnpaidOrderExpirationProcessor expirationProcessor;
     @Autowired private OrderCancellationFinalizer cancellationFinalizer;
     @Autowired private NotificationOutboxService outboxService;
+    @Autowired private OrderActivityService activityService;
+    @Autowired private OrderActivityRepository activities;
 
     @Test
     void shouldExpireUnpaidOrderRestoreStockAndNotifyCustomerIdempotently() throws Exception {
@@ -78,6 +82,10 @@ class OrderExpirationIntegrationTest {
             order.id(),
             Instant.now().plus(Duration.ofDays(3))
         )).isFalse();
+        var events = activities.findByOrderIdOrderByIdAsc(order.id(),
+            org.springframework.data.domain.PageRequest.of(0, 20)).getContent();
+        assertThat(events).extracting(event -> event.getStatus()).containsExactly("CREATED", "CANCELLED");
+        assertThat(events.get(1).getActor()).isNull();
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(2);
     }
 
@@ -118,6 +126,7 @@ class OrderExpirationIntegrationTest {
             openSessionProvider,
             cancellationFinalizer,
             outboxService,
+            activityService,
             Duration.ofHours(24)
         );
 

@@ -95,6 +95,20 @@ export interface CheckoutQuote {
   shippingOptions: ShippingOptionQuote[];
 }
 
+export interface OrderActivity {
+  id: number;
+  category: 'ORDER' | 'PAYMENT' | 'RETURN';
+  status: string;
+  createdAt: string;
+  actor: string | null;
+}
+
+export interface OrderTimeline {
+  events: OrderActivity[];
+  page: number;
+  hasNext: boolean;
+}
+
 export interface ShippingOptionQuote {
   code: string;
   label: string;

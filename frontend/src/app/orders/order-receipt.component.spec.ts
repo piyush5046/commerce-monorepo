@@ -128,11 +128,12 @@ describe('Order receipts', () => {
   });
 
   it('links to receipts from customer and administrator order lists', async () => {
+    const getActivity = vi.fn(() => of({ events: [], page: 0, hasNext: false }));
     await TestBed.configureTestingModule({
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
-        { provide: OrderService, useValue: { getOrders: () => of([order]) } },
+        { provide: OrderService, useValue: { getOrders: () => of([order]), getActivity } },
         { provide: ProductReviewService, useValue: {} }],
     }).compileComponents();
     for (const fixture of [TestBed.createComponent(OrdersHistoryComponent), TestBed.createComponent(AdminOrdersComponent)]) {
@@ -140,6 +141,13 @@ describe('Order receipts', () => {
       const link = fixture.nativeElement.querySelector('a') as HTMLAnchorElement;
       expect(link.textContent).toContain('Receipt');
       expect(link.getAttribute('href')).toBe('/orders/8/receipt');
+      const activity = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+        .find(button => button.textContent?.trim() === 'Activity');
+      expect(activity).toBeTruthy();
+      activity!.click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('No recorded activity');
     }
+    expect(getActivity).toHaveBeenCalledTimes(2);
   });
 });
