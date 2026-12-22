@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class SpaController {
 
-    @GetMapping({"/", "/login", "/register", "/checkout", "/orders", "/admin/orders"})
+    @GetMapping({"/", "/login", "/register", "/checkout", "/orders", "/admin/orders", "/products/{id}"})
     public String forwardToAngular() {
         return "forward:/index.html";
     }

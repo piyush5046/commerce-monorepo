@@ -79,7 +79,7 @@ import { ProductFormComponent } from './product-form.component';
         @for (product of products(); track product.id) {
           <tr>
             <td>{{ product.sku }}</td>
-            <td>{{ product.name }}</td>
+            <td><a [routerLink]="['/products', product.id]">{{ product.name }}</a></td>
             <td>{{ product.price | currency }}</td>
             <td>
               <strong>{{ product.averageRating | number:'1.1-1' }} / 5</strong>

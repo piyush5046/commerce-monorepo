@@ -41,6 +41,7 @@ public class SecurityConfig {
                     "/login", "/register", "/checkout", "/addresses", "/orders", "/admin/orders",
                     "/admin/coupons", "/wishlist"
                 ).permitAll()
+                .requestMatchers(HttpMethod.GET, "/products/*").permitAll()
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/products/*/reviews").authenticated()

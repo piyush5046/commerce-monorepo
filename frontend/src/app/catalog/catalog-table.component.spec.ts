@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Observable, of, Subject } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { Product, ProductSearchFilters, ProductSearchPage } from '../models/product.model';
@@ -17,6 +18,8 @@ describe('CatalogTableComponent role controls', () => {
     stockQuantity: 5,
     averageRating: 0,
     reviewCount: 0,
+    description: null,
+    imageUrl: null,
   };
 
   async function renderAs(
@@ -27,6 +30,7 @@ describe('CatalogTableComponent role controls', () => {
     await TestBed.configureTestingModule({
       imports: [CatalogTableComponent],
       providers: [
+        provideRouter([]),
         {
           provide: AuthService,
           useValue: { isAdmin: () => isAdmin, isAuthenticated: () => false },

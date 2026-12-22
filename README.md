@@ -6,6 +6,8 @@
 
 The product catalog supports case-insensitive name/SKU search, price and in-stock filters, sorting, and server-side pagination. `GET /api/products/search` accepts `q`, `minPrice`, `maxPrice`, `inStock`, zero-based `page`, `size` (1–100, default 20), and `sort` (`name_asc`, `name_desc`, `price_asc`, or `price_desc`). It returns `products`, `page`, `size`, `totalElements`, and `totalPages`. The existing `GET /api/products` list remains available.
 
+Product names link to detail pages with descriptions, an image, availability, reviews, and cart/wishlist actions. Administrators can enter an optional description (up to 5,000 characters) and a public HTTP(S) image URL (up to 2,048 characters); the app does not upload or host images. Migration V17 leaves these fields empty for existing products. Older product-update clients can omit either field to preserve it; send an empty string to clear it.
+
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
 Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.
