@@ -4,6 +4,7 @@ import { adminGuard } from './auth/admin.guard';
 import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { CatalogTableComponent } from './catalog/catalog-table.component';
+import { ProductDetailComponent } from './catalog/product-detail.component';
 import { CheckoutComponent } from './checkout/checkout.component';
 import { OrdersHistoryComponent } from './orders/orders-history.component';
 import { AdminOrdersComponent } from './orders/admin-orders.component';
@@ -14,6 +15,7 @@ import { WishlistComponent } from './wishlist/wishlist.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
+  { path: 'products/:id', component: ProductDetailComponent },
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
   { path: 'checkout', component: CheckoutComponent, canActivate: [authGuard] },

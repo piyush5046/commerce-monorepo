@@ -9,5 +9,7 @@ public record ProductResponseDTO(
     BigDecimal price,
     int stockQuantity,
     double averageRating,
-    long reviewCount
+    long reviewCount,
+    String description,
+    String imageUrl
 ) {}

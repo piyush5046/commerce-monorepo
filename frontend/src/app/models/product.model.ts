@@ -8,6 +8,8 @@ export interface Product {
   stockQuantity: number;
   averageRating: number;
   reviewCount: number;
+  description: string | null;
+  imageUrl: string | null;
 }
 
 export interface ProductRequest {
@@ -15,6 +17,8 @@ export interface ProductRequest {
   name: string;
   price: number;
   stockQuantity: number;
+  description: string;
+  imageUrl: string;
 }
 
 export type ProductSort = 'name_asc' | 'name_desc' | 'price_asc' | 'price_desc';

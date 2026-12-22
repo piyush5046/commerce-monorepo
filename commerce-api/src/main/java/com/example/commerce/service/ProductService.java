@@ -92,6 +92,8 @@ public class ProductService {
         product.setName(request.name().trim());
         product.setPrice(request.price());
         product.setStockQuantity(request.stockQuantity());
+        product.setDescription(normalizeOptional(request.description()));
+        product.setImageUrl(normalizeOptional(request.imageUrl()));
 
         Product saved = productRepository.save(product);
         return toResponseDTO(saved, null);
@@ -112,6 +114,8 @@ public class ProductService {
         existing.setName(request.name().trim());
         existing.setPrice(request.price());
         existing.setStockQuantity(request.stockQuantity());
+        if (request.description() != null) existing.setDescription(normalizeOptional(request.description()));
+        if (request.imageUrl() != null) existing.setImageUrl(normalizeOptional(request.imageUrl()));
         if (previousStock == 0 && request.stockQuantity() > 0) {
             stockAlertService.notifyBackInStock(id);
         }
@@ -128,6 +132,10 @@ public class ProductService {
     private Product findProductOrThrow(Long id) {
         return productRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+    }
+
+    private String normalizeOptional(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private Map<Long, ProductReviewRepository.RatingSummary> ratingSummaries(List<Product> products) {
@@ -154,7 +162,9 @@ public class ProductService {
             product.getPrice(),
             product.getStockQuantity(),
             summary == null || summary.getAverageRating() == null ? 0 : summary.getAverageRating(),
-            summary == null ? 0 : summary.getReviewCount()
+            summary == null ? 0 : summary.getReviewCount(),
+            product.getDescription(),
+            product.getImageUrl()
         );
     }
 }

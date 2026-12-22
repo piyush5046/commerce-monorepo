@@ -13,6 +13,10 @@ export class ProductService {
     return this.http.get<Product[]>(this.apiUrl);
   }
 
+  getProduct(id: number): Observable<Product> {
+    return this.http.get<Product>(`${this.apiUrl}/${id}`);
+  }
+
   searchProducts(filters: ProductSearchFilters): Observable<ProductSearchPage> {
     let params = new HttpParams()
       .set('q', filters.q)

@@ -35,6 +35,8 @@ describe('CartService', () => {
       stockQuantity: 4,
       averageRating: 0,
       reviewCount: 0,
+      description: null,
+      imageUrl: null,
     });
 
     expect(cart.items()).toEqual([

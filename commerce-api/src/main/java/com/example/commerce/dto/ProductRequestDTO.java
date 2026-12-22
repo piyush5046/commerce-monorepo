@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import org.hibernate.validator.constraints.URL;
 
 public record ProductRequestDTO(
     @NotBlank(message = "SKU is required")
@@ -20,5 +21,16 @@ public record ProductRequestDTO(
     BigDecimal price,
 
     @PositiveOrZero(message = "Stock quantity must be zero or greater")
-    int stockQuantity
-) {}
+    int stockQuantity,
+
+    @Size(max = 5000, message = "Description must be at most 5000 characters")
+    String description,
+
+    @Size(max = 2048, message = "Image URL must be at most 2048 characters")
+    @URL(regexp = "(?i)(?:https?://\\S+)?", message = "Image URL must be an HTTP or HTTPS URL")
+    String imageUrl
+) {
+    public ProductRequestDTO(String sku, String name, BigDecimal price, int stockQuantity) {
+        this(sku, name, price, stockQuantity, null, null);
+    }
+}
