@@ -17,12 +17,18 @@ import { AdminSalesComponent } from './orders/admin-sales.component';
 import { AdminInventoryHistoryComponent } from './catalog/admin-inventory-history.component';
 import { OrderReceiptComponent } from './orders/order-receipt.component';
 import { AdminNotificationsComponent } from './orders/admin-notifications.component';
+import { AccountComponent } from './account/account.component';
+import { ForgotPasswordComponent } from './auth/forgot-password.component';
+import { ResetPasswordComponent } from './auth/reset-password.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
   { path: 'products/:id', component: ProductDetailComponent },
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
+  { path: 'forgot-password', component: ForgotPasswordComponent },
+  { path: 'reset-password', component: ResetPasswordComponent },
+  { path: 'account', component: AccountComponent, canActivate: [authGuard] },
   { path: 'checkout', component: CheckoutComponent, canActivate: [authGuard] },
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'wishlist', component: WishlistComponent, canActivate: [authGuard] },

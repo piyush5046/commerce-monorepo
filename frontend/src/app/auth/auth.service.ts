@@ -29,6 +29,10 @@ export class AuthService {
       .pipe(tap((res) => this.persist(res)));
   }
 
+  acceptAuthResponse(res: AuthResponse): void {
+    this.persist(res);
+  }
+
   logout(): void {
     localStorage.removeItem(AUTH_KEY);
     this.session.set(null);
