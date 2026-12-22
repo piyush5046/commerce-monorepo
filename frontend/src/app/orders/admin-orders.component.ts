@@ -59,8 +59,11 @@ import { OrderService, OrderStatus } from '../services/order.service';
             </td>
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
-              @for (item of order.items; track item.productId) {
-                {{ item.productNameSnapshot }} × {{ item.quantity }}<br />
+              @for (item of order.items; track item.id) {
+                {{ item.productNameSnapshot }} ({{ item.skuSnapshot }})
+                @if (item.variantSizeSnapshot) { Size: {{ item.variantSizeSnapshot }} }
+                @if (item.variantColorSnapshot) { Color: {{ item.variantColorSnapshot }} }
+                × {{ item.quantity }}<br />
               }
             </td>
             <td>

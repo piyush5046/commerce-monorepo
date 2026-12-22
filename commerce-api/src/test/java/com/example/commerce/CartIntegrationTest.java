@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
@@ -134,6 +135,70 @@ class CartIntegrationTest {
     @Test
     void shouldRejectCartAccessWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/api/cart")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void variantsHaveSeparateCartLinesAndImmutableOrderSnapshots() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(2);
+        ProductResponseDTO variant = productService.createVariant(product.id(),
+            new ProductVariantRequestDTO("BLUE-" + UUID.randomUUID(), "M", "Blue", new BigDecimal("14.00"), 2));
+        ProductResponseDTO second = productService.createVariant(product.id(),
+            new ProductVariantRequestDTO("RED-" + UUID.randomUUID(), "L", "Red", new BigDecimal("17.00"), 1));
+
+        addItem(customer, product.id(), 1).andExpect(status().isOk());
+        addItem(customer, variant.id(), 2).andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[1].variantSize").value("M"))
+            .andExpect(jsonPath("$.items[1].variantColor").value("Blue"));
+        addItem(customer, second.id(), 2).andExpect(status().isConflict());
+        addItem(customer, second.id(), 1).andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(3))
+            .andExpect(jsonPath("$.subtotal").value(55.00));
+
+        long addressId = createAddress(customer);
+        MvcResult quote = mockMvc.perform(post("/api/cart/checkout/quote")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + "}"))
+            .andExpect(status().isOk()).andReturn();
+        BigDecimal quotedTotal = objectMapper.readTree(quote.getResponse().getContentAsString())
+            .get("totalAmount").decimalValue();
+        productService.updateVariant(product.id(), variant.id(),
+            new ProductVariantRequestDTO(variant.sku(), "M", "Blue", new BigDecimal("16.00"), 2));
+        mockMvc.perform(post("/api/cart/checkout")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + ",\"quotedTotalAmount\":" + quotedTotal + "}"))
+            .andExpect(status().isConflict());
+        assertThat(productService.getProductById(variant.id()).stockQuantity()).isEqualTo(2);
+        productService.updateVariant(product.id(), variant.id(),
+            new ProductVariantRequestDTO(variant.sku(), "M", "Blue", new BigDecimal("14.00"), 2));
+        MvcResult result = mockMvc.perform(post("/api/cart/checkout")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + "}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.items[1].variantSizeSnapshot").value("M"))
+            .andExpect(jsonPath("$.items[1].variantColorSnapshot").value("Blue"))
+            .andReturn();
+        long orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        assertThat(productService.getProductById(variant.id()).stockQuantity()).isZero();
+        productService.updateVariant(product.id(), variant.id(),
+            new ProductVariantRequestDTO(variant.sku(), "XL", "Green", new BigDecimal("99.00"), 0));
+        mockMvc.perform(get("/api/orders/{id}", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[1].variantSizeSnapshot").value("M"))
+            .andExpect(jsonPath("$.items[1].variantColorSnapshot").value("Blue"))
+            .andExpect(jsonPath("$.items[1].unitPriceSnapshot").value(14.00));
+        mockMvc.perform(post("/api/orders/{id}/cancel", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk());
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(2);
+        assertThat(productService.getProductById(variant.id()).stockQuantity()).isEqualTo(2);
+        assertThat(productService.getProductById(second.id()).stockQuantity()).isEqualTo(1);
     }
 
     private ProductResponseDTO createProduct(int stock) {

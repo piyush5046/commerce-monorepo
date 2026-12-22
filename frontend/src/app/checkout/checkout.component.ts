@@ -37,7 +37,7 @@ import { ShippingAddressService } from '../services/shipping-address.service';
             @for (item of cart.items(); track item.productId) {
               <tr>
                 <td>{{ item.sku }}</td>
-                <td>{{ item.name }}</td>
+                <td>{{ item.name }} @if (item.size) { Size: {{ item.size }} } @if (item.color) { Color: {{ item.color }} }</td>
                 <td>{{ item.price | currency }}</td>
                 <td>
                   <input

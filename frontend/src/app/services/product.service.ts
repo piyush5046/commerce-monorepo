@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { Product, ProductRequest, ProductSearchFilters, ProductSearchPage } from '../models/product.model';
+import { Product, ProductRequest, ProductSearchFilters, ProductSearchPage, ProductVariantRequest } from '../models/product.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProductService {
@@ -15,6 +15,18 @@ export class ProductService {
 
   getProduct(id: number): Observable<Product> {
     return this.http.get<Product>(`${this.apiUrl}/${id}`);
+  }
+
+  getVariants(id: number): Observable<Product[]> {
+    return this.http.get<Product[]>(`${this.apiUrl}/${id}/variants`);
+  }
+
+  createVariant(id: number, payload: ProductVariantRequest): Observable<Product> {
+    return this.http.post<Product>(`${this.apiUrl}/${id}/variants`, payload);
+  }
+
+  updateVariant(id: number, variantId: number, payload: ProductVariantRequest): Observable<Product> {
+    return this.http.put<Product>(`${this.apiUrl}/${id}/variants/${variantId}`, payload);
   }
 
   searchProducts(filters: ProductSearchFilters): Observable<ProductSearchPage> {

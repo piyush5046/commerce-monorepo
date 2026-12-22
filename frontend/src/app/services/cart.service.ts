@@ -78,6 +78,8 @@ export class CartService {
         price: product.price,
         quantity: 1,
         availableStock: product.stockQuantity,
+        size: product.variantSize,
+        color: product.variantColor,
       });
     }
     this.saveGuestCart(current);
@@ -494,6 +496,8 @@ export class CartService {
         price: item.unitPrice,
         quantity: item.quantity,
         availableStock: item.availableStock,
+        size: item.variantSize,
+        color: item.variantColor,
       })),
     );
   }

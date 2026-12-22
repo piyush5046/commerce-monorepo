@@ -6,6 +6,8 @@ export interface CartApiItem {
   availableStock: number;
   quantity: number;
   lineTotal: number;
+  variantSize?: string | null;
+  variantColor?: string | null;
 }
 
 export interface CartApiResponse {

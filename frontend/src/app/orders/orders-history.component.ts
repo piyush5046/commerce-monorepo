@@ -49,9 +49,11 @@ import { ProductReviewService } from '../services/product-review.service';
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
               <ul>
-                @for (item of order.items; track item.productId) {
+                @for (item of order.items; track item.id) {
                   <li>
                     {{ item.skuSnapshot }} × {{ item.quantity }} @ {{ item.unitPriceSnapshot | currency }}
+                    @if (item.variantSizeSnapshot) { Size: {{ item.variantSizeSnapshot }} }
+                    @if (item.variantColorSnapshot) { Color: {{ item.variantColorSnapshot }} }
                     @if (order.status === 'DELIVERED') {
                       @if (item.reviewSubmitted) {
                         <br /><small>Review submitted</small>

@@ -1,7 +1,7 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Observable, Subscription } from 'rxjs';
+import { Observable, Subscription, of, switchMap } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { ProductService } from '../services/product.service';
@@ -32,17 +32,34 @@ import { ProductReviewsResponse } from '../models/product-review.model';
         } @else {
           <p>No product image available.</p>
         }
-        <p>SKU: {{ item.sku }}</p>
+        @if (variantsError()) {
+          <p role="alert">{{ variantsError() }}</p>
+          <button type="button" (click)="loadVariants(item.id)">Retry options</button>
+        }
+        @if (variants().length > 1) {
+          <label>
+            Choose an option
+            <select [value]="selectedVariant()?.id" (change)="selectVariant($event)">
+              @for (variant of variants(); track variant.id) {
+                <option [value]="variant.id">{{ variantLabel(variant) }} — {{ variant.price | currency }}
+                  {{ variant.stockQuantity > 0 ? '' : '(out of stock)' }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (selectedVariant(); as selected) {
+        <p>SKU: {{ selected.sku }}</p>
         @if (item.category; as category) {
           <p>Category: {{ category.name }}</p>
         }
         <p style="white-space:pre-line;">{{ item.description || 'No description available.' }}</p>
-        <p><strong>{{ item.price | currency }}</strong></p>
-        <p>{{ item.stockQuantity > 0 ? 'In stock (' + item.stockQuantity + ')' : 'Out of stock' }}</p>
+        <p><strong>{{ selected.price | currency }}</strong></p>
+        <p>{{ selected.stockQuantity > 0 ? 'In stock (' + selected.stockQuantity + ')' : 'Out of stock' }}</p>
         <p>Rating: {{ item.averageRating | number:'1.1-1' }} / 5 ({{ item.reviewCount }} reviews)</p>
         <button type="button"
-          [disabled]="item.stockQuantity <= 0 || cart.loading() || cart.syncing() || cart.updating()"
-          (click)="cart.addProduct(item)">Add to Cart</button>
+          [disabled]="selected.stockQuantity <= 0 || variantsLoading() || !!variantsError() || cart.loading() || cart.syncing() || cart.updating()"
+          (click)="cart.addProduct(selected)">Add to Cart</button>
+        }
         @if (auth.isAuthenticated()) {
           <button type="button" [disabled]="wishlist.loading() || wishlistPending()"
             (click)="toggleWishlist(item.id)">
@@ -55,6 +72,32 @@ import { ProductReviewsResponse } from '../models/product-review.model';
           <p role="alert">{{ wishlist.errorMessage() }}</p>
         }
       </article>
+      @if (auth.isAdmin()) {
+        <section aria-label="Manage product options">
+          <h3>Manage options</h3>
+          <p>The existing product is the default option. Edit it from the catalog.</p>
+          @for (variant of variants(); track variant.id) {
+            @if (variant.parentProductId) {
+              <p>{{ variantLabel(variant) }} ({{ variant.sku }})
+                <button type="button" (click)="editingVariant.set(variant)">Edit option</button>
+              </p>
+            }
+          }
+          <form #variantForm (submit)="$event.preventDefault(); saveVariant(variantForm, sku.value, size.value, color.value, price.value, stock.value)">
+            <h4>{{ editingVariant() ? 'Edit option' : 'Add option' }}</h4>
+            <label>SKU <input #sku required maxlength="64" [value]="editingVariant()?.sku ?? ''" /></label>
+            <label>Size <input #size maxlength="64" [value]="editingVariant()?.variantSize ?? ''" /></label>
+            <label>Color <input #color maxlength="64" [value]="editingVariant()?.variantColor ?? ''" /></label>
+            <label>Price <input #price required type="number" min="0" step="0.01" [value]="editingVariant()?.price ?? ''" /></label>
+            <label>Stock <input #stock required type="number" min="0" step="1" [value]="editingVariant()?.stockQuantity ?? ''" /></label>
+            <button type="submit" [disabled]="variantSaving() || variantsLoading() || !!variantsError()">Save option</button>
+            @if (editingVariant()) {
+              <button type="button" (click)="editingVariant.set(null)">Cancel edit</button>
+            }
+          </form>
+          @if (variantSaveError()) { <p role="alert">{{ variantSaveError() }}</p> }
+        </section>
+      }
       <section aria-label="Product reviews">
         <h3>Customer reviews</h3>
         @if (reviewsLoading()) {
@@ -97,10 +140,20 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly reviewsLoading = signal(false);
   readonly reviewsError = signal<string | null>(null);
   readonly wishlistPending = signal(false);
+  readonly variants = signal<Product[]>([]);
+  readonly selectedVariant = signal<Product | null>(null);
+  readonly variantsLoading = signal(false);
+  readonly variantsError = signal<string | null>(null);
+  readonly editingVariant = signal<Product | null>(null);
+  readonly variantSaving = signal(false);
+  readonly variantSaveError = signal<string | null>(null);
   productId: number | null = null;
   private routeSubscription: Subscription | null = null;
   private productSubscription: Subscription | null = null;
   private reviewSubscription: Subscription | null = null;
+  private variantsSubscription: Subscription | null = null;
+  private variantSaveSubscription: Subscription | null = null;
+  private preferredVariantId: number | null = null;
 
   ngOnInit(): void {
     this.routeSubscription = this.route.paramMap.subscribe((params) => {
@@ -109,6 +162,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
       if (!/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(id)) {
         this.productSubscription?.unsubscribe();
         this.reviewSubscription?.unsubscribe();
+        this.variantsSubscription?.unsubscribe();
+        this.variantSaveSubscription?.unsubscribe();
         this.productId = null;
         this.product.set(null);
         this.loading.set(false);
@@ -123,26 +178,103 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.routeSubscription?.unsubscribe();
     this.productSubscription?.unsubscribe();
     this.reviewSubscription?.unsubscribe();
+    this.variantsSubscription?.unsubscribe();
+    this.variantSaveSubscription?.unsubscribe();
   }
 
   loadProduct(id: number): void {
     this.productSubscription?.unsubscribe();
     this.reviewSubscription?.unsubscribe();
+    this.variantsSubscription?.unsubscribe();
+    this.variantSaveSubscription?.unsubscribe();
     this.productId = id;
+    this.preferredVariantId = id;
     this.product.set(null);
+    this.variants.set([]);
+    this.selectedVariant.set(null);
+    this.editingVariant.set(null);
+    this.variantSaving.set(false);
+    this.variantSaveError.set(null);
+    this.variantsError.set(null);
+    this.variantsLoading.set(false);
     this.reviewPage.set(null);
     this.errorMessage.set(null);
     this.imageFailed.set(false);
     this.loading.set(true);
-    this.productSubscription = this.productService.getProduct(id).subscribe({
+    this.productSubscription = this.productService.getProduct(id).pipe(
+      switchMap((product) => product.parentProductId
+        ? this.productService.getProduct(product.parentProductId)
+        : of(product)),
+    ).subscribe({
       next: (product) => {
+        this.productId = product.id;
         this.product.set(product);
+        this.selectedVariant.set(product);
+        this.variants.set([product]);
         this.loading.set(false);
-        this.loadReviews(id);
+        this.loadReviews(product.id);
+        if (product.hasVariants || this.auth.isAdmin()) this.loadVariants(product.id);
       },
       error: (error) => {
         this.loading.set(false);
         this.errorMessage.set(error.status === 404 ? 'Product not found.' : 'Could not load product.');
+      },
+    });
+  }
+
+  loadVariants(id: number): void {
+    this.variantsSubscription?.unsubscribe();
+    this.variantsLoading.set(true);
+    this.variantsError.set(null);
+    this.variantsSubscription = this.productService.getVariants(id).subscribe({
+      next: (variants) => {
+        this.variants.set(variants);
+        const selectedId = this.preferredVariantId ?? this.selectedVariant()?.id;
+        this.preferredVariantId = null;
+        this.selectedVariant.set(variants.find((variant) => variant.id === selectedId) ?? variants[0] ?? null);
+        this.variantsLoading.set(false);
+      },
+      error: () => {
+        this.variantsLoading.set(false);
+        this.variantsError.set('Could not load product options.');
+      },
+    });
+  }
+
+  selectVariant(event: Event): void {
+    const id = Number((event.target as HTMLSelectElement).value);
+    this.selectedVariant.set(this.variants().find((variant) => variant.id === id) ?? null);
+  }
+
+  variantLabel(variant: Product): string {
+    return [variant.variantSize && `Size: ${variant.variantSize}`, variant.variantColor && `Color: ${variant.variantColor}`]
+      .filter(Boolean).join(', ') || 'Default';
+  }
+
+  saveVariant(form: HTMLFormElement, sku: string, size: string, color: string, price: string, stock: string): void {
+    const id = this.productId;
+    if (id === null || this.variantSaving()) return;
+    if (!size.trim() && !color.trim()) {
+      this.variantSaveError.set('Enter a size or color.');
+      return;
+    }
+    this.variantSaving.set(true);
+    this.variantSaveError.set(null);
+    const payload = { sku: sku.trim(), size: size.trim(), color: color.trim(), price: Number(price), stockQuantity: Number(stock) };
+    const editing = this.editingVariant();
+    const request = editing
+      ? this.productService.updateVariant(id, editing.id, payload)
+      : this.productService.createVariant(id, payload);
+    this.variantSaveSubscription = request.subscribe({
+      next: () => {
+        this.variantSaving.set(false);
+        this.editingVariant.set(null);
+        form.reset();
+        this.loadVariants(id);
+      },
+      error: (error) => {
+        this.variantSaving.set(false);
+        this.variantSaveError.set(error.error?.message || 'Could not save product option.');
       },
     });
   }

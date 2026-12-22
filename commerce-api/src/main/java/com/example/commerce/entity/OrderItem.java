@@ -33,6 +33,12 @@ public class OrderItem {
     @Column(name = "product_name_snapshot", nullable = false)
     private String productNameSnapshot;
 
+    @Column(name = "variant_size_snapshot", length = 64)
+    private String variantSizeSnapshot;
+
+    @Column(name = "variant_color_snapshot", length = 64)
+    private String variantColorSnapshot;
+
     @Column(nullable = false)
     private int quantity;
 
@@ -56,6 +62,10 @@ public class OrderItem {
 
     public String getProductNameSnapshot() { return productNameSnapshot; }
     public void setProductNameSnapshot(String productNameSnapshot) { this.productNameSnapshot = productNameSnapshot; }
+    public String getVariantSizeSnapshot() { return variantSizeSnapshot; }
+    public void setVariantSizeSnapshot(String variantSizeSnapshot) { this.variantSizeSnapshot = variantSizeSnapshot; }
+    public String getVariantColorSnapshot() { return variantColorSnapshot; }
+    public void setVariantColorSnapshot(String variantColorSnapshot) { this.variantColorSnapshot = variantColorSnapshot; }
 
     public int getQuantity() { return quantity; }
     public void setQuantity(int quantity) { this.quantity = quantity; }

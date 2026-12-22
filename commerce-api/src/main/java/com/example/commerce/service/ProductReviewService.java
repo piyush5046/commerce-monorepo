@@ -52,11 +52,11 @@ public class ProductReviewService {
     }
 
     public ProductReviewsResponseDTO getApprovedReviews(Long productId) {
-        if (!productRepository.existsById(productId)) {
-            throw new ResourceNotFoundException("Product not found with id: " + productId);
-        }
+        var product = productRepository.findById(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        Long rootId = product.getParentProduct() == null ? productId : product.getParentProduct().getId();
         var page = reviewRepository.findByProductIdAndStatusOrderByCreatedAtDescIdDesc(
-            productId,
+            rootId,
             ProductReviewStatus.APPROVED,
             PageRequest.of(0, PUBLIC_PAGE_SIZE)
         );
@@ -78,7 +78,12 @@ public class ProductReviewService {
         OrderItem orderItem = orderItemRepository.findByIdForUpdate(request.orderItemId())
             .orElseThrow(() -> new ResourceNotFoundException("Purchased order item not found."));
 
-        if (!orderItem.getProduct().getId().equals(productId)) {
+        var purchasedProduct = orderItem.getProduct();
+        Long purchasedRootId = purchasedProduct.getParentProduct() == null
+            ? purchasedProduct.getId() : purchasedProduct.getParentProduct().getId();
+        Long rootId = product.getParentProduct() == null ? productId : product.getParentProduct().getId();
+        if (!purchasedRootId.equals(rootId)
+            || (product.getParentProduct() != null && !purchasedProduct.getId().equals(productId))) {
             throw new ResourceNotFoundException("Purchased order item not found for this product.");
         }
         if (!orderItem.getOrder().getUser().getId().equals(user.getId())) {
@@ -93,7 +98,7 @@ public class ProductReviewService {
         }
 
         ProductReview review = new ProductReview();
-        review.setProduct(product);
+        review.setProduct(product.getParentProduct() == null ? product : product.getParentProduct());
         review.setOrderItem(orderItem);
         review.setUser(user);
         review.setRating(request.rating());

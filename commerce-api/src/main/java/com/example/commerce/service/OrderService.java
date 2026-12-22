@@ -213,13 +213,15 @@ public class OrderService {
         order.setShippingAddress(new ShippingAddressSnapshot(address));
 
         Map<Long, Product> productsById = new LinkedHashMap<>();
+        Map<Long, String> productNamesById = new LinkedHashMap<>();
         BigDecimal total = BigDecimal.ZERO;
-        for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
-            Long productId = entry.getKey();
-            int qty = entry.getValue();
-            Product product = productRepository.findById(productId)
+        for (Long productId : requestedQtyByProduct.keySet().stream().sorted().toList()) {
+            int qty = requestedQtyByProduct.get(productId);
+            Product product = productRepository.findByIdForUpdate(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
             productsById.put(productId, product);
+            productNamesById.put(productId, product.getParentProduct() == null
+                ? product.getName() : product.getParentProduct().getName());
             total = total.add(product.getPrice().multiply(BigDecimal.valueOf(qty)));
         }
 
@@ -249,7 +251,9 @@ public class OrderService {
             OrderItem orderItem = new OrderItem();
             orderItem.setProduct(product);
             orderItem.setSkuSnapshot(product.getSku());
-            orderItem.setProductNameSnapshot(product.getName());
+            orderItem.setProductNameSnapshot(productNamesById.get(productId));
+            orderItem.setVariantSizeSnapshot(product.getVariantSize());
+            orderItem.setVariantColorSnapshot(product.getVariantColor());
             orderItem.setQuantity(qty);
             orderItem.setUnitPriceSnapshot(unitPrice);
             orderItem.setLineTotal(lineTotal);
@@ -520,7 +524,9 @@ public class OrderService {
                 i.getQuantity(),
                 i.getUnitPriceSnapshot(),
                 i.getLineTotal(),
-                reviewedOrderItemIds.contains(i.getId())
+                reviewedOrderItemIds.contains(i.getId()),
+                i.getVariantSizeSnapshot(),
+                i.getVariantColorSnapshot()
             ))
             .toList();
 

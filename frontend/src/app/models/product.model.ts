@@ -11,6 +11,19 @@ export interface Product {
   description: string | null;
   imageUrl: string | null;
   category: Category | null;
+  parentProductId?: number | null;
+  variantSize?: string | null;
+  variantColor?: string | null;
+  hasVariants?: boolean;
+  totalStock?: number;
+}
+
+export interface ProductVariantRequest {
+  sku: string;
+  size: string;
+  color: string;
+  price: number;
+  stockQuantity: number;
 }
 
 export interface ProductRequest {

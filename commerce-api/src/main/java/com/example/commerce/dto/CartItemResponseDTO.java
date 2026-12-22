@@ -9,5 +9,7 @@ public record CartItemResponseDTO(
     BigDecimal unitPrice,
     int availableStock,
     int quantity,
-    BigDecimal lineTotal
+    BigDecimal lineTotal,
+    String variantSize,
+    String variantColor
 ) {}

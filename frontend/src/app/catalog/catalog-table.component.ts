@@ -82,8 +82,8 @@ import { CategoryService } from '../services/category.service';
         <select #sort>
           <option value="name_asc">Name: A to Z</option>
           <option value="name_desc">Name: Z to A</option>
-          <option value="price_asc">Price: low to high</option>
-          <option value="price_desc">Price: high to low</option>
+          <option value="price_asc">Default price: low to high</option>
+          <option value="price_desc">Default price: high to low</option>
         </select>
       </label>
       <button type="submit">Search</button>
@@ -110,7 +110,7 @@ import { CategoryService } from '../services/category.service';
           <tr>
             <td>{{ product.sku }}</td>
             <td><a [routerLink]="['/products', product.id]">{{ product.name }}</a></td>
-            <td>{{ product.price | currency }}</td>
+            <td>{{ product.price | currency }} @if (product.hasVariants) { (default option) }</td>
             <td>
               <strong>{{ product.averageRating | number:'1.1-1' }} / 5</strong>
               <span> ({{ product.reviewCount }})</span>
@@ -141,8 +141,11 @@ import { CategoryService } from '../services/category.service';
                 }
               }
             </td>
-            <td>{{ product.stockQuantity }}</td>
+            <td>{{ product.totalStock ?? product.stockQuantity }}</td>
             <td style="display:flex; gap:6px;">
+              @if (product.hasVariants) {
+                <a [routerLink]="['/products', product.id]">Choose options</a>
+              } @else {
               <button
                 type="button"
                 [disabled]="
@@ -152,6 +155,7 @@ import { CategoryService } from '../services/category.service';
               >
                 Add to Cart
               </button>
+              }
               @if (auth.isAuthenticated()) {
                 <button
                   type="button"
@@ -160,7 +164,7 @@ import { CategoryService } from '../services/category.service';
                 >
                   {{ wishlist.isSaved(product.id) ? 'Remove Wishlist' : 'Save to Wishlist' }}
                 </button>
-                @if (product.stockQuantity === 0) {
+                @if ((product.totalStock ?? product.stockQuantity) === 0) {
                   <button
                     type="button"
                     [disabled]="wishlist.loading() || wishlistActionId() === product.id"
@@ -175,7 +179,7 @@ import { CategoryService } from '../services/category.service';
                     }}
                   </button>
                 }
-              } @else if (product.stockQuantity === 0) {
+              } @else if ((product.totalStock ?? product.stockQuantity) === 0) {
                 <a routerLink="/login">Sign in for a restock alert</a>
               }
               @if (auth.isAdmin()) {

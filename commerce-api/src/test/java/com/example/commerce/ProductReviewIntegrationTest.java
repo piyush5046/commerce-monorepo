@@ -3,6 +3,7 @@ package com.example.commerce;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,12 +12,14 @@ import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
+import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -45,6 +48,7 @@ class ProductReviewIntegrationTest {
     @Autowired ProductRepository productRepository;
     @Autowired UserRepository userRepository;
     @Autowired JwtService jwtService;
+    @Autowired ProductService productService;
 
     @Test
     void shouldRequireDeliveredOwnershipAndAdminApprovalBeforePublishingReview() throws Exception {
@@ -160,6 +164,75 @@ class ProductReviewIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.averageRating").value(0.0))
             .andExpect(jsonPath("$.reviewCount").value(0));
+    }
+
+    @Test
+    void approvedVariantReviewsAppearOnParentProduct() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product root = createProduct();
+        var variant = productService.createVariant(root.getId(), new ProductVariantRequestDTO(
+            "REVIEW-VARIANT-" + UUID.randomUUID(), "M", "Blue", new BigDecimal("15.00"), 2));
+        OrderResponseDTO order = createOrder(customer, variant.id());
+        mockMvc.perform(post("/api/orders/{id}/payments", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"MOCK_SUCCESS\"}"))
+            .andExpect(status().isOk());
+        String admin = createAdminToken();
+        markDelivered(order.id(), admin);
+        MvcResult result = mockMvc.perform(post("/api/products/{id}/reviews", variant.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reviewPayload(order.items().getFirst().id(), 5, "Great option")))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.productId").value(root.getId()))
+            .andReturn();
+        long reviewId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(patch("/api/reviews/{id}", reviewId)
+                .header("Authorization", bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVE\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/products/{id}/reviews", root.getId()))
+            .andExpect(jsonPath("$.totalReviews").value(1));
+        mockMvc.perform(get("/api/products/{id}", root.getId()))
+            .andExpect(jsonPath("$.reviewCount").value(1));
+    }
+
+    @Test
+    void variantMutationRequiresAdminAndValidUniqueOptions() throws Exception {
+        Product root = createProduct();
+        AuthResponseDTO customer = registerUser();
+        String payload = "{\"sku\":\"ADMIN-VARIANT\",\"size\":\"M\",\"color\":\"Blue\",\"price\":15.00,\"stockQuantity\":3}";
+        mockMvc.perform(post("/api/products/{id}/variants", root.getId())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON).content(payload))
+            .andExpect(status().isForbidden());
+        String admin = createAdminToken();
+        MvcResult result = mockMvc.perform(post("/api/products/{id}/variants", root.getId())
+                .header("Authorization", bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON).content(payload))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.variantSize").value("M"))
+            .andReturn();
+        long id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(post("/api/products/{id}/variants", root.getId())
+                .header("Authorization", bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sku\":\"OTHER\",\"size\":\" m \",\"color\":\"blue\",\"price\":10,\"stockQuantity\":1}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/products/{id}/variants/{variantId}", root.getId(), id)
+                .header("Authorization", bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sku\":\"ADMIN-VARIANT\",\"size\":\"L\",\"price\":15.00}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/products/{id}/variants/{variantId}", root.getId(), id)
+                .header("Authorization", bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sku\":\"ADMIN-VARIANT\",\"size\":\"L\",\"price\":15.00,\"stockQuantity\":4}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.variantSize").value("L"))
+            .andExpect(jsonPath("$.stockQuantity").value(4));
     }
 
     private AuthResponseDTO registerUser() throws Exception {

@@ -127,8 +127,7 @@ public class NotificationOutboxService {
             eventKey,
             subscription.getUser().getEmail(),
             product.getName() + " is back in stock",
-            product.getName() + " (" + product.getSku() + ") is back in stock.\n"
-                + "Price: " + currency + " " + product.getPrice().toPlainString() + "."
+            product.getName() + " is back in stock. Visit the product page to see available options and prices."
         );
     }
 

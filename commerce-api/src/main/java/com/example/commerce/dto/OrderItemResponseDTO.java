@@ -10,5 +10,7 @@ public record OrderItemResponseDTO(
     int quantity,
     BigDecimal unitPriceSnapshot,
     BigDecimal lineTotal,
-    boolean reviewSubmitted
+    boolean reviewSubmitted,
+    String variantSizeSnapshot,
+    String variantColorSnapshot
 ) {}

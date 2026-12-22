@@ -30,6 +30,22 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     boolean existsBySku(String sku);
     boolean existsBySkuAndIdNot(String sku, Long id);
+    boolean existsByParentProductIdAndVariantKeyAndIdNot(Long parentId, String key, Long id);
+    boolean existsByParentProductIdAndVariantKey(Long parentId, String key);
+    List<Product> findByParentProductIdOrderById(Long parentId);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select p from Product p where p.parentProduct.id = :parentId and p.stockQuantity > 0")
+    List<Product> findAvailableVariantsForUpdate(@Param("parentId") Long parentId);
+
+    @EntityGraph(attributePaths = "category")
+    List<Product> findByParentProductIsNull();
+
+    @Query("""
+        select p.parentProduct.id, count(p), sum(p.stockQuantity)
+        from Product p where p.parentProduct.id in :ids group by p.parentProduct.id
+        """)
+    List<Object[]> summarizeVariants(@Param("ids") List<Long> ids);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select product from Product product where product.id = :productId")

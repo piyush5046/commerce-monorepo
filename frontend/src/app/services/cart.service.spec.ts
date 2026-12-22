@@ -179,6 +179,36 @@ describe('CartService', () => {
     expect(cart.syncNotice()).toContain('reduced to match current stock');
   });
 
+  it('merges a guest option without combining it with the default product', () => {
+    localStorage.setItem(AUTH_KEY, JSON.stringify({
+      token: 'test-token', email: 'cart@example.com', role: 'CUSTOMER',
+    }));
+    localStorage.setItem(CART_KEY, JSON.stringify([
+      { productId: 2, sku: 'BLUE', name: 'Shirt', price: 20, quantity: 1, size: 'M', color: 'Blue' },
+    ]));
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
+    const cart = TestBed.inject(CartService);
+    TestBed.flushEffects();
+    const defaultItem = {
+      productId: 1, sku: 'DEFAULT', productName: 'Shirt', unitPrice: 10,
+      availableStock: 5, quantity: 1, lineTotal: 10,
+    };
+    const variantItem = {
+      productId: 2, sku: 'BLUE', productName: 'Shirt', unitPrice: 20,
+      availableStock: 2, quantity: 1, lineTotal: 20, variantSize: 'M', variantColor: 'Blue',
+    };
+    http.expectOne(`${environment.apiBaseUrl}/cart`).flush(apiCart([defaultItem]));
+    http.expectOne(`${environment.apiBaseUrl}/products/2`).flush({ id: 2, stockQuantity: 2 });
+    const add = http.expectOne(`${environment.apiBaseUrl}/cart/items/2`);
+    expect(add.request.body).toEqual({ quantity: 1 });
+    add.flush(apiCart([defaultItem, variantItem]));
+    http.expectOne(`${environment.apiBaseUrl}/cart`).flush(apiCart([defaultItem, variantItem]));
+    expect(cart.items().map((item) => [item.productId, item.size, item.color])).toEqual([
+      [1, undefined, undefined], [2, 'M', 'Blue'],
+    ]);
+  });
+
   it('retries a partially completed guest merge without adding completed items twice', () => {
     localStorage.setItem(
       AUTH_KEY,
