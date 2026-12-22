@@ -44,11 +44,13 @@ public class EmailNotificationDispatcher {
 
             try {
                 send(entry);
-                if (!outboxService.markSent(entry.getId(), Instant.now())) {
+                if (!outboxService.markSent(entry, Instant.now())) {
                     logger.warn("Email notification {} was sent but its outbox claim was lost", entry.getId());
                 }
             } catch (MailException ex) {
-                outboxService.recordFailure(entry.getId(), ex.getClass().getSimpleName(), Instant.now());
+                if (!outboxService.recordFailure(entry, ex.getClass().getSimpleName(), Instant.now())) {
+                    logger.warn("Email notification {} failed but its outbox claim was lost", entry.getId());
+                }
                 logger.warn(
                     "Email notification {} delivery attempt failed ({})",
                     entry.getId(),

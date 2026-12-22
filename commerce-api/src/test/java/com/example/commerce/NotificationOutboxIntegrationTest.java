@@ -68,20 +68,21 @@ class NotificationOutboxIntegrationTest {
         assertThat(claimed.getAttempts()).isEqualTo(1);
         assertThat(claimed.getStatus()).isEqualTo(NotificationOutboxStatus.PROCESSING);
 
-        outboxService.recordFailure(entry.getId(), "MailSendException", firstAttempt);
+        assertThat(outboxService.recordFailure(claimed, "MailSendException", firstAttempt)).isTrue();
         var retry = outboxRepository.findById(entry.getId()).orElseThrow();
         assertThat(retry.getStatus()).isEqualTo(NotificationOutboxStatus.PENDING);
         assertThat(retry.getNextAttemptAt()).isEqualTo(firstAttempt.plusSeconds(30));
         assertThat(outboxService.findDueIds(firstAttempt.plusSeconds(29))).doesNotContain(entry.getId());
 
         Instant retryTime = retry.getNextAttemptAt();
-        assertThat(outboxService.claim(
+        var retryClaim = outboxService.claim(
             entry.getId(),
             retryTime,
             retryTime.plus(5, ChronoUnit.MINUTES)
-        )).isPresent();
-        assertThat(outboxService.markSent(entry.getId(), retryTime)).isTrue();
+        ).orElseThrow();
+        assertThat(outboxService.markSent(retryClaim, retryTime)).isTrue();
         assertThat(outboxRepository.findById(entry.getId()).orElseThrow().getStatus())
             .isEqualTo(NotificationOutboxStatus.SENT);
     }
+
 }

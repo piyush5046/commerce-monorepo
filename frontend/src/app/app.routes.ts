@@ -16,6 +16,7 @@ import { AdminInventoryComponent } from './catalog/admin-inventory.component';
 import { AdminSalesComponent } from './orders/admin-sales.component';
 import { AdminInventoryHistoryComponent } from './catalog/admin-inventory-history.component';
 import { OrderReceiptComponent } from './orders/order-receipt.component';
+import { AdminNotificationsComponent } from './orders/admin-notifications.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -33,5 +34,6 @@ export const routes: Routes = [
   { path: 'admin/inventory', component: AdminInventoryComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory/history', component: AdminInventoryHistoryComponent, canActivate: [adminGuard] },
   { path: 'admin/sales', component: AdminSalesComponent, canActivate: [adminGuard] },
+  { path: 'admin/notifications', component: AdminNotificationsComponent, canActivate: [adminGuard] },
   { path: '**', redirectTo: '' },
 ];
