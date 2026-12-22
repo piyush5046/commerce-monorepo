@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { InventoryItem, InventoryPage, InventoryStatus, Product, ProductRequest, ProductSearchFilters, ProductSearchPage, ProductVariantRequest } from '../models/product.model';
+import { InventoryItem, InventoryMovementPage, InventoryPage, InventoryStatus, Product, ProductRequest, ProductSearchFilters, ProductSearchPage, ProductVariantRequest } from '../models/product.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProductService {
@@ -14,6 +14,12 @@ export class ProductService {
     const params = new HttpParams().set('status', status).set('threshold', threshold).set('q', q)
       .set('page', page).set('size', 20);
     return this.http.get<InventoryPage>(this.inventoryUrl, { params });
+  }
+
+  getInventoryMovements(productId: number | null, page: number): Observable<InventoryMovementPage> {
+    let params = new HttpParams().set('page', page).set('size', 20);
+    if (productId !== null) params = params.set('productId', productId);
+    return this.http.get<InventoryMovementPage>(`${this.inventoryUrl}/movements`, { params });
   }
 
   updateStock(id: number, expectedStock: number, stockQuantity: number): Observable<InventoryItem> {

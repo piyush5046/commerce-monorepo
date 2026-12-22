@@ -28,6 +28,8 @@ import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
+import com.example.commerce.repository.InventoryMovementRepository;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.security.JwtService;
 import com.stripe.Stripe;
 import com.stripe.net.Webhook;
@@ -41,6 +43,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +71,7 @@ class ReturnRequestIntegrationTest {
     @Autowired NotificationOutboxRepository notificationOutboxRepository;
     @Autowired UserRepository userRepository;
     @Autowired JwtService jwtService;
+    @Autowired InventoryMovementRepository movements;
 
     @Test
     void shouldRestockAndRefundOnlyAfterInspectionAndKeepInspectionIdempotent() throws Exception {
@@ -112,6 +117,14 @@ class ReturnRequestIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("REFUNDED"));
         assertStock(product.getId(), 2);
+        var history = movements.findByProductId(product.getId(), PageRequest.of(0, 10, Sort.by("id"))).getContent();
+        assertThat(history).hasSize(2);
+        assertThat(history.get(0).getReason()).isEqualTo(InventoryMovementReason.ORDER_PLACED);
+        assertThat(history.get(1).getReason()).isEqualTo(InventoryMovementReason.RETURN_RECEIVED);
+        assertThat(history.get(1).getPreviousStock()).isEqualTo(1);
+        assertThat(history.get(1).getNewStock()).isEqualTo(2);
+        assertThat(history.get(1).getOrderId()).isEqualTo(order.id());
+        assertThat(history.get(1).getActor()).isEqualTo(jwtService.parseClaims(adminToken).getSubject());
         Payment refundedPayment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
             .orElseThrow();
         assertThat(refundedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
@@ -124,6 +137,7 @@ class ReturnRequestIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("REFUNDED"));
         assertStock(product.getId(), 2);
+        assertThat(movements.findByProductId(product.getId(), PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
         mockMvc.perform(get("/api/orders/{id}", order.id())
                 .header("Authorization", bearer(customer.token())))
             .andExpect(status().isOk())

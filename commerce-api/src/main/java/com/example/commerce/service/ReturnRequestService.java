@@ -4,6 +4,7 @@ import com.example.commerce.dto.CreateReturnRequestDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.UpdateReturnRequestDTO;
 import com.example.commerce.entity.Order;
+import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.Payment;
@@ -15,7 +16,6 @@ import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.PaymentRepository;
-import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -32,22 +32,22 @@ public class ReturnRequestService {
     private final OrderRepository orderRepository;
     private final OrderReturnRepository returnRepository;
     private final PaymentRepository paymentRepository;
-    private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final PaymentService paymentService;
     private final NotificationOutboxService notificationOutboxService;
     private final StockAlertService stockAlertService;
+    private final InventoryMovementService movements;
     private final int returnWindowDays;
 
     public ReturnRequestService(
         OrderRepository orderRepository,
         OrderReturnRepository returnRepository,
         PaymentRepository paymentRepository,
-        ProductRepository productRepository,
         UserRepository userRepository,
         PaymentService paymentService,
         NotificationOutboxService notificationOutboxService,
         StockAlertService stockAlertService,
+        InventoryMovementService movements,
         @Value("${app.returns.window-days:8}") int returnWindowDays
     ) {
         if (returnWindowDays < 1) {
@@ -56,11 +56,11 @@ public class ReturnRequestService {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
         this.paymentRepository = paymentRepository;
-        this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.paymentService = paymentService;
         this.notificationOutboxService = notificationOutboxService;
         this.stockAlertService = stockAlertService;
+        this.movements = movements;
         this.returnWindowDays = returnWindowDays;
     }
 
@@ -187,7 +187,8 @@ public class ReturnRequestService {
             .map(item -> java.util.Map.entry(item.getProduct().getId(), item.getQuantity()))
             .sorted(java.util.Map.Entry.comparingByKey()).toList();
         for (var item : items) {
-            productRepository.restoreStock(item.getKey(), item.getValue());
+            movements.restore(item.getKey(), item.getValue(), InventoryMovementReason.RETURN_RECEIVED, order,
+                InventoryMovementService.actor(auth));
             stockAlertService.notifyBackInStock(item.getKey());
         }
 

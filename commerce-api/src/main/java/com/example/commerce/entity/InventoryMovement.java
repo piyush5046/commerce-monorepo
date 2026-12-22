@@ -1,0 +1,71 @@
+package com.example.commerce.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import java.time.Instant;
+
+@Entity
+@Table(name = "inventory_movements")
+public class InventoryMovement {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(name = "product_id", nullable = false)
+    private Long productId;
+    @Column(nullable = false, length = 64)
+    private String sku;
+    @Column(name = "product_name", nullable = false)
+    private String productName;
+    @Column(name = "previous_stock", nullable = false)
+    private int previousStock;
+    @Column(name = "new_stock", nullable = false)
+    private int newStock;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private InventoryMovementReason reason;
+    @Column(name = "order_id")
+    private Long orderId;
+    @Column(name = "order_number", length = 40)
+    private String orderNumber;
+    @Column(length = 255)
+    private String actor;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    protected InventoryMovement() {}
+
+    public InventoryMovement(Long productId, String sku, String productName, int previousStock, int newStock,
+        InventoryMovementReason reason, Long orderId, String orderNumber, String actor) {
+        this.productId = productId;
+        this.sku = sku;
+        this.productName = productName;
+        this.previousStock = previousStock;
+        this.newStock = newStock;
+        this.reason = reason;
+        this.orderId = orderId;
+        this.orderNumber = orderNumber;
+        this.actor = actor;
+    }
+
+    @PrePersist
+    void onCreate() { createdAt = Instant.now(); }
+
+    public Long getId() { return id; }
+    public Long getProductId() { return productId; }
+    public String getSku() { return sku; }
+    public String getProductName() { return productName; }
+    public int getPreviousStock() { return previousStock; }
+    public int getNewStock() { return newStock; }
+    public InventoryMovementReason getReason() { return reason; }
+    public Long getOrderId() { return orderId; }
+    public String getOrderNumber() { return orderNumber; }
+    public String getActor() { return actor; }
+    public Instant getCreatedAt() { return createdAt; }
+}

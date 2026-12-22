@@ -187,7 +187,7 @@ public class PaymentService {
             if (event.status() == PaymentStatus.FAILED
                 && (payment.getOrder().getStatus() == OrderStatus.PENDING
                     || payment.getOrder().getStatus() == OrderStatus.CONFIRMED)) {
-                cancellationFinalizer.cancelAndRestoreStock(payment.getOrder().getId());
+                cancellationFinalizer.cancelAndRestoreStock(payment.getOrder().getId(), null);
             }
         }
     }
@@ -268,7 +268,7 @@ public class PaymentService {
         Order order = payment.getOrder();
         if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED) {
             if (event.status() == PaymentStatus.REFUNDED) {
-                cancellationFinalizer.cancelAndRestoreStock(order.getId());
+                cancellationFinalizer.cancelAndRestoreStock(order.getId(), null);
             }
         } else if (order.getStatus() == OrderStatus.DELIVERED) {
             updateDeliveredReturnStatus(order.getId(), event.status());

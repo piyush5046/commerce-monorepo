@@ -1,3 +1,5 @@
+import { Category } from './category.model';
+
 //Model
 //Matches the JSON fields returned by Spring Boot's Product entity (id, sku, name, price, stockQuantity).
 export interface Product {
@@ -77,4 +79,28 @@ export interface InventoryPage {
   totalElements: number;
   totalPages: number;
 }
-import { Category } from './category.model';
+export type InventoryMovementReason =
+  'INITIAL_STOCK' | 'ADMIN_ADJUSTMENT' | 'ORDER_PLACED' | 'ORDER_CANCELLED' | 'RETURN_RECEIVED';
+
+export interface InventoryMovement {
+  id: number;
+  productId: number;
+  sku: string;
+  productName: string;
+  previousStock: number;
+  newStock: number;
+  change: number;
+  reason: InventoryMovementReason;
+  orderId: number | null;
+  orderNumber: string | null;
+  actor: string | null;
+  createdAt: string;
+}
+
+export interface InventoryMovementPage {
+  items: InventoryMovement[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}

@@ -14,6 +14,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
   imports: [RouterLink],
   template: `
     <h2>Inventory management</h2>
+    <p><a routerLink="/admin/inventory/history">View all movement history</a></p>
     <p>Low stock means 1 to {{ threshold() }} units per SKU. Out-of-stock SKUs are listed separately.</p>
     <form (submit)="$event.preventDefault(); applyFilters(search.value, status.value, thresholdInput.valueAsNumber)">
       <label>Product name or SKU <input #search type="search" maxlength="100" /></label>
@@ -46,6 +47,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
               <td>{{ optionLabel(item) }}</td>
               <td>{{ item.stockQuantity }} ({{ stockLabel(item.stockQuantity) }})</td>
               <td>
+                <a routerLink="/admin/inventory/history" [queryParams]="{ productId: item.id }">History</a>
                 <label>New quantity for {{ item.sku }}
                   <input #quantity type="number" min="0" max="2147483647" step="1" [value]="item.stockQuantity" [disabled]="saving()" />
                 </label>
