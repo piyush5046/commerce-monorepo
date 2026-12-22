@@ -10,6 +10,8 @@ import { ProductService } from '../services/product.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { WishlistService } from '../services/wishlist.service';
 import { ProductFormComponent } from './product-form.component';
+import { Category } from '../models/category.model';
+import { CategoryService } from '../services/category.service';
 
 @Component({
   selector: 'app-catalog-table',
@@ -19,11 +21,30 @@ import { ProductFormComponent } from './product-form.component';
     <h2>Products</h2>
 
     @if (auth.isAdmin()) {
+      <form (submit)="$event.preventDefault(); createCategory(categoryName)">
+        <label>
+          New category
+          <input #categoryName type="text" maxlength="100" required [disabled]="categoryCreating()" />
+        </label>
+        <button type="submit" [disabled]="categoriesLoading() || !!categoriesError() || categoryCreating()">Add category</button>
+      </form>
+      @if (categoryCreateError()) {
+        <p role="alert">{{ categoryCreateError() }}</p>
+      }
       <app-product-form
         [editingProduct]="editingProduct()"
+        [categories]="categories()"
+        [categoriesUnavailable]="categoriesLoading() || !!categoriesError()"
         (save)="onSave($event)"
         (cancelEdit)="editingProduct.set(null)"
       />
+    }
+
+    @if (categoriesLoading()) {
+      <p>Loading categories...</p>
+    } @else if (categoriesError()) {
+      <p role="alert">{{ categoriesError() }}</p>
+      <button type="button" (click)="loadCategories()">Retry categories</button>
     }
 
     @if (errorMessage()) {
@@ -33,7 +54,7 @@ import { ProductFormComponent } from './product-form.component';
       <p role="alert" style="color:#b91c1c;">{{ wishlist.errorMessage() }}</p>
     }
 
-    <form (submit)="$event.preventDefault(); applyFilters(search.value, minPrice.value, maxPrice.value, inStock.checked, sort.value)">
+    <form (submit)="$event.preventDefault(); applyFilters(search.value, minPrice.value, maxPrice.value, inStock.checked, sort.value, categoryFilter.value)">
       <label>
         Search name or SKU
         <input #search type="search" maxlength="100" />
@@ -47,6 +68,15 @@ import { ProductFormComponent } from './product-form.component';
         <input #maxPrice type="number" min="0" step="0.01" />
       </label>
       <label><input #inStock type="checkbox" /> In stock only</label>
+      <label>
+        Category
+        <select #categoryFilter [disabled]="categoriesLoading() || !!categoriesError()">
+          <option value="">All categories</option>
+          @for (category of categories(); track category.id) {
+            <option [value]="category.id">{{ category.name }}</option>
+          }
+        </select>
+      </label>
       <label>
         Sort by
         <select #sort>
@@ -173,11 +203,17 @@ import { ProductFormComponent } from './product-form.component';
 })
 export class CatalogTableComponent implements OnInit, OnDestroy {
   private readonly productService = inject(ProductService);
+  private readonly categoryService = inject(CategoryService);
   readonly cart = inject(CartService);
   readonly auth = inject(AuthService);
   readonly wishlist = inject(WishlistService);
 
   readonly products = signal<Product[]>([]);
+  readonly categories = signal<Category[]>([]);
+  readonly categoriesLoading = signal(true);
+  readonly categoriesError = signal<string | null>(null);
+  readonly categoryCreating = signal(false);
+  readonly categoryCreateError = signal<string | null>(null);
   readonly loading = signal(false);
   readonly loadFailed = signal(false);
   readonly page = signal(0);
@@ -195,6 +231,7 @@ export class CatalogTableComponent implements OnInit, OnDestroy {
   private filters: ProductSearchFilters = { q: '', inStock: false, sort: 'name_asc', page: 0, size: 20 };
 
   ngOnInit(): void {
+    this.loadCategories();
     this.loadProducts();
   }
 
@@ -202,7 +239,7 @@ export class CatalogTableComponent implements OnInit, OnDestroy {
     this.searchSubscription?.unsubscribe();
   }
 
-  applyFilters(q: string, min: string, max: string, inStock: boolean, sort: string): void {
+  applyFilters(q: string, min: string, max: string, inStock: boolean, sort: string, category: string): void {
     const minPrice = min === '' ? undefined : Number(min);
     const maxPrice = max === '' ? undefined : Number(max);
     if ((minPrice !== undefined && (!Number.isFinite(minPrice) || minPrice < 0))
@@ -215,8 +252,52 @@ export class CatalogTableComponent implements OnInit, OnDestroy {
       this.errorMessage.set('Choose a valid sort order.');
       return;
     }
-    this.filters = { ...this.filters, q: q.trim(), minPrice, maxPrice, inStock, sort, page: 0 };
+    const categoryId = category ? Number(category) : undefined;
+    if (categoryId !== undefined && (!Number.isSafeInteger(categoryId) || categoryId <= 0)) {
+      this.errorMessage.set('Choose a valid category.');
+      return;
+    }
+    this.filters = { ...this.filters, q: q.trim(), minPrice, maxPrice, inStock, sort, categoryId, page: 0 };
     this.loadProducts();
+  }
+
+  loadCategories(): void {
+    this.categoriesLoading.set(true);
+    this.categoriesError.set(null);
+    this.categoryService.getCategories().subscribe({
+      next: (categories) => {
+        this.categories.set(categories);
+        this.categoriesLoading.set(false);
+      },
+      error: () => {
+        this.categoriesError.set('Could not load categories.');
+        this.categoriesLoading.set(false);
+      },
+    });
+  }
+
+  createCategory(input: HTMLInputElement): void {
+    const name = input.value.trim();
+    if (!name) {
+      this.categoryCreateError.set('Enter a category name.');
+      return;
+    }
+    if (this.categoriesLoading() || this.categoriesError() || this.categoryCreating()) return;
+    this.categoryCreating.set(true);
+    this.categoryCreateError.set(null);
+    this.categoryService.createCategory(name).subscribe({
+      next: (category) => {
+        this.categories.update((items) => [...items, category].sort((a, b) => a.name.localeCompare(b.name)));
+        input.value = '';
+        this.categoryCreating.set(false);
+      },
+      error: (error) => {
+        this.categoryCreateError.set(error.status === 409
+          ? 'A category with this name already exists.'
+          : error.error?.message ?? 'Could not create category.');
+        this.categoryCreating.set(false);
+      },
+    });
   }
 
   changePage(page: number): void {

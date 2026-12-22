@@ -46,6 +46,7 @@ public class ProductController {
         @RequestParam(required = false) BigDecimal minPrice,
         @RequestParam(required = false) BigDecimal maxPrice,
         @RequestParam(defaultValue = "false") boolean inStock,
+        @RequestParam(required = false) Long categoryId,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "20") int size,
         @RequestParam(defaultValue = "name_asc") String sort
@@ -55,6 +56,7 @@ public class ProductController {
         }
         if ((q != null && q.length() > 100)
             || (minPrice != null && minPrice.signum() < 0)
+            || (categoryId != null && categoryId <= 0)
             || (maxPrice != null && maxPrice.signum() < 0)
             || (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid search or price range");
@@ -67,7 +69,7 @@ public class ProductController {
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid sort order");
         };
         Page<ProductResponseDTO> result = productService.searchProducts(
-            q, minPrice, maxPrice, inStock, PageRequest.of(page, size, ordering.and(Sort.by("id")))
+            q, minPrice, maxPrice, inStock, categoryId, PageRequest.of(page, size, ordering.and(Sort.by("id")))
         );
         return new ProductSearchResponse(
             result.getContent(), result.getNumber(), result.getSize(),

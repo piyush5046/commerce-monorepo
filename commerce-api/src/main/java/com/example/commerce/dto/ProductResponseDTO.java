@@ -11,5 +11,6 @@ public record ProductResponseDTO(
     double averageRating,
     long reviewCount,
     String description,
-    String imageUrl
+    String imageUrl,
+    CategoryResponseDTO category
 ) {}

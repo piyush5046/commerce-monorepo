@@ -11,13 +11,14 @@ describe('ProductService search', () => {
     const service = TestBed.inject(ProductService);
     service.searchProducts({
       q: '100% & mouse', minPrice: 0, maxPrice: 20, inStock: true,
-      sort: 'price_desc', page: 1, size: 20,
+      categoryId: 8, sort: 'price_desc', page: 1, size: 20,
     }).subscribe();
     const request = http.expectOne((req) => req.url === `${environment.apiBaseUrl}/products/search`);
     expect(request.request.params.get('q')).toBe('100% & mouse');
     expect(request.request.params.get('minPrice')).toBe('0');
     expect(request.request.params.get('maxPrice')).toBe('20');
     expect(request.request.params.get('inStock')).toBe('true');
+    expect(request.request.params.get('categoryId')).toBe('8');
     expect(request.request.params.get('sort')).toBe('price_desc');
     expect(request.request.params.get('page')).toBe('1');
     expect(request.request.params.get('size')).toBe('20');

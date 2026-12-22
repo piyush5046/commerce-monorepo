@@ -2,10 +2,12 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.CategoryResponseDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ProductReviewStatus;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.CategoryRepository;
 import com.example.commerce.repository.ProductReviewRepository;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
@@ -18,8 +20,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Transactional(readOnly = true)
@@ -28,15 +32,18 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final ProductReviewRepository reviewRepository;
     private final StockAlertService stockAlertService;
+    private final CategoryRepository categoryRepository;
 
     public ProductService(
         ProductRepository productRepository,
         ProductReviewRepository reviewRepository,
-        StockAlertService stockAlertService
+        StockAlertService stockAlertService,
+        CategoryRepository categoryRepository
     ) {
         this.productRepository = productRepository;
         this.reviewRepository = reviewRepository;
         this.stockAlertService = stockAlertService;
+        this.categoryRepository = categoryRepository;
     }
 
     public List<ProductResponseDTO> getAllProducts() {
@@ -52,6 +59,7 @@ public class ProductService {
         BigDecimal minPrice,
         BigDecimal maxPrice,
         boolean inStock,
+        Long categoryId,
         Pageable pageable
     ) {
         Specification<Product> filters = (root, criteriaQuery, builder) -> {
@@ -68,6 +76,7 @@ public class ProductService {
             if (minPrice != null) predicates.add(builder.greaterThanOrEqualTo(root.get("price"), minPrice));
             if (maxPrice != null) predicates.add(builder.lessThanOrEqualTo(root.get("price"), maxPrice));
             if (inStock) predicates.add(builder.greaterThan(root.get("stockQuantity"), 0));
+            if (categoryId != null) predicates.add(builder.equal(root.get("category").get("id"), categoryId));
             return builder.and(predicates.toArray(Predicate[]::new));
         };
         Page<Product> products = productRepository.findAll(filters, pageable);
@@ -94,6 +103,7 @@ public class ProductService {
         product.setStockQuantity(request.stockQuantity());
         product.setDescription(normalizeOptional(request.description()));
         product.setImageUrl(normalizeOptional(request.imageUrl()));
+        applyCategory(product, request);
 
         Product saved = productRepository.save(product);
         return toResponseDTO(saved, null);
@@ -116,6 +126,7 @@ public class ProductService {
         existing.setStockQuantity(request.stockQuantity());
         if (request.description() != null) existing.setDescription(normalizeOptional(request.description()));
         if (request.imageUrl() != null) existing.setImageUrl(normalizeOptional(request.imageUrl()));
+        applyCategory(existing, request);
         if (previousStock == 0 && request.stockQuantity() > 0) {
             stockAlertService.notifyBackInStock(id);
         }
@@ -136,6 +147,18 @@ public class ProductService {
 
     private String normalizeOptional(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private void applyCategory(Product product, ProductRequestDTO request) {
+        if (request.categoryId() != null && Boolean.TRUE.equals(request.clearCategory())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot set and clear a category together");
+        }
+        if (request.categoryId() != null) {
+            product.setCategory(categoryRepository.findById(request.categoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + request.categoryId())));
+        } else if (Boolean.TRUE.equals(request.clearCategory())) {
+            product.setCategory(null);
+        }
     }
 
     private Map<Long, ProductReviewRepository.RatingSummary> ratingSummaries(List<Product> products) {
@@ -164,7 +187,8 @@ public class ProductService {
             summary == null || summary.getAverageRating() == null ? 0 : summary.getAverageRating(),
             summary == null ? 0 : summary.getReviewCount(),
             product.getDescription(),
-            product.getImageUrl()
+            product.getImageUrl(),
+            product.getCategory() == null ? null : new CategoryResponseDTO(product.getCategory())
         );
     }
 }

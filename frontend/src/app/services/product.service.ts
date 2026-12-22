@@ -26,6 +26,7 @@ export class ProductService {
       .set('size', filters.size);
     if (filters.minPrice !== undefined) params = params.set('minPrice', filters.minPrice);
     if (filters.maxPrice !== undefined) params = params.set('maxPrice', filters.maxPrice);
+    if (filters.categoryId !== undefined) params = params.set('categoryId', filters.categoryId);
     return this.http.get<ProductSearchPage>(`${this.apiUrl}/search`, { params });
   }
 

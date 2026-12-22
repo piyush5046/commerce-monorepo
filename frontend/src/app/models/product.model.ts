@@ -10,6 +10,7 @@ export interface Product {
   reviewCount: number;
   description: string | null;
   imageUrl: string | null;
+  category: Category | null;
 }
 
 export interface ProductRequest {
@@ -19,6 +20,8 @@ export interface ProductRequest {
   stockQuantity: number;
   description: string;
   imageUrl: string;
+  categoryId?: number;
+  clearCategory?: boolean;
 }
 
 export type ProductSort = 'name_asc' | 'name_desc' | 'price_asc' | 'price_desc';
@@ -28,6 +31,7 @@ export interface ProductSearchFilters {
   minPrice?: number;
   maxPrice?: number;
   inStock: boolean;
+  categoryId?: number;
   sort: ProductSort;
   page: number;
   size: number;
@@ -40,3 +44,4 @@ export interface ProductSearchPage {
   totalElements: number;
   totalPages: number;
 }
+import { Category } from './category.model';

@@ -14,6 +14,7 @@ describe('ProductDetailComponent', () => {
   const product: Product = {
     id: 1, sku: 'CHAIR', name: 'Chair', price: 20, stockQuantity: 3,
     description: 'Comfortable chair', imageUrl: 'https://example.com/chair.png',
+    category: { id: 8, name: 'Furniture' },
     averageRating: 5, reviewCount: 1,
   };
 
@@ -52,6 +53,7 @@ describe('ProductDetailComponent', () => {
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain('Comfortable chair');
+    expect(element.textContent).toContain('Category: Furniture');
     expect(element.textContent).toContain('Excellent');
     expect(element.textContent).toContain('Verified purchase');
     expect(element.querySelector('img')?.getAttribute('src')).toBe(product.imageUrl);
