@@ -24,6 +24,12 @@ export class OrderService {
     });
   }
 
+  exportOrders(filters: OrderSearchFilters): Observable<Blob> {
+    return this.http.get(`${environment.apiBaseUrl}/admin/orders/export`, {
+      params: { ...filters }, responseType: 'blob',
+    });
+  }
+
   getOrder(id: number): Observable<OrderResponse> {
     return this.http.get<OrderResponse>(`${this.apiUrl}/${id}`);
   }

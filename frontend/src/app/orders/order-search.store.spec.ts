@@ -26,6 +26,9 @@ describe('OrderSearchStore', () => {
     store.apply(' ord ', 'SHIPPED', 'NOT_PAID', '2026-01-01', '2026-01-31');
     const filters = { q: 'ord', status: 'SHIPPED', paymentStatus: 'NOT_PAID', from: '2026-01-01', to: '2026-01-31' };
     expect(service.searchOrders).toHaveBeenLastCalledWith(filters, 0);
+    const snapshot = store.appliedFilters();
+    snapshot.q = 'changed';
+    expect(store.appliedFilters()).toEqual(filters);
     store.changePage(1);
     expect(service.searchOrders).toHaveBeenLastCalledWith(filters, 1);
     store.load();

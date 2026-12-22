@@ -1,6 +1,9 @@
 import { DatePipe } from '@angular/common';
 import { MoneyPipe } from '../services/money.pipe';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize } from 'rxjs';
+import { AuthService } from '../auth/auth.service';
 import { OrderService, OrderStatus } from '../services/order.service';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
@@ -15,6 +18,13 @@ import { OrderSearchStore } from './order-search.store';
   template: `
     <h2>Admin Order Management</h2>
     <app-order-search-controls />
+    @if (auth.isAdmin()) {
+      <button type="button" (click)="exportOrders()"
+        [disabled]="exporting() || search.loading() || search.loadFailed() || !!search.error() || !search.result()">
+        {{ exporting() ? 'Exporting...' : 'Export applied filters' }}
+      </button>
+      @if (exportError()) { <p role="alert">{{ exportError() }}</p> }
+    }
 
     @if (error()) {
       <p style="color: red">{{ error() }}</p>
@@ -158,10 +168,40 @@ import { OrderSearchStore } from './order-search.store';
 })
 export class AdminOrdersComponent implements OnInit {
   private readonly orderService = inject(OrderService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly auth = inject(AuthService);
   readonly search = inject(OrderSearchStore);
   readonly error = signal<string | null>(null);
   readonly reconciling = signal(false);
   readonly activityOrderId = signal<number | null>(null);
+  readonly exporting = signal(false);
+  readonly exportError = signal<string | null>(null);
+
+  exportOrders(): void {
+    if (!this.auth.isAdmin() || this.exporting() || this.search.loading() || this.search.loadFailed()
+      || this.search.error() || !this.search.result()) return;
+    this.exportError.set(null);
+    this.exporting.set(true);
+    this.orderService.exportOrders(this.search.appliedFilters()).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.exporting.set(false)),
+    ).subscribe({
+      next: blob => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'orders.csv';
+        document.body.appendChild(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      },
+      error: () => this.exportError.set('Could not export orders. Please retry.'),
+    });
+  }
 
   toggleActivity(id: number): void {
     this.activityOrderId.set(this.activityOrderId() === id ? null : id);

@@ -133,6 +133,7 @@ describe('Order receipts', () => {
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: AuthService, useValue: { isAdmin: () => true } },
         { provide: OrderService, useValue: {
           searchOrders: () => of({ orders: [order], page: 0, size: 20, totalElements: 1, totalPages: 1 }),
           getActivity,
@@ -168,6 +169,7 @@ describe('Order receipts', () => {
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: AuthService, useValue: { isAdmin: () => true } },
         { provide: OrderService, useValue: service },
         { provide: ProductReviewService, useValue: {} }],
     }).compileComponents();
