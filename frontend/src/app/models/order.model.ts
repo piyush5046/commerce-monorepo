@@ -74,6 +74,22 @@ export interface OrderResponse {
   returnRequest?: ReturnRequestResponse | null;
 }
 
+export interface OrderSearchFilters {
+  q: string;
+  status: '' | OrderResponse['status'];
+  paymentStatus: '' | 'NOT_PAID' | NonNullable<OrderResponse['paymentStatus']>;
+  from: string;
+  to: string;
+}
+
+export interface OrderSearchPage {
+  orders: OrderResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
 export interface CouponQuote {
   code: string;
   type: 'PERCENTAGE' | 'FIXED_AMOUNT';

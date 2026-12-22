@@ -2,7 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { CreateOrderRequest, OrderResponse, OrderTimeline, ReturnRequestResponse } from '../models/order.model';
+import { CreateOrderRequest, OrderResponse, OrderSearchFilters, OrderSearchPage, OrderTimeline, ReturnRequestResponse } from '../models/order.model';
 
 @Injectable({ providedIn: 'root' })
 export class OrderService {
@@ -16,6 +16,12 @@ export class OrderService {
 
   getOrders(): Observable<OrderResponse[]> {
     return this.http.get<OrderResponse[]>(this.apiUrl);
+  }
+
+  searchOrders(filters: OrderSearchFilters, page: number): Observable<OrderSearchPage> {
+    return this.http.get<OrderSearchPage>(`${this.apiUrl}/search`, {
+      params: { ...filters, page, size: 20 },
+    });
   }
 
   getOrder(id: number): Observable<OrderResponse> {

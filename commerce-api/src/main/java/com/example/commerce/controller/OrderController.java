@@ -3,11 +3,17 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
+import com.example.commerce.entity.OrderStatus;
+import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.service.OrderService;
 import com.example.commerce.service.OrderActivityService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -39,6 +45,57 @@ public class OrderController {
     @GetMapping
     public List<OrderResponseDTO> listOrders(Authentication auth) {
         return orderService.getAllOrders(auth);
+    }
+
+    @GetMapping("/search")
+    public OrderService.OrderSearchPage searchOrders(Authentication auth,
+        @RequestParam(defaultValue = "") String q,
+        @RequestParam(defaultValue = "") String status,
+        @RequestParam(defaultValue = "") String paymentStatus,
+        @RequestParam(defaultValue = "") String from,
+        @RequestParam(defaultValue = "") String to,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "20") int size) {
+        if (q.length() > 40 || page < 0 || size < 1 || size > 100
+            || (long) page * size > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid order search or page");
+        }
+        OrderStatus orderStatus = parseStatus(status, OrderStatus.class);
+        boolean noPayment = "NOT_PAID".equals(paymentStatus);
+        PaymentStatus payment = noPayment ? null : parseStatus(paymentStatus, PaymentStatus.class);
+        LocalDate start = parseDate(from);
+        LocalDate end = parseDate(to);
+        if (start != null && end != null && start.isAfter(end)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid order date range");
+        }
+        Instant startInstant = start == null ? null : start.atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant endInstant = end == null ? null : end.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        return orderService.searchOrders(auth, q, orderStatus, payment, noPayment, startInstant, endInstant, page, size);
+    }
+
+    private <T extends Enum<T>> T parseStatus(String value, Class<T> type) {
+        if (value.isEmpty()) return null;
+        try {
+            return Enum.valueOf(type, value);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid order or payment status");
+        }
+    }
+
+    private LocalDate parseDate(String value) {
+        if (value.isEmpty()) return null;
+        if (!value.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dates must use YYYY-MM-DD");
+        }
+        try {
+            LocalDate date = LocalDate.parse(value);
+            if (date.getYear() < 1 || date.getYear() > 9998) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid order date");
+            }
+            return date;
+        } catch (DateTimeParseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid order date");
+        }
     }
 
     @GetMapping("/{id}")

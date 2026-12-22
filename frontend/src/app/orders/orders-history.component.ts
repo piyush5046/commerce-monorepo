@@ -1,24 +1,29 @@
 import { DatePipe } from '@angular/common';
 import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
-import { OrderResponse } from '../models/order.model';
 import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
+import { OrderSearchControlsComponent } from './order-search-controls.component';
+import { OrderSearchStore } from './order-search.store';
 
 @Component({
   selector: 'app-orders-history',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent],
+  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent, OrderSearchControlsComponent],
+  providers: [OrderSearchStore],
   template: `
     <h2>Orders History</h2>
+    <app-order-search-controls />
     @if (message()) {
       <p>{{ message() }}</p>
     }
     @if (error()) {
       <p style="color: red">{{ error() }}</p>
     }
+    @if (search.result(); as page) {
+    @if (!search.loading() && !search.loadFailed()) {
     <table border="1" cellpadding="8">
       <thead>
         <tr>
@@ -35,7 +40,7 @@ import { OrderActivityComponent } from './order-activity.component';
         </tr>
       </thead>
       <tbody>
-        @for (order of orders(); track order.id) {
+        @for (order of page.orders; track order.id) {
           <tr>
             <td>{{ order.orderNumber }}</td>
             <td>{{ order.status }}</td>
@@ -152,16 +157,18 @@ import { OrderActivityComponent } from './order-activity.component';
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="10">No orders yet.</td></tr>
+          <tr><td colspan="10">No orders match these filters.</td></tr>
         }
       </tbody>
     </table>
+    }
+    }
   `,
 })
 export class OrdersHistoryComponent implements OnInit {
   private readonly orderService = inject(OrderService);
   private readonly productReviewService = inject(ProductReviewService);
-  readonly orders = signal<OrderResponse[]>([]);
+  readonly search = inject(OrderSearchStore);
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly reviewSubmittingId = signal<number | null>(null);
@@ -176,9 +183,7 @@ export class OrdersHistoryComponent implements OnInit {
   }
 
   reload(): void {
-    this.orderService.getOrders().subscribe({
-      next: (rows) => this.orders.set(rows),
-    });
+    this.search.load();
   }
 
   cancel(id: number): void {
