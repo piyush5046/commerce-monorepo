@@ -15,6 +15,7 @@ import { WishlistComponent } from './wishlist/wishlist.component';
 import { AdminInventoryComponent } from './catalog/admin-inventory.component';
 import { AdminSalesComponent } from './orders/admin-sales.component';
 import { AdminInventoryHistoryComponent } from './catalog/admin-inventory-history.component';
+import { OrderReceiptComponent } from './orders/order-receipt.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -25,6 +26,7 @@ export const routes: Routes = [
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'wishlist', component: WishlistComponent, canActivate: [authGuard] },
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },
+  { path: 'orders/:id/receipt', component: OrderReceiptComponent, canActivate: [authGuard] },
   { path: 'admin/orders', component: AdminOrdersComponent, canActivate: [adminGuard] },
   { path: 'admin/reviews', component: AdminReviewsComponent, canActivate: [adminGuard] },
   { path: 'admin/coupons', component: AdminCouponsComponent, canActivate: [adminGuard] },

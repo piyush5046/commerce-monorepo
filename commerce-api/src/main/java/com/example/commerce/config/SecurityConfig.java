@@ -42,6 +42,7 @@ public class SecurityConfig {
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales", "/wishlist"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/products/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/orders/*/receipt").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/categories").hasRole("ADMIN")
                 .requestMatchers("/api/auth/**").permitAll()

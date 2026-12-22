@@ -18,6 +18,10 @@ export class OrderService {
     return this.http.get<OrderResponse[]>(this.apiUrl);
   }
 
+  getOrder(id: number): Observable<OrderResponse> {
+    return this.http.get<OrderResponse>(`${this.apiUrl}/${id}`);
+  }
+
   cancelOrder(id: number): Observable<OrderResponse> {
     return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
   }

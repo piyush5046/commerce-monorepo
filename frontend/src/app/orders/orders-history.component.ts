@@ -3,11 +3,12 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderResponse } from '../models/order.model';
 import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
+import { RouterLink } from '@angular/router';
 
 @Component({
   selector: 'app-orders-history',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, RouterLink],
   template: `
     <h2>Orders History</h2>
     @if (message()) {
@@ -137,6 +138,7 @@ import { ProductReviewService } from '../services/product-review.service';
               }
             </td>
             <td>
+              <a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a>
               @if (order.status === 'CONFIRMED') {
                 <button type="button" (click)="cancel(order.id)">Cancel</button>
               }
