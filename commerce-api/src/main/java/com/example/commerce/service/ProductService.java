@@ -7,9 +7,16 @@ import com.example.commerce.entity.ProductReviewStatus;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.ProductReviewRepository;
+import jakarta.persistence.criteria.Predicate;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +45,34 @@ public class ProductService {
         return products.stream()
             .map(product -> toResponseDTO(product, summaries.get(product.getId())))
             .toList();
+    }
+
+    public Page<ProductResponseDTO> searchProducts(
+        String query,
+        BigDecimal minPrice,
+        BigDecimal maxPrice,
+        boolean inStock,
+        Pageable pageable
+    ) {
+        Specification<Product> filters = (root, criteriaQuery, builder) -> {
+            var predicates = new ArrayList<Predicate>();
+            if (query != null && !query.isBlank()) {
+                String escaped = query.trim().toLowerCase(Locale.ROOT)
+                    .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+                String pattern = "%" + escaped + "%";
+                predicates.add(builder.or(
+                    builder.like(builder.lower(root.get("name")), pattern, '!'),
+                    builder.like(builder.lower(root.get("sku")), pattern, '!')
+                ));
+            }
+            if (minPrice != null) predicates.add(builder.greaterThanOrEqualTo(root.get("price"), minPrice));
+            if (maxPrice != null) predicates.add(builder.lessThanOrEqualTo(root.get("price"), maxPrice));
+            if (inStock) predicates.add(builder.greaterThan(root.get("stockQuantity"), 0));
+            return builder.and(predicates.toArray(Predicate[]::new));
+        };
+        Page<Product> products = productRepository.findAll(filters, pageable);
+        Map<Long, ProductReviewRepository.RatingSummary> summaries = ratingSummaries(products.getContent());
+        return products.map(product -> toResponseDTO(product, summaries.get(product.getId())));
     }
 
     public ProductResponseDTO getProductById(Long id) {

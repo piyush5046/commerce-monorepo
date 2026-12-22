@@ -1,8 +1,9 @@
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
-import { Product, ProductRequest } from '../models/product.model';
+import { Product, ProductRequest, ProductSearchFilters } from '../models/product.model';
 import { ProductReviewsResponse } from '../models/product-review.model';
 import { CartService } from '../services/cart.service';
 import { ProductService } from '../services/product.service';
@@ -32,6 +33,37 @@ import { ProductFormComponent } from './product-form.component';
       <p role="alert" style="color:#b91c1c;">{{ wishlist.errorMessage() }}</p>
     }
 
+    <form (submit)="$event.preventDefault(); applyFilters(search.value, minPrice.value, maxPrice.value, inStock.checked, sort.value)">
+      <label>
+        Search name or SKU
+        <input #search type="search" maxlength="100" />
+      </label>
+      <label>
+        Minimum price
+        <input #minPrice type="number" min="0" step="0.01" />
+      </label>
+      <label>
+        Maximum price
+        <input #maxPrice type="number" min="0" step="0.01" />
+      </label>
+      <label><input #inStock type="checkbox" /> In stock only</label>
+      <label>
+        Sort by
+        <select #sort>
+          <option value="name_asc">Name: A to Z</option>
+          <option value="name_desc">Name: Z to A</option>
+          <option value="price_asc">Price: low to high</option>
+          <option value="price_desc">Price: high to low</option>
+        </select>
+      </label>
+      <button type="submit">Search</button>
+    </form>
+
+    @if (loading()) {
+      <p>Loading products...</p>
+    } @else if (loadFailed()) {
+      <button type="button" (click)="loadProducts()">Retry loading products</button>
+    } @else {
     <table border="1" cellpadding="8">
       <thead>
         <tr>
@@ -129,15 +161,28 @@ import { ProductFormComponent } from './product-form.component';
         }
       </tbody>
     </table>
+    @if (totalPages() > 0) {
+      <nav aria-label="Product pages">
+        <button type="button" [disabled]="page() === 0" (click)="changePage(page() - 1)">Previous</button>
+        <span> Page {{ page() + 1 }} of {{ totalPages() }} ({{ totalElements() }} products) </span>
+        <button type="button" [disabled]="page() + 1 >= totalPages()" (click)="changePage(page() + 1)">Next</button>
+      </nav>
+    }
+    }
   `,
 })
-export class CatalogTableComponent implements OnInit {
+export class CatalogTableComponent implements OnInit, OnDestroy {
   private readonly productService = inject(ProductService);
   readonly cart = inject(CartService);
   readonly auth = inject(AuthService);
   readonly wishlist = inject(WishlistService);
 
   readonly products = signal<Product[]>([]);
+  readonly loading = signal(false);
+  readonly loadFailed = signal(false);
+  readonly page = signal(0);
+  readonly totalPages = signal(0);
+  readonly totalElements = signal(0);
   readonly editingProduct = signal<Product | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly activeReviewProductId = signal<number | null>(null);
@@ -146,18 +191,69 @@ export class CatalogTableComponent implements OnInit {
   readonly reviewsError = signal<string | null>(null);
   readonly wishlistActionId = signal<number | null>(null);
   private readonly productReviewService = inject(ProductReviewService);
+  private searchSubscription: Subscription | null = null;
+  private filters: ProductSearchFilters = { q: '', inStock: false, sort: 'name_asc', page: 0, size: 20 };
 
   ngOnInit(): void {
     this.loadProducts();
   }
 
+  ngOnDestroy(): void {
+    this.searchSubscription?.unsubscribe();
+  }
+
+  applyFilters(q: string, min: string, max: string, inStock: boolean, sort: string): void {
+    const minPrice = min === '' ? undefined : Number(min);
+    const maxPrice = max === '' ? undefined : Number(max);
+    if ((minPrice !== undefined && (!Number.isFinite(minPrice) || minPrice < 0))
+      || (maxPrice !== undefined && (!Number.isFinite(maxPrice) || maxPrice < 0))
+      || (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice)) {
+      this.errorMessage.set('Enter a valid price range.');
+      return;
+    }
+    if (sort !== 'name_asc' && sort !== 'name_desc' && sort !== 'price_asc' && sort !== 'price_desc') {
+      this.errorMessage.set('Choose a valid sort order.');
+      return;
+    }
+    this.filters = { ...this.filters, q: q.trim(), minPrice, maxPrice, inStock, sort, page: 0 };
+    this.loadProducts();
+  }
+
+  changePage(page: number): void {
+    if (page < 0 || page >= this.totalPages()) return;
+    this.filters = { ...this.filters, page };
+    this.loadProducts();
+  }
+
   loadProducts(): void {
-    this.productService.getProducts().subscribe({
-      next: (items) => {
-        this.products.set(items);
+    this.searchSubscription?.unsubscribe();
+    this.loading.set(true);
+    this.loadFailed.set(false);
+    this.errorMessage.set(null);
+    this.activeReviewProductId.set(null);
+    this.reviewPage.set(null);
+    this.searchSubscription = this.productService.searchProducts(this.filters).subscribe({
+      next: (result) => {
+        if (result.products.length === 0 && result.page > 0) {
+          this.filters = { ...this.filters, page: Math.max(0, result.totalPages - 1) };
+          this.loadProducts();
+          return;
+        }
+        this.products.set(result.products);
+        this.page.set(result.page);
+        this.totalPages.set(result.totalPages);
+        this.totalElements.set(result.totalElements);
+        this.loading.set(false);
         this.errorMessage.set(null);
       },
-      error: () => this.errorMessage.set('Failed to load products.'),
+      error: () => {
+        this.products.set([]);
+        this.totalPages.set(0);
+        this.totalElements.set(0);
+        this.loading.set(false);
+        this.loadFailed.set(true);
+        this.errorMessage.set('Failed to load products.');
+      },
     });
   }
 

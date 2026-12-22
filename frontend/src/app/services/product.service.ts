@@ -1,8 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { Product, ProductRequest } from '../models/product.model';
+import { Product, ProductRequest, ProductSearchFilters, ProductSearchPage } from '../models/product.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProductService {
@@ -11,6 +11,18 @@ export class ProductService {
 
   getProducts(): Observable<Product[]> {
     return this.http.get<Product[]>(this.apiUrl);
+  }
+
+  searchProducts(filters: ProductSearchFilters): Observable<ProductSearchPage> {
+    let params = new HttpParams()
+      .set('q', filters.q)
+      .set('inStock', filters.inStock)
+      .set('sort', filters.sort)
+      .set('page', filters.page)
+      .set('size', filters.size);
+    if (filters.minPrice !== undefined) params = params.set('minPrice', filters.minPrice);
+    if (filters.maxPrice !== undefined) params = params.set('maxPrice', filters.maxPrice);
+    return this.http.get<ProductSearchPage>(`${this.apiUrl}/search`, { params });
   }
 
   createProduct(payload: ProductRequest): Observable<Product> {

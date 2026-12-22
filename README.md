@@ -4,6 +4,8 @@
 - `frontend/`: Angular UI (`http://localhost:4200`)
 - Database: MySQL (`commerce_db`)
 
+The product catalog supports case-insensitive name/SKU search, price and in-stock filters, sorting, and server-side pagination. `GET /api/products/search` accepts `q`, `minPrice`, `maxPrice`, `inStock`, zero-based `page`, `size` (1–100, default 20), and `sort` (`name_asc`, `name_desc`, `price_asc`, or `price_desc`). It returns `products`, `page`, `size`, `totalElements`, and `totalPages`. The existing `GET /api/products` list remains available.
+
 Customers can save and manage shipping addresses at `/addresses`, select one at checkout, and view the shipping details saved with each order. Orders store an address snapshot, so editing or deleting a saved address does not change order history.
 
 Administrators can record a carrier and tracking number when shipping an order. Only successfully paid orders can be shipped; customers can see payment status, shipment details, and fulfillment timestamps in order history.
