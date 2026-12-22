@@ -46,35 +46,40 @@ class OrderSearchIntegrationTest {
     String customerToken;
     String otherToken;
     String adminToken;
+    String orderPrefix;
     Order beta;
     Order gamma;
 
     @BeforeEach
     void setUp() {
+        orderPrefix = "SEARCH-" + UUID.randomUUID().toString().substring(0, 24) + "-";
         User customer = user(Role.CUSTOMER);
         User other = user(Role.CUSTOMER);
         customerToken = token(customer);
         otherToken = token(other);
         adminToken = token(user(Role.ADMIN));
-        Order alpha = order(customer, "ORD-ALPHA", OrderStatus.CONFIRMED, "2026-01-01T00:00:00Z");
+        Order alpha = order(customer, orderPrefix + "ALPHA", OrderStatus.CONFIRMED, "2026-01-01T00:00:00Z");
         payment(alpha, PaymentStatus.FAILED, "2026-01-02T00:00:00Z");
         payment(alpha, PaymentStatus.SUCCEEDED, "2026-01-02T00:00:00Z");
-        beta = order(customer, "ORD-BETA", OrderStatus.SHIPPED, "2026-01-31T23:59:59Z");
-        gamma = order(customer, "ORD-GAMMA", OrderStatus.SHIPPED, "2026-01-31T23:59:59Z");
-        order(customer, "ORD-PERC%_!", OrderStatus.CANCELLED, "2026-02-01T00:00:00Z");
-        Order secret = order(other, "ORD-SECRET", OrderStatus.SHIPPED, "2026-01-15T00:00:00Z");
+        beta = order(customer, orderPrefix + "BETA", OrderStatus.SHIPPED, "2026-01-31T23:59:59Z");
+        gamma = order(customer, orderPrefix + "GAMMA", OrderStatus.SHIPPED, "2026-01-31T23:59:59Z");
+        order(customer, orderPrefix + "PERC%_!", OrderStatus.CANCELLED, "2026-02-01T00:00:00Z");
+        Order secret = order(other, orderPrefix + "SECRET", OrderStatus.SHIPPED, "2026-01-15T00:00:00Z");
         payment(secret, PaymentStatus.REFUNDED, "2026-01-18T00:00:00Z");
         payment(secret, PaymentStatus.FAILED, "2026-01-16T00:00:00Z");
     }
 
     @Test
     void scopesResultsAndUsesStablePagination() throws Exception {
+        long existingOrders = orders.count();
+        order(user(Role.CUSTOMER), "OTHER-" + UUID.randomUUID().toString().substring(0, 24),
+            OrderStatus.CANCELLED, "2026-01-15T00:00:00Z");
         mockMvc.perform(get("/api/orders/search")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/orders/search").header("Authorization", customerToken).param("size", "1"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.totalElements").value(4))
             .andExpect(jsonPath("$.totalPages").value(4))
-            .andExpect(jsonPath("$.orders[0].orderNumber").value("ORD-PERC%_!"));
+            .andExpect(jsonPath("$.orders[0].orderNumber").value(orderPrefix + "PERC%_!"));
         mockMvc.perform(get("/api/orders/search").header("Authorization", customerToken)
                 .param("page", "1").param("size", "1"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.orders[0].id").value(gamma.getId()));
@@ -90,6 +95,8 @@ class OrderSearchIntegrationTest {
         mockMvc.perform(get("/api/orders/search").header("Authorization", otherToken))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
         mockMvc.perform(get("/api/orders/search").header("Authorization", adminToken))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(existingOrders + 1));
+        mockMvc.perform(get("/api/orders/search").header("Authorization", adminToken).param("q", orderPrefix))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(5));
         mockMvc.perform(get("/api/orders").header("Authorization", customerToken))
             .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4));
@@ -99,9 +106,9 @@ class OrderSearchIntegrationTest {
     void combinesLiteralNumberStatusPaymentAndUtcDateFilters() throws Exception {
         mockMvc.perform(get("/api/orders/search").header("Authorization", customerToken).param("q", "perc%_!"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
-            .andExpect(jsonPath("$.orders[0].orderNumber").value("ORD-PERC%_!"));
+            .andExpect(jsonPath("$.orders[0].orderNumber").value(orderPrefix + "PERC%_!"));
         mockMvc.perform(get("/api/orders/search").header("Authorization", adminToken)
-                .param("status", "SHIPPED").param("paymentStatus", "NOT_PAID")
+                .param("q", orderPrefix).param("status", "SHIPPED").param("paymentStatus", "NOT_PAID")
                 .param("from", "2026-01-31").param("to", "2026-01-31"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
         mockMvc.perform(get("/api/orders/search").header("Authorization", customerToken)
@@ -110,8 +117,10 @@ class OrderSearchIntegrationTest {
             .andExpect(jsonPath("$.orders[0].paymentStatus").value("SUCCEEDED"));
         mockMvc.perform(get("/api/orders/search").header("Authorization", customerToken).param("paymentStatus", "FAILED"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
-        mockMvc.perform(get("/api/orders/search").header("Authorization", adminToken).param("paymentStatus", "REFUNDED"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.orders[0].orderNumber").value("ORD-SECRET"));
+        mockMvc.perform(get("/api/orders/search").header("Authorization", adminToken)
+                .param("q", orderPrefix).param("paymentStatus", "REFUNDED"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.orders[0].orderNumber").value(orderPrefix + "SECRET"));
     }
 
     @Test
