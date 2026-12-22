@@ -33,6 +33,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Test Docker entrypoint
+        run: sh tests/docker-entrypoint-test.sh
+
       - name: Bootstrap Maven wrapper
         working-directory: commerce-api
         timeout-minutes: 5
@@ -88,7 +91,8 @@ jobs:
       - name: Trigger Render deployment
         if: env.RENDER_DEPLOY_HOOK != ''
         run: |
-          curl --fail --show-error --silent --request POST "$RENDER_DEPLOY_HOOK"
+          curl --fail --show-error --silent --request POST --get \
+            --data-urlencode "ref=$GITHUB_SHA" "$RENDER_DEPLOY_HOOK"
 
       - name: Report deployment not configured
         if: env.RENDER_DEPLOY_HOOK == ''

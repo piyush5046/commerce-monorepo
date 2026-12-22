@@ -3,9 +3,14 @@ services:
     name: commerce-app
     runtime: docker
     plan: free
+    autoDeployTrigger: 'off'
     healthCheckPath: /api/products
     envVars:
       - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: MYSQL_VERIFY_CA
+        value: "true"
+      - key: MYSQL_CA_CERT_BASE64
         sync: false
       - key: DB_USERNAME
         sync: false

@@ -44,10 +44,10 @@ Unpaid orders are automatically cancelled after 24 hours by default, restoring i
 
 Production deploys to Render from `main` after both CI jobs pass. The Render Docker service serves the Angular build and Spring Boot API from one origin, so the production frontend uses `/api` without a separate CORS origin.
 
-1. Create a production MySQL database reachable by Render. Supply its JDBC URL (including `jdbc:mysql://`, database name, and any required SSL parameters), username, and password when creating the Render Blueprint from `render.yaml`.
+1. Create a production MySQL database reachable by Render, with encrypted transport enforced. Supply its JDBC URL (for example `jdbc:mysql://host:port/database`, without query parameters), username, and password when creating the Render Blueprint from `render.yaml`.
 2. Create the Render service from this repository's Blueprint. Render builds the root `Dockerfile`; the Spring Boot application runs Flyway migrations at startup.
-3. Ensure the service has `SPRING_DATASOURCE_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a strong `JWT_SECRET` of at least 32 bytes. `JWT_EXPIRATION_HOURS` defaults to 24.
+3. Ensure the service has `SPRING_DATASOURCE_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a strong `JWT_SECRET` of at least 32 bytes. Set `MYSQL_CA_CERT_BASE64` to the base64-encoded PEM certificate of the database's dedicated CA. The Blueprint enables `MYSQL_VERIFY_CA`, which requires the certificate and configures Connector/J to verify it. Use a CA dedicated to this database: `VERIFY_CA` does not verify the hostname. `JWT_EXPIRATION_HOURS` defaults to 24.
 4. After the first successful deployment, create a Render deploy hook for the service and add its URL as the GitHub Actions repository secret `RENDER_DEPLOY_HOOK` (Settings → Secrets and variables → Actions).
-5. Merge a change to `main`. The `deploy` job runs only after backend and frontend CI succeeds and calls the Render deploy hook.
+5. Merge a change to `main`. Render automatic deploys are disabled; the `deploy` job runs only after backend and frontend CI succeeds and calls the Render deploy hook for that tested commit.
 
 Do not commit production database credentials, JWT secrets, or deploy-hook URLs. Verify the app's health at `/api/products` and confirm database migrations succeeded in the Render logs.
