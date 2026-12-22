@@ -14,9 +14,7 @@ import com.example.commerce.repository.NotificationOutboxRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,14 +27,8 @@ public class NotificationOutboxService {
     private static final int BATCH_SIZE = 25;
 
     private final NotificationOutboxRepository repository;
-    private final String currency;
-
-    public NotificationOutboxService(
-        NotificationOutboxRepository repository,
-        @Value("${app.stripe.currency:usd}") String currency
-    ) {
+    public NotificationOutboxService(NotificationOutboxRepository repository) {
         this.repository = repository;
-        this.currency = currency.toUpperCase(Locale.ROOT);
     }
 
     public void enqueuePaymentStatus(Payment payment) {
@@ -52,7 +44,8 @@ public class NotificationOutboxService {
         if (title == null) return;
 
         String body = title + " for order " + order.getOrderNumber() + ".\n"
-            + "Amount: " + currency + " " + payment.getAmount().toPlainString() + ".";
+            + "Amount: " + (order.getCurrency() == null ? "currency unknown" : order.getCurrency())
+            + " " + payment.getAmount().toPlainString() + ".";
         enqueue(
             "payment:" + payment.getId() + ":" + payment.getStatus(),
             order,

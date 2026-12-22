@@ -2,11 +2,12 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { CartItem, OrderResponse } from '../models/order.model';
+import { CartItem, CheckoutQuote, OrderResponse } from '../models/order.model';
 import { CheckoutComponent } from './checkout.component';
 import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
 import { ShippingAddressService } from '../services/shipping-address.service';
+import { StoreCurrencyService } from '../services/store-currency.service';
 
 describe('CheckoutComponent', () => {
   it('requires review when refreshed cart details change, then checks out with the selected address', async () => {
@@ -42,7 +43,8 @@ describe('CheckoutComponent', () => {
       quoteCheckout: vi.fn((_addressId: number, couponCode: string | null, option: string) => {
         const subtotal = cartItems().reduce((total, item) => total + item.price * item.quantity, 0);
         const discount = couponCode ? 2.4 : 0;
-        return of({
+        return of<CheckoutQuote>({
+          currency: 'EUR',
           subtotalAmount: subtotal,
           discountAmount: discount,
           shippingAmount: 0,
@@ -61,12 +63,13 @@ describe('CheckoutComponent', () => {
         cartItems.set(items);
         return of(items);
       }),
-      checkout: vi.fn((_addressId: number, _key: string, _coupon: string | null, _option: string, _total: number) =>
+      checkout: vi.fn((_addressId: number, _key: string, _coupon: string | null, _option: string, _total: number, _currency: string) =>
         of({
           id: 21,
           orderNumber: 'ORD-21',
           idempotencyKey: 'checkout-key',
           status: 'CONFIRMED',
+          currency: 'EUR',
           subtotalAmount: 24,
           discountAmount: 0,
           shippingAmount: 0,
@@ -86,6 +89,7 @@ describe('CheckoutComponent', () => {
       imports: [CheckoutComponent],
       providers: [
         provideRouter([]),
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         { provide: CartService, useValue: cart },
         { provide: PaymentService, useValue: { payOrder: () => of({}) } },
         {
@@ -124,6 +128,11 @@ describe('CheckoutComponent', () => {
     expect(component.quoteErrorMessage()).toBe('Tax service unavailable.');
     component.retryQuote();
     expect(component.checkoutQuote()).not.toBeNull();
+    cart.quoteCheckout.mockReturnValueOnce(of({ ...component.checkoutQuote()!, currency: '' }));
+    component.retryQuote();
+    expect(component.checkoutQuote()).toBeNull();
+    expect(component.quoteErrorMessage()).toContain('no valid currency');
+    component.retryQuote();
 
     component.placeOrder();
 
@@ -147,7 +156,7 @@ describe('CheckoutComponent', () => {
     component.placeOrder();
 
     expect(cart.refresh).toHaveBeenCalledTimes(2);
-    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String), 'SAVE10', 'STANDARD', 21.6);
+    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String), 'SAVE10', 'STANDARD', 21.6, 'EUR');
     expect(component.errorMessage()).toContain('Checkout pricing changed');
     expect(cart.quoteCheckout).toHaveBeenCalledTimes(quotesBeforeConflict + 1);
     const firstKey = cart.checkout.mock.calls[0][1];

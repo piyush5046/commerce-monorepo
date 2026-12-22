@@ -11,5 +11,6 @@ public record CartCheckoutRequestDTO(
     @NotNull Long shippingAddressId,
     @Size(max = 32) String couponCode,
     @Pattern(regexp = "(?i)STANDARD|EXPRESS") String shippingOptionCode,
-    @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal quotedTotalAmount
+    @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal quotedTotalAmount,
+    @Pattern(regexp = "[A-Z]{3}") String quotedCurrency
 ) {}

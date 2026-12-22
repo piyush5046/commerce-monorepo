@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { StoreCurrencyService } from '../services/store-currency.service';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
@@ -11,6 +12,11 @@ import { WishlistService } from '../services/wishlist.service';
 import { ProductDetailComponent } from './product-detail.component';
 
 describe('ProductDetailComponent', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: StoreCurrencyService, useValue: { currency: signal('USD') } }],
+    });
+  });
   const product: Product = {
     id: 1, sku: 'CHAIR', name: 'Chair', price: 20, stockQuantity: 3,
     description: 'Comfortable chair', imageUrl: 'https://example.com/chair.png',

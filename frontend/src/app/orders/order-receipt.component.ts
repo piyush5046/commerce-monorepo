@@ -22,6 +22,7 @@ export function receiptText(order: OrderResponse, generatedAt: Date): string {
     `Generated: ${formatDate(generatedAt, 'yyyy-MM-dd HH:mm:ss', 'en-US', 'UTC')} UTC`,
     `Order status: ${order.status}`,
     `Payment status: ${order.paymentStatus ?? 'NOT PAID'}`,
+    `Currency: ${order.currency ?? 'unknown'}`,
   ];
   if (order.returnRequest) lines.push(`Return status: ${order.returnRequest.status}`);
   lines.push('', 'ITEMS');
@@ -54,7 +55,7 @@ export function receiptText(order: OrderResponse, generatedAt: Date): string {
   }
   lines.push(
     '',
-    'Amounts have no currency label because historical order currencies are not stored.',
+    ...(order.currency === null ? ['Currency was not recorded for this order.'] : []),
     'The total is the original order total, not a balance after refunds.',
     'Statuses are current when this receipt was generated.',
     'This order summary is not proof of payment or a tax invoice.',

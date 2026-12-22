@@ -55,6 +55,7 @@ export interface OrderResponse {
   idempotencyKey: string;
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'REFUND_FAILED' | null;
+  currency: string | null;
   subtotalAmount: number;
   discountAmount: number;
   shippingAmount: number;
@@ -82,6 +83,7 @@ export interface CouponQuote {
 }
 
 export interface CheckoutQuote {
+  currency: string;
   subtotalAmount: number;
   discountAmount: number;
   shippingAmount: number;

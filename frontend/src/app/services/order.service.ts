@@ -22,6 +22,12 @@ export class OrderService {
     return this.http.get<OrderResponse>(`${this.apiUrl}/${id}`);
   }
 
+  reconcileCurrency(id: number, currency: string, evidence: string): Observable<{ orderId: number; currency: string }> {
+    return this.http.put<{ orderId: number; currency: string }>(
+      `${environment.apiBaseUrl}/admin/orders/${id}/currency`, { currency, evidence, confirmed: true },
+    );
+  }
+
   cancelOrder(id: number): Observable<OrderResponse> {
     return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
   }

@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.PaymentResponseDTO;
+import com.example.commerce.config.StoreCurrency;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.OrderReturn;
@@ -16,7 +17,6 @@ import com.example.commerce.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,7 +39,6 @@ public class PaymentService {
     private final NotificationOutboxService notificationOutboxService;
     private final EntityManager entityManager;
     private final String returnBaseUrl;
-    private final String currency;
 
     public PaymentService(
         PaymentRepository paymentRepository,
@@ -51,8 +50,7 @@ public class PaymentService {
         OrderCancellationFinalizer cancellationFinalizer,
         NotificationOutboxService notificationOutboxService,
         EntityManager entityManager,
-        @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl,
-        @Value("${app.stripe.currency:usd}") String currency
+        @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
@@ -64,7 +62,6 @@ public class PaymentService {
         this.notificationOutboxService = notificationOutboxService;
         this.entityManager = entityManager;
         this.returnBaseUrl = returnBaseUrl;
-        this.currency = currency.toLowerCase(Locale.ROOT);
     }
 
     @Transactional
@@ -83,6 +80,7 @@ public class PaymentService {
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new InvalidOrderStatusException("Cannot pay for a cancelled order.");
         }
+        String currency = StoreCurrency.required(order);
 
         var replay = paymentRepository.findByIdempotencyKey(key);
         if (replay.isPresent()) {
@@ -116,7 +114,7 @@ public class PaymentService {
             order.getId(),
             order.getOrderNumber(),
             order.getTotalAmount(),
-            currency,
+            currency.toLowerCase(java.util.Locale.ROOT),
             paymentMethod,
             key,
             returnUrl("success", order.getId()),
@@ -145,6 +143,7 @@ public class PaymentService {
         if (!order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You do not have access to this order");
         }
+        StoreCurrency.required(order);
 
         Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Payment not found for order id: " + orderId));
@@ -173,7 +172,8 @@ public class PaymentService {
             || !payment.getOrder().getId().equals(event.orderId())
             || event.amountMinor() == null
             || expectedAmountMinor != event.amountMinor()
-            || !currency.equalsIgnoreCase(event.currency())) {
+            || payment.getOrder().getCurrency() == null
+            || !payment.getOrder().getCurrency().equalsIgnoreCase(event.currency())) {
             throw new InvalidPaymentWebhookException("Stripe webhook does not match the stored payment.");
         }
 
@@ -205,7 +205,7 @@ public class PaymentService {
             payment.getPaymentIntentReference(),
             payment.getProviderReference(),
             payment.getAmount(),
-            currency,
+            StoreCurrency.required(payment.getOrder()).toLowerCase(java.util.Locale.ROOT),
             "commerce-refund-payment-" + payment.getId()
         ));
         if (result.status() != PaymentStatus.REFUND_PENDING
@@ -230,8 +230,7 @@ public class PaymentService {
     private void handleRefundWebhook(StripeWebhookService.VerifiedPaymentEvent event) {
         if (event.paymentIntentReference() == null || event.paymentIntentReference().isBlank()
             || event.refundReference() == null || event.refundReference().isBlank()
-            || event.amountMinor() == null
-            || !currency.equalsIgnoreCase(event.currency())) {
+            || event.amountMinor() == null || event.currency() == null) {
             throw new InvalidPaymentWebhookException("Stripe refund webhook is missing required payment details.");
         }
 
@@ -250,7 +249,8 @@ public class PaymentService {
         }
 
         long expectedAmountMinor = payment.getAmount().movePointRight(2).longValueExact();
-        if (expectedAmountMinor != event.amountMinor()) {
+        if (expectedAmountMinor != event.amountMinor() || payment.getOrder().getCurrency() == null
+            || !payment.getOrder().getCurrency().equalsIgnoreCase(event.currency())) {
             throw new InvalidPaymentWebhookException("Stripe refund webhook does not match the stored payment.");
         }
         if (payment.getStatus() == PaymentStatus.REFUNDED || payment.getStatus() == PaymentStatus.REFUND_FAILED) {

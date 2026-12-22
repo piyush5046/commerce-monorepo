@@ -1,4 +1,5 @@
-import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -16,7 +17,7 @@ import { CategoryService } from '../services/category.service';
 @Component({
   selector: 'app-catalog-table',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, ProductFormComponent, RouterLink],
+  imports: [MoneyPipe, DatePipe, DecimalPipe, ProductFormComponent, RouterLink],
   template: `
     <h2>Products</h2>
 
@@ -110,7 +111,7 @@ import { CategoryService } from '../services/category.service';
           <tr>
             <td>{{ product.sku }}</td>
             <td><a [routerLink]="['/products', product.id]">{{ product.name }}</a></td>
-            <td>{{ product.price | currency }} @if (product.hasVariants) { (default option) }</td>
+            <td>{{ product.price | money }} @if (product.hasVariants) { (default option) }</td>
             <td>
               <strong>{{ product.averageRating | number:'1.1-1' }} / 5</strong>
               <span> ({{ product.reviewCount }})</span>

@@ -7,17 +7,22 @@ import { OrderStatus } from './order.service';
 export interface SalesDashboard {
   from: string;
   to: string;
-  currency: string;
+  orderCount: number;
+  orderStatuses: Record<OrderStatus, number>;
+  groups: SalesCurrencyGroup[];
+}
+
+export interface SalesCurrencyGroup {
+  currency: string | null;
   orderCount: number;
   paidOrders: number;
-  grossPaid: number;
+  grossPaid: number | null;
   refundedOrders: number;
-  refundedAmount: number;
-  netPaid: number;
+  refundedAmount: number | null;
+  netPaid: number | null;
   pendingRefundOrders: number;
   failedRefundOrders: number;
-  orderStatuses: Record<OrderStatus, number>;
-  topProducts: { sku: string; name: string; units: number; merchandiseAmount: number }[];
+  topProducts: { sku: string; name: string; units: number; merchandiseAmount: number | null }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -26,6 +31,6 @@ export class SalesAnalyticsService {
 
   dashboard(from: string, to: string): Observable<SalesDashboard> {
     const params = new HttpParams().set('from', from).set('to', to);
-    return this.http.get<SalesDashboard>(`${environment.apiBaseUrl}/admin/sales`, { params });
+    return this.http.get<SalesDashboard>(`${environment.apiBaseUrl}/admin/sales/currencies`, { params });
   }
 }

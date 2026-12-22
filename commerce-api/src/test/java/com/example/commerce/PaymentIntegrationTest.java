@@ -3,6 +3,7 @@ package com.example.commerce;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,10 +17,15 @@ import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.Role;
+import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.security.JwtService;
+import com.example.commerce.service.PaymentProvider;
 import com.stripe.Stripe;
 import com.stripe.net.Webhook;
 import java.math.BigDecimal;
@@ -31,8 +37,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +64,87 @@ class PaymentIntegrationTest {
     @Autowired PaymentRepository paymentRepository;
     @Autowired OrderRepository orderRepository;
     @Autowired NotificationOutboxRepository notificationOutboxRepository;
+    @Autowired UserRepository userRepository;
+    @Autowired JwtService jwtService;
+    @Autowired JdbcTemplate jdbc;
+    @MockitoSpyBean PaymentProvider paymentProvider;
+
+    @Test
+    void reconcilesLegacyCurrencyOnceAndUsesSnapshotForPaymentsAndRefunds() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = new Product();
+        product.setSku("CURRENCY-" + UUID.randomUUID());
+        product.setName("Currency test");
+        product.setPrice(new BigDecimal("30.00"));
+        product.setStockQuantity(2);
+        product = productRepository.saveAndFlush(product);
+        OrderResponseDTO created = createOrder(customer, product.getId());
+        assertThat(created.currency()).isEqualTo("USD");
+        Order order = orderRepository.findById(created.id()).orElseThrow();
+        order.setCurrency(null);
+        orderRepository.saveAndFlush(order);
+
+        User admin = new User();
+        admin.setEmail("currency-admin-" + UUID.randomUUID() + "@example.com");
+        admin.setPasswordHash("unused");
+        admin.setRole(Role.ADMIN);
+        admin = userRepository.saveAndFlush(admin);
+        String adminToken = "Bearer " + jwtService.generateToken(admin);
+        String path = "/api/admin/orders/{id}/currency";
+        String body = "{\"currency\":\"eur\",\"evidence\":\"Stripe records verified\",\"confirmed\":true}";
+        mockMvc.perform(put(path, order.getId()).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(put(path, order.getId()).header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(put(path, order.getId()).header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currency\":\"JPY\",\"evidence\":\"verified\",\"confirmed\":true}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(put(path, order.getId()).header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currency\":\"EUR\",\"evidence\":\"verified\",\"confirmed\":false}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/orders/{id}/payments", order.getId())
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"paymentMethod\":\"MOCK_SUCCESS\"}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(put(path, order.getId()).header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.currency").value("EUR"));
+        orderRepository.flush();
+        var audit = jdbc.queryForMap("select currency_reconciled_by, currency_reconciled_at, "
+            + "currency_reconciliation_note from orders where id = ?", order.getId());
+        assertThat(audit.get("CURRENCY_RECONCILED_BY")).isEqualTo(admin.getEmail());
+        assertThat(audit.get("CURRENCY_RECONCILED_AT")).isNotNull();
+        assertThat(audit.get("CURRENCY_RECONCILIATION_NOTE")).isEqualTo("Stripe records verified");
+        mockMvc.perform(put(path, order.getId()).header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/orders/{id}/payments", order.getId())
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"paymentMethod\":\"MOCK_SUCCESS\"}"))
+            .andExpect(status().isOk());
+        var checkout = ArgumentCaptor.forClass(PaymentProvider.CheckoutRequest.class);
+        verify(paymentProvider).createCheckoutSession(checkout.capture());
+        assertThat(checkout.getValue().currency()).isEqualTo("eur");
+        order.setCurrency(null);
+        orderRepository.saveAndFlush(order);
+        mockMvc.perform(post("/api/orders/{id}/cancel", order.getId())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isConflict());
+        verify(paymentProvider, never()).createRefund(org.mockito.ArgumentMatchers.any());
+        order.setCurrency("EUR");
+        orderRepository.saveAndFlush(order);
+        mockMvc.perform(post("/api/orders/{id}/cancel", order.getId())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk());
+        var refund = ArgumentCaptor.forClass(PaymentProvider.RefundRequest.class);
+        verify(paymentProvider).createRefund(refund.capture());
+        assertThat(refund.getValue().currency()).isEqualTo("eur");
+    }
 
     @Test
     void shouldRecordSucceededPaymentAndReplayItIdempotently() throws Exception {
@@ -215,6 +307,8 @@ class PaymentIntegrationTest {
         OrderResponseDTO orderResponse = createOrder(customer, product.getId());
         Order order = orderRepository.findById(orderResponse.id()).orElseThrow();
         String sessionId = "cs_test_" + UUID.randomUUID().toString().replace("-", "");
+        order.setCurrency("EUR");
+        orderRepository.saveAndFlush(order);
         Payment payment = new Payment();
         payment.setOrder(order);
         payment.setAmount(new BigDecimal("30.00"));
@@ -236,7 +330,7 @@ class PaymentIntegrationTest {
                   "object": "checkout.session",
                   "amount_total": 3000,
                   "client_reference_id": "%d",
-                  "currency": "usd",
+                  "currency": "eur",
                   "payment_intent": "pi_test_refund",
                   "payment_status": "paid"
                 }
@@ -251,6 +345,20 @@ class PaymentIntegrationTest {
             "test_webhook_secret",
             Instant.now().getEpochSecond()
         );
+
+        String wrongCurrency = payload.replace("\"currency\": \"eur\"", "\"currency\": \"usd\"");
+        String wrongSignature = Webhook.Signature.generateSignatureHeader(
+            wrongCurrency, "test_webhook_secret", Instant.now().getEpochSecond());
+        mockMvc.perform(post("/api/payments/webhook").header("Stripe-Signature", wrongSignature)
+                .contentType(MediaType.APPLICATION_JSON).content(wrongCurrency))
+            .andExpect(status().isBadRequest());
+        order.setCurrency(null);
+        orderRepository.saveAndFlush(order);
+        mockMvc.perform(post("/api/payments/webhook").header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON).content(payload))
+            .andExpect(status().isBadRequest());
+        order.setCurrency("EUR");
+        orderRepository.saveAndFlush(order);
 
         mockMvc.perform(post("/api/payments/webhook")
                 .header("Stripe-Signature", signature)
@@ -299,7 +407,7 @@ class PaymentIntegrationTest {
                   "id": "re_test_refund",
                   "object": "refund",
                   "amount": 3000,
-                  "currency": "usd",
+                  "currency": "eur",
                   "payment_intent": "pi_test_refund",
                   "status": "succeeded"
                 }

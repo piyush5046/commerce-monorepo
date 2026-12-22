@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { StoreCurrencyService } from '../services/store-currency.service';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
@@ -12,7 +14,7 @@ import { OrderReceiptComponent, receiptText } from './order-receipt.component';
 describe('Order receipts', () => {
   const order: OrderResponse = {
     id: 8, orderNumber: 'ORD-8', idempotencyKey: 'secret-key', status: 'DELIVERED',
-    paymentStatus: 'REFUNDED', subtotalAmount: 25, discountAmount: 5, shippingAmount: 2,
+    paymentStatus: 'REFUNDED', currency: 'EUR', subtotalAmount: 25, discountAmount: 5, shippingAmount: 2,
     shippingOptionCode: 'STANDARD', taxAmount: 1.25, taxRate: 0.05, couponCode: 'SALE',
     totalAmount: 23.25, createdAt: '2026-01-02T03:04:05Z',
     items: [{ id: 1, productId: 7, skuSnapshot: 'SKU-1', productNameSnapshot: '<chair>\nInjected',
@@ -37,7 +39,7 @@ describe('Order receipts', () => {
     expect(text).toContain('Discount (SALE): -5.00');
     expect(text).toContain('Original order total: 23.25');
     expect(text).toContain('123 Main');
-    expect(text).toContain('historical order currencies are not stored');
+    expect(text).toContain('Currency: EUR');
     expect(text).toContain('not a balance after refunds');
     expect(text).not.toContain('secret-key');
     expect(text).not.toContain('private reason');
@@ -46,6 +48,9 @@ describe('Order receipts', () => {
       new Date('2026-02-01T10:00:00Z'));
     expect(unpaid).toContain('Payment status: NOT PAID');
     expect(unpaid).toContain('SHIP TO\nNot available');
+    const legacy = receiptText({ ...order, currency: null }, new Date('2026-02-01T10:00:00Z'));
+    expect(legacy).toContain('Currency: unknown');
+    expect(legacy).toContain('Currency was not recorded');
   });
 
   it('loads the authorized order and renders text safely', async () => {
@@ -126,6 +131,7 @@ describe('Order receipts', () => {
     await TestBed.configureTestingModule({
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         { provide: OrderService, useValue: { getOrders: () => of([order]) } },
         { provide: ProductReviewService, useValue: {} }],
     }).compileComponents();

@@ -12,6 +12,7 @@ public record OrderResponseDTO(
     String idempotencyKey,
     OrderStatus status,
     PaymentStatus paymentStatus,
+    String currency,
     BigDecimal subtotalAmount,
     BigDecimal discountAmount,
     BigDecimal shippingAmount,

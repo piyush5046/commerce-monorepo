@@ -84,6 +84,7 @@ class OrderCheckoutIntegrationTest {
                 .content(body))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("CONFIRMED"))
+            .andExpect(jsonPath("$.currency").value("USD"))
             .andExpect(jsonPath("$.shippingAmount").value(4.25))
             .andExpect(jsonPath("$.taxAmount").value(3.14))
             .andExpect(jsonPath("$.taxRate").value(0.0725))
@@ -152,6 +153,7 @@ class OrderCheckoutIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"shippingAddressId\":" + addressId + ",\"shippingOptionCode\":\"EXPRESS\"}"))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.currency").value("USD"))
             .andExpect(jsonPath("$.subtotalAmount").value(20.00))
             .andExpect(jsonPath("$.shippingOptionCode").value("EXPRESS"))
             .andExpect(jsonPath("$.shippingAmount").value(9.00))
@@ -161,6 +163,15 @@ class OrderCheckoutIntegrationTest {
             .andExpect(jsonPath("$.shippingOptions[1].code").value("EXPRESS"))
             .andExpect(jsonPath("$.shippingOptions[1].totalAmount").value(32.14));
 
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(4);
+
+        mockMvc.perform(post("/api/cart/checkout")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId
+                    + ",\"shippingOptionCode\":\"EXPRESS\",\"quotedTotalAmount\":32.14,\"quotedCurrency\":\"EUR\"}"))
+            .andExpect(status().isConflict());
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(4);
 
         productService.updateProduct(

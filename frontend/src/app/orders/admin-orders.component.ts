@@ -1,4 +1,5 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderResponse } from '../models/order.model';
 import { OrderService, OrderStatus } from '../services/order.service';
@@ -7,7 +8,7 @@ import { RouterLink } from '@angular/router';
 @Component({
   selector: 'app-admin-orders',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, RouterLink],
+  imports: [MoneyPipe, DatePipe, RouterLink],
   template: `
     <h2>Admin Order Management</h2>
 
@@ -50,13 +51,24 @@ import { RouterLink } from '@angular/router';
               }
             </td>
             <td>
-              Subtotal: {{ order.subtotalAmount | currency }}<br />
+              Subtotal: {{ order.subtotalAmount | money:order.currency }}<br />
               @if (order.couponCode) {
-                {{ order.couponCode }}: −{{ order.discountAmount | currency }}<br />
+                {{ order.couponCode }}: −{{ order.discountAmount | money:order.currency }}<br />
               }
-              Shipping: {{ order.shippingAmount | currency }}<br />
-              Tax: {{ order.taxAmount | currency }}<br />
-              Total: {{ order.totalAmount | currency }}
+              Shipping: {{ order.shippingAmount | money:order.currency }}<br />
+              Tax: {{ order.taxAmount | money:order.currency }}<br />
+              Total: {{ order.totalAmount | money:order.currency }}
+              @if (order.currency === null) {
+                <details>
+                  <summary>Reconcile unknown currency</summary>
+                  <p>Verify this order and every related payment and refund against reliable records before continuing. This cannot be undone.</p>
+                  <label>Currency code <input #currencyCode maxlength="3" /></label>
+                  <label>Evidence <textarea #evidence maxlength="500"></textarea></label>
+                  <label><input #verified type="checkbox" /> I verified the order and all related payments and refunds.</label>
+                  <button type="button" [disabled]="reconciling() || !verified.checked || !currencyCode.value.trim() || !evidence.value.trim()"
+                    (click)="reconcile(order.id, currencyCode.value, evidence.value)">Confirm currency</button>
+                </details>
+              }
             </td>
             <td>{{ order.createdAt | date:'short' }}</td>
             <td>
@@ -133,6 +145,7 @@ export class AdminOrdersComponent implements OnInit {
   private readonly orderService = inject(OrderService);
   readonly orders = signal<OrderResponse[]>([]);
   readonly error = signal<string | null>(null);
+  readonly reconciling = signal(false);
 
   ngOnInit(): void {
     this.reload();
@@ -143,6 +156,18 @@ export class AdminOrdersComponent implements OnInit {
     this.orderService.getOrders().subscribe({
       next: (rows) => this.orders.set(rows),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to load orders'),
+    });
+  }
+
+  reconcile(id: number, currency: string, evidence: string): void {
+    this.error.set(null);
+    this.reconciling.set(true);
+    this.orderService.reconcileCurrency(id, currency.trim().toUpperCase(), evidence.trim()).subscribe({
+      next: () => { this.reconciling.set(false); this.reload(); },
+      error: (err) => {
+        this.reconciling.set(false);
+        this.error.set(err.error?.message ?? 'Unable to reconcile currency.');
+      },
     });
   }
 

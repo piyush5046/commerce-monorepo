@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AuthService } from './auth/auth.service';
 import { CartService } from './services/cart.service';
+import { StoreCurrencyService } from './services/store-currency.service';
 
 @Component({
   selector: 'app-root',
@@ -33,6 +34,9 @@ import { CartService } from './services/cart.service';
         <a routerLink="/register">Register</a>
       }
     </nav>
+    @if (currency.error()) {
+      <p role="alert">{{ currency.error() }} <button type="button" (click)="currency.refresh()">Retry</button></p>
+    }
     @if (cart.errorMessage()) {
       <p role="alert" style="color:#b91c1c;">
         {{ cart.errorMessage() }}
@@ -53,6 +57,7 @@ import { CartService } from './services/cart.service';
 export class App {
   readonly cart = inject(CartService);
   readonly auth = inject(AuthService);
+  readonly currency = inject(StoreCurrencyService);
   private readonly router = inject(Router);
 
   logout(): void {

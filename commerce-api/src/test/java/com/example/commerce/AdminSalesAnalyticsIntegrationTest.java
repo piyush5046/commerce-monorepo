@@ -145,12 +145,41 @@ class AdminSalesAnalyticsIntegrationTest {
             .andExpect(jsonPath("$.topProducts[9].sku").value("SKU-2"));
     }
 
+    @Test
+    void separatesCurrenciesAndSuppressesUnknownAmounts() throws Exception {
+        Order usd = order("2026-04-01T00:00:00Z", OrderStatus.DELIVERED, "10.00", 1);
+        payment(usd, PaymentStatus.SUCCEEDED, "2026-04-01T01:00:00Z");
+        Order eur = order("2026-04-01T00:00:00Z", OrderStatus.DELIVERED, "20.00", 2);
+        eur.setCurrency("EUR");
+        payment(eur, PaymentStatus.SUCCEEDED, "2026-04-01T01:00:00Z");
+        Order unknown = order("2026-04-01T00:00:00Z", OrderStatus.DELIVERED, "30.00", 3);
+        unknown.setCurrency(null);
+        payment(unknown, PaymentStatus.SUCCEEDED, "2026-04-01T01:00:00Z");
+        orders.flush();
+
+        mockMvc.perform(get("/api/admin/sales/currencies").header("Authorization", admin)
+                .param("from", "2026-04-01").param("to", "2026-04-01"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.orderCount").value(3))
+            .andExpect(jsonPath("$.groups[0].currency").doesNotExist())
+            .andExpect(jsonPath("$.groups[0].grossPaid").doesNotExist())
+            .andExpect(jsonPath("$.groups[0].topProducts[0].merchandiseAmount").doesNotExist())
+            .andExpect(jsonPath("$.groups[1].currency").value("EUR"))
+            .andExpect(jsonPath("$.groups[1].grossPaid").value(20))
+            .andExpect(jsonPath("$.groups[2].currency").value("USD"))
+            .andExpect(jsonPath("$.groups[2].grossPaid").value(10));
+        mockMvc.perform(get("/api/admin/sales").header("Authorization", admin)
+                .param("from", "2026-04-01").param("to", "2026-04-01"))
+            .andExpect(status().isConflict());
+    }
+
     private Order order(String created, OrderStatus status, String total, int units) {
         Order order = new Order();
         order.setUser(customer);
         order.setOrderNumber(UUID.randomUUID().toString());
         order.setIdempotencyKey(UUID.randomUUID().toString());
         order.setStatus(status);
+        order.setCurrency("USD");
         order.setTotalAmount(new BigDecimal(total));
         OrderItem item = new OrderItem();
         item.setProduct(product);

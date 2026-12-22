@@ -1,4 +1,5 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
+import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Coupon } from '../models/order.model';
@@ -7,7 +8,7 @@ import { AdminCouponService } from '../services/admin-coupon.service';
 @Component({
   selector: 'app-admin-coupons',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, ReactiveFormsModule],
+  imports: [MoneyPipe, DatePipe, ReactiveFormsModule],
   template: `
     <h2>Coupon management</h2>
     @if (message()) {
@@ -63,7 +64,7 @@ import { AdminCouponService } from '../services/admin-coupon.service';
               @if (coupon.type === 'PERCENTAGE') {
                 {{ coupon.value }}%
               } @else {
-                {{ coupon.value | currency }}
+                {{ coupon.value | money }}
               }
             </td>
             <td>{{ coupon.expiresAt ? (coupon.expiresAt | date:'short') : 'Never' }}</td>
