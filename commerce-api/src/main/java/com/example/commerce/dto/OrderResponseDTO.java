@@ -15,6 +15,7 @@ public record OrderResponseDTO(
     BigDecimal subtotalAmount,
     BigDecimal discountAmount,
     BigDecimal shippingAmount,
+    String shippingOptionCode,
     BigDecimal taxAmount,
     BigDecimal taxRate,
     String couponCode,

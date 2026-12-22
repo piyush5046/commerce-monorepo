@@ -35,7 +35,8 @@ import tools.jackson.databind.json.JsonMapper;
     "spring.datasource.username=sa",
     "spring.datasource.password=",
     "app.shipping.default-rate=2.00",
-    "app.shipping.rates=US=5.00,US-CA=4.25",
+    "app.shipping.rates=US=5.00,US-CA=4.25,US-CA:EXPRESS=9.00",
+    "app.shipping.express-default-rate=8.00",
     "app.shipping.free-over-subtotal=1000.00"
 })
 @AutoConfigureMockMvc
@@ -131,6 +132,74 @@ class OrderCheckoutIntegrationTest {
             .andExpect(jsonPath("$.status").value(OrderStatus.CANCELLED.name()));
 
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(10);
+    }
+
+    @Test
+    void shouldQuoteShippingChoicesAndRevalidateSelectedTotalAtCheckout() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        long addressId = createAddress(customer);
+        ProductResponseDTO product = productService.createProduct(
+            new ProductRequestDTO("QUOTE-SKU-" + UUID.randomUUID(), "Quoted item", new BigDecimal("20.00"), 4)
+        );
+        mockMvc.perform(post("/api/cart/items/{productId}", product.id())
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/cart/checkout/quote")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + ",\"shippingOptionCode\":\"EXPRESS\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.subtotalAmount").value(20.00))
+            .andExpect(jsonPath("$.shippingOptionCode").value("EXPRESS"))
+            .andExpect(jsonPath("$.shippingAmount").value(9.00))
+            .andExpect(jsonPath("$.totalAmount").value(32.14))
+            .andExpect(jsonPath("$.shippingOptions[0].code").value("STANDARD"))
+            .andExpect(jsonPath("$.shippingOptions[0].totalAmount").value(27.39))
+            .andExpect(jsonPath("$.shippingOptions[1].code").value("EXPRESS"))
+            .andExpect(jsonPath("$.shippingOptions[1].totalAmount").value(32.14));
+
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(4);
+
+        productService.updateProduct(
+            product.id(),
+            new ProductRequestDTO(product.sku(), product.name(), new BigDecimal("21.00"), 4)
+        );
+        String staleCheckoutBody = "{\"shippingAddressId\":" + addressId
+            + ",\"shippingOptionCode\":\"EXPRESS\",\"quotedTotalAmount\":32.14}";
+        mockMvc.perform(post("/api/cart/checkout")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(staleCheckoutBody))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.message").value(
+                "Checkout pricing changed. Review the updated quote and place your order again."
+            ));
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(4);
+
+        mockMvc.perform(post("/api/cart/checkout/quote")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId + ",\"shippingOptionCode\":\"EXPRESS\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.subtotalAmount").value(21.00))
+            .andExpect(jsonPath("$.totalAmount").value(33.14));
+
+        mockMvc.perform(post("/api/cart/checkout")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shippingAddressId\":" + addressId
+                    + ",\"shippingOptionCode\":\"EXPRESS\",\"quotedTotalAmount\":33.14}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.shippingOptionCode").value("EXPRESS"))
+            .andExpect(jsonPath("$.shippingAmount").value(9.00))
+            .andExpect(jsonPath("$.totalAmount").value(33.14));
+
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(3);
     }
 
     @Test

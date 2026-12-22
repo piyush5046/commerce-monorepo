@@ -17,7 +17,7 @@ import {
 import { environment } from '../../environments/environment';
 import { AuthService } from '../auth/auth.service';
 import { CartApiResponse } from '../models/cart.model';
-import { CartItem, CouponQuote, OrderResponse } from '../models/order.model';
+import { CartItem, CheckoutQuote, CouponQuote, OrderResponse } from '../models/order.model';
 import { Product } from '../models/product.model';
 
 const STORAGE_KEY = 'commerce_cart_v1';
@@ -179,10 +179,24 @@ export class CartService {
     return this.http.post<CouponQuote>(`${this.apiUrl}/coupon/preview`, { code });
   }
 
+  quoteCheckout(
+    shippingAddressId: number,
+    couponCode?: string | null,
+    shippingOptionCode = 'STANDARD',
+  ): Observable<CheckoutQuote> {
+    return this.http.post<CheckoutQuote>(`${this.apiUrl}/checkout/quote`, {
+      shippingAddressId,
+      ...(couponCode ? { couponCode } : {}),
+      shippingOptionCode,
+    });
+  }
+
   checkout(
     shippingAddressId: number,
     idempotencyKey: string,
     couponCode?: string | null,
+    shippingOptionCode = 'STANDARD',
+    quotedTotalAmount?: number,
   ): Observable<OrderResponse> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in before checking out.'));
@@ -192,7 +206,12 @@ export class CartService {
     return this.http
       .post<OrderResponse>(
         `${this.apiUrl}/checkout`,
-        { shippingAddressId, ...(couponCode ? { couponCode } : {}) },
+        {
+          shippingAddressId,
+          ...(couponCode ? { couponCode } : {}),
+          shippingOptionCode,
+          ...(quotedTotalAmount !== undefined ? { quotedTotalAmount } : {}),
+        },
         { headers },
       )
       .pipe(

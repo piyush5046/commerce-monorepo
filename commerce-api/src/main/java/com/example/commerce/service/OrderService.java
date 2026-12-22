@@ -1,10 +1,12 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.dto.CheckoutQuoteDTO;
 import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.OrderItemResponseDTO;
 import com.example.commerce.dto.OrderResponseDTO;
+import com.example.commerce.dto.ShippingOptionQuoteDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.ShippingAddressSnapshotDTO;
 import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
@@ -19,6 +21,7 @@ import com.example.commerce.entity.ShippingAddress;
 import com.example.commerce.entity.ShippingAddressSnapshot;
 import com.example.commerce.entity.User;
 import com.example.commerce.exception.InsufficientStockException;
+import com.example.commerce.exception.CheckoutPriceChangedException;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
@@ -29,6 +32,7 @@ import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.ShippingAddressRepository;
 import com.example.commerce.repository.UserRepository;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -128,6 +132,58 @@ public class OrderService {
             .map(this::toResponseDTO);
     }
 
+    public CheckoutQuoteDTO quoteCheckout(
+        Authentication auth,
+        List<OrderItemRequestDTO> items,
+        Long shippingAddressId,
+        String couponCode,
+        String shippingOptionCode
+    ) {
+        User user = resolveUser(auth);
+        ShippingAddress address = findShippingAddress(shippingAddressId, user.getId());
+        Map<Long, Integer> requestedQtyByProduct = mergeRequestedQuantities(items);
+        if (requestedQtyByProduct.isEmpty()) {
+            throw new com.example.commerce.exception.CartEmptyException("Cannot quote an empty cart");
+        }
+
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
+            Product product = productRepository.findById(entry.getKey())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                    "Product not found with id: " + entry.getKey()
+                ));
+            if (entry.getValue() > product.getStockQuantity()) {
+                throw new InsufficientStockException(
+                    "Insufficient stock for SKU " + product.getSku()
+                        + " (requested " + entry.getValue() + ", available " + product.getStockQuantity() + ")"
+                );
+            }
+            subtotal = subtotal.add(product.getPrice().multiply(BigDecimal.valueOf(entry.getValue())));
+        }
+
+        String selectedOption = shippingRateService.normalizeOptionCode(shippingOptionCode);
+        CheckoutPricing pricing = calculatePricing(subtotal, address, couponCode, false, selectedOption);
+        BigDecimal quoteSubtotal = subtotal;
+        List<ShippingOptionQuoteDTO> options = shippingRateService
+            .options(address.getCountry(), address.getRegion(), quoteSubtotal.subtract(pricing.discountAmount()).max(BigDecimal.ZERO))
+            .stream()
+            .map(option -> {
+                CheckoutPricing optionPricing = option.code().equals(selectedOption)
+                    ? pricing
+                    : calculatePricing(quoteSubtotal, address, couponCode, false, option.code());
+                return new ShippingOptionQuoteDTO(
+                    option.code(),
+                    option.label(),
+                    optionPricing.shippingAmount(),
+                    optionPricing.taxAmount(),
+                    optionPricing.taxRate(),
+                    optionPricing.totalAmount()
+                );
+            })
+            .toList();
+        return pricing.toDTO(selectedOption, options);
+    }
+
     @Transactional
     public OrderResponseDTO createOrder(
         Authentication auth,
@@ -144,18 +200,10 @@ public class OrderService {
             return toResponseDTO(existing.get());
         }
 
-        ShippingAddress address = addressRepository.findByIdAndUserId(
-            request.shippingAddressId(),
-            user.getId()
-        ).orElseThrow(() -> new ResourceNotFoundException(
-            "Shipping address not found with id: " + request.shippingAddressId()
-        ));
+        ShippingAddress address = findShippingAddress(request.shippingAddressId(), user.getId());
 
         // Merge duplicate productIds in the same cart submission
-        Map<Long, Integer> requestedQtyByProduct = new LinkedHashMap<>();
-        for (OrderItemRequestDTO item : request.items()) {
-            requestedQtyByProduct.merge(item.productId(), item.quantity(), Integer::sum);
-        }
+        Map<Long, Integer> requestedQtyByProduct = mergeRequestedQuantities(request.items());
 
         Order order = new Order();
         order.setOrderNumber("ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -175,31 +223,14 @@ public class OrderService {
             total = total.add(product.getPrice().multiply(BigDecimal.valueOf(qty)));
         }
 
-        CouponQuoteDTO couponQuote = request.couponCode() == null || request.couponCode().isBlank()
-            ? null
-            : couponService.redeem(request.couponCode(), total);
-        BigDecimal discount = couponQuote == null ? BigDecimal.ZERO : couponQuote.discountAmount();
-        BigDecimal discountedSubtotal = total.subtract(discount).max(BigDecimal.ZERO);
-        BigDecimal shipping = shippingRateService.calculate(
-            address.getCountry(),
-            address.getRegion(),
-            discountedSubtotal
-        );
-        TaxProvider.TaxQuote taxQuote = taxProvider.calculate(new TaxProvider.TaxRequest(
-            discountedSubtotal,
-            shipping,
-            address.getAddressLine1(),
-            address.getCity(),
-            address.getRegion(),
-            address.getPostalCode(),
-            address.getCountry()
-        ));
-        if (taxQuote.amount() == null || taxQuote.amount().signum() < 0
-            || taxQuote.effectiveRate() == null || taxQuote.effectiveRate().signum() < 0) {
-            throw new TaxProviderException("Tax service returned an invalid tax quote.", null);
+        String selectedOption = shippingRateService.normalizeOptionCode(request.shippingOptionCode());
+        CheckoutPricing pricing = calculatePricing(total, address, request.couponCode(), true, selectedOption);
+        if (request.quotedTotalAmount() != null
+            && request.quotedTotalAmount().compareTo(pricing.totalAmount()) != 0) {
+            throw new CheckoutPriceChangedException(
+                "Checkout pricing changed. Review the updated quote and place your order again."
+            );
         }
-        BigDecimal tax = taxQuote.amount().setScale(2, java.math.RoundingMode.HALF_UP);
-        BigDecimal taxRate = taxQuote.effectiveRate().setScale(6, java.math.RoundingMode.HALF_UP);
 
         for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
             Long productId = entry.getKey();
@@ -226,13 +257,14 @@ public class OrderService {
             order.addItem(orderItem);
         }
 
-        order.setSubtotalAmount(total);
-        order.setDiscountAmount(discount);
-        order.setShippingAmount(shipping);
-        order.setTaxAmount(tax);
-        order.setTaxRate(taxRate);
-        order.setCouponCodeSnapshot(couponQuote == null ? null : couponQuote.code());
-        order.setTotalAmount(discountedSubtotal.add(shipping).add(tax));
+        order.setSubtotalAmount(pricing.subtotalAmount());
+        order.setDiscountAmount(pricing.discountAmount());
+        order.setShippingAmount(pricing.shippingAmount());
+        order.setShippingOptionCode(selectedOption);
+        order.setTaxAmount(pricing.taxAmount());
+        order.setTaxRate(pricing.taxRate());
+        order.setCouponCodeSnapshot(pricing.couponCode());
+        order.setTotalAmount(pricing.totalAmount());
 
         try {
             Order saved = orderRepository.saveAndFlush(order);
@@ -241,6 +273,93 @@ public class OrderService {
             return orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey)
                 .map(this::toResponseDTO)
                 .orElseThrow(() -> ex);
+        }
+    }
+
+    private CheckoutPricing calculatePricing(
+        BigDecimal subtotal,
+        ShippingAddress address,
+        String couponCode,
+        boolean redeemCoupon,
+        String shippingOptionCode
+    ) {
+        CouponQuoteDTO couponQuote = couponCode == null || couponCode.isBlank()
+            ? null
+            : (redeemCoupon
+                ? couponService.redeem(couponCode, subtotal)
+                : couponService.preview(couponCode, subtotal));
+        BigDecimal discount = couponQuote == null ? BigDecimal.ZERO : couponQuote.discountAmount();
+        BigDecimal discountedSubtotal = subtotal.subtract(discount).max(BigDecimal.ZERO);
+        BigDecimal shipping = shippingRateService.calculate(
+            address.getCountry(),
+            address.getRegion(),
+            discountedSubtotal,
+            shippingOptionCode
+        );
+        TaxProvider.TaxQuote taxQuote = taxProvider.calculate(new TaxProvider.TaxRequest(
+            discountedSubtotal,
+            shipping,
+            address.getAddressLine1(),
+            address.getCity(),
+            address.getRegion(),
+            address.getPostalCode(),
+            address.getCountry()
+        ));
+        if (taxQuote == null || taxQuote.amount() == null || taxQuote.amount().signum() < 0
+            || taxQuote.effectiveRate() == null || taxQuote.effectiveRate().signum() < 0) {
+            throw new TaxProviderException("Tax service returned an invalid tax quote.", null);
+        }
+        BigDecimal tax = taxQuote.amount().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal taxRate = taxQuote.effectiveRate().setScale(6, RoundingMode.HALF_UP);
+        return new CheckoutPricing(
+            subtotal.setScale(2, RoundingMode.HALF_UP),
+            discount.setScale(2, RoundingMode.HALF_UP),
+            shipping,
+            tax,
+            taxRate,
+            couponQuote == null ? null : couponQuote.code(),
+            discountedSubtotal.add(shipping).add(tax).setScale(2, RoundingMode.HALF_UP),
+            shippingOptionCode
+        );
+    }
+
+    private ShippingAddress findShippingAddress(Long addressId, Long userId) {
+        return addressRepository.findByIdAndUserId(addressId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Shipping address not found with id: " + addressId
+            ));
+    }
+
+    private Map<Long, Integer> mergeRequestedQuantities(List<OrderItemRequestDTO> items) {
+        Map<Long, Integer> requestedQtyByProduct = new LinkedHashMap<>();
+        for (OrderItemRequestDTO item : items) {
+            requestedQtyByProduct.merge(item.productId(), item.quantity(), Integer::sum);
+        }
+        return requestedQtyByProduct;
+    }
+
+    private record CheckoutPricing(
+        BigDecimal subtotalAmount,
+        BigDecimal discountAmount,
+        BigDecimal shippingAmount,
+        BigDecimal taxAmount,
+        BigDecimal taxRate,
+        String couponCode,
+        BigDecimal totalAmount,
+        String shippingOptionCode
+    ) {
+        CheckoutQuoteDTO toDTO(String selectedOption, List<ShippingOptionQuoteDTO> shippingOptions) {
+            return new CheckoutQuoteDTO(
+                subtotalAmount,
+                discountAmount,
+                shippingAmount,
+                taxAmount,
+                taxRate,
+                couponCode,
+                totalAmount,
+                selectedOption,
+                shippingOptions
+            );
         }
     }
 
@@ -414,6 +533,7 @@ public class OrderService {
             order.getSubtotalAmount(),
             order.getDiscountAmount(),
             order.getShippingAmount(),
+            order.getShippingOptionCode(),
             order.getTaxAmount(),
             order.getTaxRate(),
             order.getCouponCodeSnapshot(),

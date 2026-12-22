@@ -80,6 +80,17 @@ class CouponIntegrationTest {
 
         String key = UUID.randomUUID().toString();
         String checkoutBody = "{\"shippingAddressId\":" + addressId + ",\"couponCode\":\"SAVE10\"}";
+        mockMvc.perform(post("/api/cart/checkout/quote")
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(checkoutBody))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.subtotalAmount").value(20.00))
+            .andExpect(jsonPath("$.discountAmount").value(2.00))
+            .andExpect(jsonPath("$.totalAmount").value(18.00));
+        assertThat(couponRepository.findByCodeIgnoreCase("SAVE10").orElseThrow().getRedemptionCount())
+            .isZero();
+
         MvcResult result = mockMvc.perform(post("/api/cart/checkout")
                 .header("Authorization", bearer(customer.token()))
                 .header("Idempotency-Key", key)

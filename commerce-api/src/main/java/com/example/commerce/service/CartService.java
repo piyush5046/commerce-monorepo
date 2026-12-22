@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.dto.CartItemRequestDTO;
 import com.example.commerce.dto.CartItemResponseDTO;
 import com.example.commerce.dto.CartResponseDTO;
+import com.example.commerce.dto.CheckoutQuoteDTO;
 import com.example.commerce.dto.CouponCodeRequestDTO;
 import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.CreateOrderRequestDTO;
@@ -104,12 +105,31 @@ public class CartService {
         return couponService.preview(request.code(), cart.subtotal());
     }
 
+    public CheckoutQuoteDTO quoteCheckout(
+        Authentication auth,
+        Long shippingAddressId,
+        String couponCode,
+        String shippingOptionCode
+    ) {
+        User user = resolveUser(auth);
+        List<CartItem> cartItems = cartItemRepository.findAllByUserIdOrderById(user.getId());
+        if (cartItems.isEmpty()) {
+            throw new CartEmptyException("Cannot quote an empty cart");
+        }
+        List<OrderItemRequestDTO> orderItems = cartItems.stream()
+            .map(item -> new OrderItemRequestDTO(item.getProduct().getId(), item.getQuantity()))
+            .toList();
+        return orderService.quoteCheckout(auth, orderItems, shippingAddressId, couponCode, shippingOptionCode);
+    }
+
     @Transactional
     public OrderResponseDTO checkout(
         Authentication auth,
         String idempotencyKey,
         Long shippingAddressId,
-        String couponCode
+        String couponCode,
+        String shippingOptionCode,
+        BigDecimal quotedTotalAmount
     ) {
         User user = resolveUser(auth);
         var existingOrder = orderService.findOrderByIdempotencyKey(auth, idempotencyKey);
@@ -129,7 +149,7 @@ public class CartService {
         OrderResponseDTO order = orderService.createOrder(
             auth,
             idempotencyKey,
-            new CreateOrderRequestDTO(orderItems, shippingAddressId, couponCode)
+            new CreateOrderRequestDTO(orderItems, shippingAddressId, couponCode, shippingOptionCode, quotedTotalAmount)
         );
         cartItemRepository.deleteAllByUserId(user.getId());
         return order;
