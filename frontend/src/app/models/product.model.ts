@@ -16,3 +16,23 @@ export interface ProductRequest {
   price: number;
   stockQuantity: number;
 }
+
+export type ProductSort = 'name_asc' | 'name_desc' | 'price_asc' | 'price_desc';
+
+export interface ProductSearchFilters {
+  q: string;
+  minPrice?: number;
+  maxPrice?: number;
+  inStock: boolean;
+  sort: ProductSort;
+  page: number;
+  size: number;
+}
+
+export interface ProductSearchPage {
+  products: Product[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}

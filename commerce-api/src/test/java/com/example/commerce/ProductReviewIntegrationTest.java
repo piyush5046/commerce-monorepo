@@ -137,6 +137,11 @@ class ProductReviewIntegrationTest {
                 .andExpect(jsonPath("$.averageRating").value(5.0))
                 .andExpect(jsonPath("$.reviewCount").value(1));
 
+        mockMvc.perform(get("/api/products/search").param("q", product.getSku()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.products[0].averageRating").value(5.0))
+            .andExpect(jsonPath("$.products[0].reviewCount").value(1));
+
         mockMvc.perform(get("/api/orders/{id}", order.id())
                 .header("Authorization", bearer(customer.token())))
             .andExpect(status().isOk())
