@@ -3,6 +3,7 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.CartItemRequestDTO;
 import com.example.commerce.dto.CartCheckoutRequestDTO;
 import com.example.commerce.dto.CartResponseDTO;
+import com.example.commerce.dto.CheckoutQuoteDTO;
 import com.example.commerce.dto.CouponCodeRequestDTO;
 import com.example.commerce.dto.CouponQuoteDTO;
 import com.example.commerce.dto.OrderResponseDTO;
@@ -76,6 +77,19 @@ public class CartController {
         return cartService.previewCoupon(auth, request);
     }
 
+    @PostMapping("/checkout/quote")
+    public CheckoutQuoteDTO quoteCheckout(
+        @Valid @RequestBody CartCheckoutRequestDTO request,
+        Authentication auth
+    ) {
+        return cartService.quoteCheckout(
+            auth,
+            request.shippingAddressId(),
+            request.couponCode(),
+            request.shippingOptionCode()
+        );
+    }
+
     @PostMapping("/checkout")
     public ResponseEntity<OrderResponseDTO> checkout(
         @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
@@ -86,7 +100,9 @@ public class CartController {
             auth,
             idempotencyKey,
             request.shippingAddressId(),
-            request.couponCode()
+            request.couponCode(),
+            request.shippingOptionCode(),
+            request.quotedTotalAmount()
         );
         return ResponseEntity
             .created(URI.create("/api/orders/" + created.id()))

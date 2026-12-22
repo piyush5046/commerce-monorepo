@@ -54,6 +54,7 @@ export interface OrderResponse {
   subtotalAmount: number;
   discountAmount: number;
   shippingAmount: number;
+  shippingOptionCode: string;
   taxAmount: number;
   taxRate: number;
   couponCode: string | null;
@@ -73,6 +74,27 @@ export interface CouponQuote {
   type: 'PERCENTAGE' | 'FIXED_AMOUNT';
   subtotal: number;
   discountAmount: number;
+  totalAmount: number;
+}
+
+export interface CheckoutQuote {
+  subtotalAmount: number;
+  discountAmount: number;
+  shippingAmount: number;
+  taxAmount: number;
+  taxRate: number;
+  couponCode: string | null;
+  totalAmount: number;
+  shippingOptionCode: string;
+  shippingOptions: ShippingOptionQuote[];
+}
+
+export interface ShippingOptionQuote {
+  code: string;
+  label: string;
+  shippingAmount: number;
+  taxAmount: number;
+  taxRate: number;
   totalAmount: number;
 }
 

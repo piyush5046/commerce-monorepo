@@ -349,10 +349,19 @@ describe('CartService', () => {
     expect(cart.items()[0].price).toBe(29);
     expect(cart.items()[0].availableStock).toBe(6);
 
-    cart.checkout(42, 'checkout-key', 'SAVE10').subscribe((order) => (orderNumber = order.orderNumber));
+    cart.quoteCheckout(42, 'SAVE10', 'EXPRESS').subscribe();
+    const quote = http.expectOne(`${environment.apiBaseUrl}/cart/checkout/quote`);
+    expect(quote.request.body).toEqual({
+      shippingAddressId: 42, couponCode: 'SAVE10', shippingOptionCode: 'EXPRESS',
+    });
+    quote.flush({});
+
+    cart.checkout(42, 'checkout-key', 'SAVE10', 'EXPRESS', 60).subscribe((order) => (orderNumber = order.orderNumber));
     const checkout = http.expectOne(`${environment.apiBaseUrl}/cart/checkout`);
     expect(checkout.request.method).toBe('POST');
-    expect(checkout.request.body).toEqual({ shippingAddressId: 42, couponCode: 'SAVE10' });
+    expect(checkout.request.body).toEqual({
+      shippingAddressId: 42, couponCode: 'SAVE10', shippingOptionCode: 'EXPRESS', quotedTotalAmount: 60,
+    });
     expect(checkout.request.headers.get('Idempotency-Key')).toBe('checkout-key');
     checkout.flush({
       id: 20,

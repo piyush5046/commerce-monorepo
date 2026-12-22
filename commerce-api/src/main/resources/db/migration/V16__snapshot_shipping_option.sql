@@ -1,0 +1,2 @@
+ALTER TABLE orders
+    ADD COLUMN shipping_option_code VARCHAR(24) NOT NULL DEFAULT 'STANDARD';

@@ -50,6 +50,9 @@ public class Order {
     @Column(name = "shipping_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal shippingAmount = BigDecimal.ZERO;
 
+    @Column(name = "shipping_option_code", nullable = false, length = 24)
+    private String shippingOptionCode = "STANDARD";
+
     @Column(name = "tax_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal taxAmount = BigDecimal.ZERO;
 
@@ -116,6 +119,8 @@ public class Order {
     public void setDiscountAmount(BigDecimal discountAmount) { this.discountAmount = discountAmount; }
     public BigDecimal getShippingAmount() { return shippingAmount; }
     public void setShippingAmount(BigDecimal shippingAmount) { this.shippingAmount = shippingAmount; }
+    public String getShippingOptionCode() { return shippingOptionCode; }
+    public void setShippingOptionCode(String shippingOptionCode) { this.shippingOptionCode = shippingOptionCode; }
     public BigDecimal getTaxAmount() { return taxAmount; }
     public void setTaxAmount(BigDecimal taxAmount) { this.taxAmount = taxAmount; }
     public BigDecimal getTaxRate() { return taxRate; }

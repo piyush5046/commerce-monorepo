@@ -1,7 +1,7 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { CartItem, OrderResponse } from '../models/order.model';
 import { CheckoutComponent } from './checkout.component';
 import { CartService } from '../services/cart.service';
@@ -39,6 +39,21 @@ describe('CheckoutComponent', () => {
           totalAmount: 21.6,
         }),
       ),
+      quoteCheckout: vi.fn((_addressId: number, couponCode: string | null, option: string) => {
+        const subtotal = cartItems().reduce((total, item) => total + item.price * item.quantity, 0);
+        const discount = couponCode ? 2.4 : 0;
+        return of({
+          subtotalAmount: subtotal,
+          discountAmount: discount,
+          shippingAmount: 0,
+          taxAmount: 0,
+          taxRate: 0,
+          couponCode,
+          totalAmount: subtotal - discount,
+          shippingOptionCode: option,
+          shippingOptions: [],
+        });
+      }),
       removeItem: vi.fn(),
       updateQuantity: vi.fn(),
       refresh: vi.fn(() => {
@@ -46,7 +61,7 @@ describe('CheckoutComponent', () => {
         cartItems.set(items);
         return of(items);
       }),
-      checkout: vi.fn(() =>
+      checkout: vi.fn((_addressId: number, _key: string, _coupon: string | null, _option: string, _total: number) =>
         of({
           id: 21,
           orderNumber: 'ORD-21',
@@ -55,6 +70,7 @@ describe('CheckoutComponent', () => {
           subtotalAmount: 24,
           discountAmount: 0,
           shippingAmount: 0,
+          shippingOptionCode: 'STANDARD',
           taxAmount: 0,
           taxRate: 0,
           couponCode: null,
@@ -100,22 +116,43 @@ describe('CheckoutComponent', () => {
     fixture.detectChanges();
     const component = fixture.componentInstance;
 
+    cart.quoteCheckout.mockReturnValueOnce(throwError(() => ({
+      error: { message: 'Tax service unavailable.' },
+    })));
+    component.retryQuote();
+    expect(component.checkoutQuote()).toBeNull();
+    expect(component.quoteErrorMessage()).toBe('Tax service unavailable.');
+    component.retryQuote();
+    expect(component.checkoutQuote()).not.toBeNull();
+
     component.placeOrder();
 
     expect(cart.refresh).toHaveBeenCalledTimes(1);
     expect(cart.checkout).not.toHaveBeenCalled();
     expect(component.errorMessage()).toContain('Cart details changed');
     expect(cartItems()[0].price).toBe(12);
+    fixture.detectChanges();
 
     component.couponCode.set('SAVE10');
     component.applyCoupon();
     expect(cart.previewCoupon).toHaveBeenCalledWith('SAVE10');
     expect(component.couponQuote()?.discountAmount).toBe(2.4);
+    fixture.detectChanges();
 
+    cart.checkout.mockReturnValueOnce(throwError(() => ({
+      status: 409,
+      error: { message: 'Checkout pricing changed.' },
+    })));
+    const quotesBeforeConflict = cart.quoteCheckout.mock.calls.length;
     component.placeOrder();
 
     expect(cart.refresh).toHaveBeenCalledTimes(2);
-    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String), 'SAVE10');
+    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String), 'SAVE10', 'STANDARD', 21.6);
+    expect(component.errorMessage()).toContain('Checkout pricing changed');
+    expect(cart.quoteCheckout).toHaveBeenCalledTimes(quotesBeforeConflict + 1);
+    const firstKey = cart.checkout.mock.calls[0][1];
+    component.placeOrder();
+    expect(cart.checkout.mock.calls[1][1]).toBe(firstKey);
     expect(component.confirmedOrder()?.orderNumber).toBe('ORD-21');
   });
 });
