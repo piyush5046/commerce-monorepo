@@ -133,7 +133,10 @@ describe('Order receipts', () => {
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
-        { provide: OrderService, useValue: { getOrders: () => of([order]), getActivity } },
+        { provide: OrderService, useValue: {
+          searchOrders: () => of({ orders: [order], page: 0, size: 20, totalElements: 1, totalPages: 1 }),
+          getActivity,
+        } },
         { provide: ProductReviewService, useValue: {} }],
     }).compileComponents();
     for (const fixture of [TestBed.createComponent(OrdersHistoryComponent), TestBed.createComponent(AdminOrdersComponent)]) {
@@ -149,5 +152,44 @@ describe('Order receipts', () => {
       expect(fixture.nativeElement.textContent).toContain('No recorded activity');
     }
     expect(getActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies filters in both order lists and keeps them after an action', async () => {
+    const confirmed: OrderResponse = { ...order, status: 'CONFIRMED', paymentStatus: null };
+    const searchOrders = vi.fn(() => of({
+      orders: [confirmed], page: 0, size: 20, totalElements: 1, totalPages: 1,
+    }));
+    const service = {
+      searchOrders,
+      cancelOrder: vi.fn(() => of(confirmed)),
+      updateOrderStatus: vi.fn(() => of(confirmed)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [OrdersHistoryComponent, AdminOrdersComponent],
+      providers: [provideRouter([]),
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: OrderService, useValue: service },
+        { provide: ProductReviewService, useValue: {} }],
+    }).compileComponents();
+    for (const fixture of [TestBed.createComponent(OrdersHistoryComponent), TestBed.createComponent(AdminOrdersComponent)]) {
+      fixture.detectChanges();
+      const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+      (form.querySelector('input[type="search"]') as HTMLInputElement).value = 'ORD-8';
+      const selects = form.querySelectorAll('select');
+      selects[0].value = 'CONFIRMED';
+      selects[1].value = 'NOT_PAID';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+      const filters = { q: 'ORD-8', status: 'CONFIRMED', paymentStatus: 'NOT_PAID', from: '', to: '' };
+      expect(searchOrders).toHaveBeenLastCalledWith(filters, 0);
+      const cancel = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+        .find(button => button.textContent?.trim() === 'Cancel');
+      expect(cancel).toBeTruthy();
+      cancel!.click();
+      expect(searchOrders).toHaveBeenLastCalledWith(filters, 0);
+      fixture.destroy();
+    }
+    expect(service.cancelOrder).toHaveBeenCalledWith(8);
+    expect(service.updateOrderStatus).toHaveBeenCalledWith(8, 'CANCELLED', undefined, undefined);
   });
 });

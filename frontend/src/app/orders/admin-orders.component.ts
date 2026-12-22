@@ -1,22 +1,27 @@
 import { DatePipe } from '@angular/common';
 import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
-import { OrderResponse } from '../models/order.model';
 import { OrderService, OrderStatus } from '../services/order.service';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
+import { OrderSearchControlsComponent } from './order-search-controls.component';
+import { OrderSearchStore } from './order-search.store';
 
 @Component({
   selector: 'app-admin-orders',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent],
+  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent, OrderSearchControlsComponent],
+  providers: [OrderSearchStore],
   template: `
     <h2>Admin Order Management</h2>
+    <app-order-search-controls />
 
     @if (error()) {
       <p style="color: red">{{ error() }}</p>
     }
 
+    @if (search.result(); as page) {
+    @if (!search.loading() && !search.loadFailed()) {
     <table border="1" cellpadding="8">
       <thead>
         <tr>
@@ -32,7 +37,7 @@ import { OrderActivityComponent } from './order-activity.component';
         </tr>
       </thead>
       <tbody>
-        @for (order of orders(); track order.id) {
+        @for (order of page.orders; track order.id) {
           <tr>
             <td>
               {{ order.orderNumber }}<br /><a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a>
@@ -143,15 +148,17 @@ import { OrderActivityComponent } from './order-activity.component';
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="9">No orders found.</td></tr>
+          <tr><td colspan="9">No orders match these filters.</td></tr>
         }
       </tbody>
     </table>
+    }
+    }
   `,
 })
 export class AdminOrdersComponent implements OnInit {
   private readonly orderService = inject(OrderService);
-  readonly orders = signal<OrderResponse[]>([]);
+  readonly search = inject(OrderSearchStore);
   readonly error = signal<string | null>(null);
   readonly reconciling = signal(false);
   readonly activityOrderId = signal<number | null>(null);
@@ -166,10 +173,7 @@ export class AdminOrdersComponent implements OnInit {
 
   reload(): void {
     this.error.set(null);
-    this.orderService.getOrders().subscribe({
-      next: (rows) => this.orders.set(rows),
-      error: (err) => this.error.set(err.error?.message ?? 'Unable to load orders'),
-    });
+    this.search.load();
   }
 
   reconcile(id: number, currency: string, evidence: string): void {

@@ -27,6 +27,7 @@ import com.example.commerce.exception.CheckoutPriceChangedException;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.OrderSearchSpecification;
 import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.ProductReviewRepository;
 import com.example.commerce.repository.PaymentRepository;
@@ -44,6 +45,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -111,6 +115,24 @@ public class OrderService {
         List<Order> orders = isAdmin(auth)
             ? orderRepository.findAllByOrderByCreatedAtDesc()
             : orderRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        return mapOrders(orders);
+    }
+
+    public OrderSearchPage searchOrders(Authentication auth, String query, OrderStatus status,
+        PaymentStatus paymentStatus, boolean noPayment, Instant from, Instant before, int page, int size) {
+        User user = resolveUser(auth);
+        Page<Order> result = orderRepository.findAll(
+            OrderSearchSpecification.matching(isAdmin(auth) ? null : user.getId(), query.trim(),
+                status, paymentStatus, noPayment, from, before),
+            PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+        return new OrderSearchPage(mapOrders(result.getContent()), result.getNumber(), result.getSize(),
+            result.getTotalElements(), result.getTotalPages());
+    }
+
+    public record OrderSearchPage(List<OrderResponseDTO> orders, int page, int size,
+        long totalElements, int totalPages) {}
+
+    private List<OrderResponseDTO> mapOrders(List<Order> orders) {
         Map<Long, PaymentStatus> paymentStatuses = latestPaymentStatuses(orders);
         Map<Long, OrderReturn> returnRequests = latestReturnRequests(orders);
         Set<Long> reviewedOrderItemIds = reviewedOrderItemIds(orders);
@@ -597,8 +619,8 @@ public class OrderService {
 
         List<Long> orderIds = orders.stream().map(Order::getId).toList();
         Map<Long, PaymentStatus> statuses = new HashMap<>();
-        for (Payment payment : paymentRepository.findByOrderIdInOrderByCreatedAtDescIdDesc(orderIds)) {
-            statuses.putIfAbsent(payment.getOrder().getId(), payment.getStatus());
+        for (Payment payment : paymentRepository.findLatestByOrderIds(orderIds)) {
+            statuses.put(payment.getOrder().getId(), payment.getStatus());
         }
         return statuses;
     }
