@@ -2,7 +2,7 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { CreateOrderRequest, OrderResponse, ReturnRequestResponse } from '../models/order.model';
+import { CreateOrderRequest, OrderResponse, OrderTimeline, ReturnRequestResponse } from '../models/order.model';
 
 @Injectable({ providedIn: 'root' })
 export class OrderService {
@@ -20,6 +20,12 @@ export class OrderService {
 
   getOrder(id: number): Observable<OrderResponse> {
     return this.http.get<OrderResponse>(`${this.apiUrl}/${id}`);
+  }
+
+  getActivity(id: number, page: number): Observable<OrderTimeline> {
+    return this.http.get<OrderTimeline>(`${this.apiUrl}/${id}/activity`, {
+      params: { page, size: 50 },
+    });
   }
 
   reconcileCurrency(id: number, currency: string, evidence: string): Observable<{ orderId: number; currency: string }> {

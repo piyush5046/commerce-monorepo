@@ -177,6 +177,12 @@ class PaymentIntegrationTest {
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
 
         Payment payment = paymentRepository.findByIdempotencyKey(paymentKey).orElseThrow();
+        mockMvc.perform(get("/api/orders/{id}/activity", order.id())
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events.length()").value(2))
+            .andExpect(jsonPath("$.events[1].category").value("PAYMENT"))
+            .andExpect(jsonPath("$.events[1].status").value("SUCCEEDED"));
         assertThat(notificationOutboxRepository.findByEventKey(
             "payment:" + payment.getId() + ":SUCCEEDED"
         )).isPresent();

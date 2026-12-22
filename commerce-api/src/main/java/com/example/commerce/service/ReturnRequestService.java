@@ -37,6 +37,7 @@ public class ReturnRequestService {
     private final NotificationOutboxService notificationOutboxService;
     private final StockAlertService stockAlertService;
     private final InventoryMovementService movements;
+    private final OrderActivityService activity;
     private final int returnWindowDays;
 
     public ReturnRequestService(
@@ -48,6 +49,7 @@ public class ReturnRequestService {
         NotificationOutboxService notificationOutboxService,
         StockAlertService stockAlertService,
         InventoryMovementService movements,
+        OrderActivityService activity,
         @Value("${app.returns.window-days:8}") int returnWindowDays
     ) {
         if (returnWindowDays < 1) {
@@ -61,6 +63,7 @@ public class ReturnRequestService {
         this.notificationOutboxService = notificationOutboxService;
         this.stockAlertService = stockAlertService;
         this.movements = movements;
+        this.activity = activity;
         this.returnWindowDays = returnWindowDays;
     }
 
@@ -110,6 +113,7 @@ public class ReturnRequestService {
         orderReturn.setReason(request.reason().trim());
         orderReturn.setStatus(ReturnStatus.REQUESTED);
         OrderReturn savedReturn = returnRepository.save(orderReturn);
+        activity.record(order, "RETURN", "REQUESTED", InventoryMovementService.actor(auth));
         notificationOutboxService.enqueueReturnStatus(savedReturn);
         return toResponse(savedReturn);
     }
@@ -144,6 +148,7 @@ public class ReturnRequestService {
 
         OrderReturn savedReturn = returnRepository.save(orderReturn);
         if (savedReturn.getStatus() != previousStatus) {
+            activity.record(order, "RETURN", savedReturn.getStatus().name(), InventoryMovementService.actor(auth));
             notificationOutboxService.enqueueReturnStatus(savedReturn);
         }
         return toResponse(savedReturn);
@@ -182,6 +187,7 @@ public class ReturnRequestService {
         }
 
         orderReturn.setReceivedAt(Instant.now());
+        activity.record(order, "RETURN", "RECEIVED", InventoryMovementService.actor(auth));
         stockAlertService.lockProductsForRestock(order.getItems());
         var items = order.getItems().stream()
             .map(item -> java.util.Map.entry(item.getProduct().getId(), item.getQuantity()))
@@ -194,6 +200,7 @@ public class ReturnRequestService {
 
         PaymentStatus refundStatus = paymentService.refundPayment(payment);
         orderReturn.setStatus(toReturnStatus(refundStatus));
+        activity.record(order, "RETURN", orderReturn.getStatus().name(), InventoryMovementService.actor(auth));
         if (refundStatus == PaymentStatus.REFUNDED || refundStatus == PaymentStatus.REFUND_FAILED) {
             orderReturn.setCompletedAt(Instant.now());
         }

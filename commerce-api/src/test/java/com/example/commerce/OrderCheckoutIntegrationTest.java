@@ -16,6 +16,7 @@ import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.service.ProductService;
 import com.example.commerce.service.TaxProvider;
+import com.example.commerce.repository.OrderActivityRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -55,6 +56,8 @@ class OrderCheckoutIntegrationTest {
 
     @Autowired
     private TestTaxProvider taxProvider;
+    @Autowired
+    private OrderActivityRepository activities;
 
     @Test
     void shouldSupportIdempotentReplayAndStockRestorationOnCancel() throws Exception {
@@ -173,6 +176,7 @@ class OrderCheckoutIntegrationTest {
                     + ",\"shippingOptionCode\":\"EXPRESS\",\"quotedTotalAmount\":32.14,\"quotedCurrency\":\"EUR\"}"))
             .andExpect(status().isConflict());
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(4);
+        assertThat(activities.count()).isZero();
 
         productService.updateProduct(
             product.id(),

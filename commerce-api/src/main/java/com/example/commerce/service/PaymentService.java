@@ -38,6 +38,7 @@ public class PaymentService {
     private final OrderCancellationFinalizer cancellationFinalizer;
     private final NotificationOutboxService notificationOutboxService;
     private final EntityManager entityManager;
+    private final OrderActivityService activity;
     private final String returnBaseUrl;
 
     public PaymentService(
@@ -50,6 +51,7 @@ public class PaymentService {
         OrderCancellationFinalizer cancellationFinalizer,
         NotificationOutboxService notificationOutboxService,
         EntityManager entityManager,
+        OrderActivityService activity,
         @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl
     ) {
         this.paymentRepository = paymentRepository;
@@ -61,6 +63,7 @@ public class PaymentService {
         this.cancellationFinalizer = cancellationFinalizer;
         this.notificationOutboxService = notificationOutboxService;
         this.entityManager = entityManager;
+        this.activity = activity;
         this.returnBaseUrl = returnBaseUrl;
     }
 
@@ -131,6 +134,7 @@ public class PaymentService {
         payment.setStatus(result.status());
 
         Payment savedPayment = paymentRepository.save(payment);
+        activity.record(order, "PAYMENT", savedPayment.getStatus().name(), InventoryMovementService.actor(auth));
         notificationOutboxService.enqueuePaymentStatus(savedPayment);
         return toResponse(savedPayment);
     }
@@ -183,6 +187,7 @@ public class PaymentService {
                 payment.setPaymentIntentReference(event.paymentIntentReference());
             }
             paymentRepository.save(payment);
+            activity.record(payment.getOrder(), "PAYMENT", event.status().name(), null);
             notificationOutboxService.enqueuePaymentStatus(payment);
             if (event.status() == PaymentStatus.FAILED
                 && (payment.getOrder().getStatus() == OrderStatus.PENDING
@@ -223,6 +228,7 @@ public class PaymentService {
         }
         payment.setStatus(result.status());
         paymentRepository.save(payment);
+        activity.record(payment.getOrder(), "PAYMENT", result.status().name(), InventoryMovementService.currentActor());
         notificationOutboxService.enqueuePaymentStatus(payment);
         return result.status();
     }
@@ -261,9 +267,13 @@ public class PaymentService {
             throw new InvalidPaymentWebhookException("Stripe refund webhook does not match a refundable payment.");
         }
 
+        PaymentStatus previousStatus = payment.getStatus();
         payment.setRefundReference(event.refundReference());
         payment.setStatus(event.status());
         paymentRepository.save(payment);
+        if (previousStatus != event.status()) {
+            activity.record(payment.getOrder(), "PAYMENT", event.status().name(), null);
+        }
         notificationOutboxService.enqueuePaymentStatus(payment);
         Order order = payment.getOrder();
         if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED) {
@@ -287,7 +297,9 @@ public class PaymentService {
         OrderReturn orderReturn = returnRepository.findByOrderId(orderId).orElse(null);
         if (orderReturn == null || orderReturn.getStatus() != ReturnStatus.REFUND_PENDING) return;
 
+        if (orderReturn.getStatus() == returnStatus) return;
         orderReturn.setStatus(returnStatus);
+        activity.record(orderReturn.getOrder(), "RETURN", returnStatus.name(), null);
         if (returnStatus == ReturnStatus.REFUNDED || returnStatus == ReturnStatus.REFUND_FAILED) {
             orderReturn.setCompletedAt(Instant.now());
         }

@@ -142,6 +142,29 @@ class ReturnRequestIntegrationTest {
                 .header("Authorization", bearer(customer.token())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.returnRequest.status").value("REFUNDED"));
+        mockMvc.perform(get("/api/orders/{id}/activity", order.id())
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events.length()").value(9))
+            .andExpect(jsonPath("$.events[0].status").value("CREATED"))
+            .andExpect(jsonPath("$.events[1].status").value("SUCCEEDED"))
+            .andExpect(jsonPath("$.events[2].status").value("SHIPPED"))
+            .andExpect(jsonPath("$.events[3].status").value("DELIVERED"))
+            .andExpect(jsonPath("$.events[4].status").value("REQUESTED"))
+            .andExpect(jsonPath("$.events[4].actor").value(customer.email()))
+            .andExpect(jsonPath("$.events[5].status").value("APPROVED"))
+            .andExpect(jsonPath("$.events[6].status").value("RECEIVED"))
+            .andExpect(jsonPath("$.events[6].actor").value(jwtService.parseClaims(adminToken).getSubject()))
+            .andExpect(jsonPath("$.events[7].category").value("PAYMENT"))
+            .andExpect(jsonPath("$.events[7].status").value("REFUNDED"))
+            .andExpect(jsonPath("$.events[7].actor").value(jwtService.parseClaims(adminToken).getSubject()))
+            .andExpect(jsonPath("$.events[8].category").value("RETURN"))
+            .andExpect(jsonPath("$.events[8].status").value("REFUNDED"));
+        mockMvc.perform(get("/api/orders/{id}/activity", order.id())
+                .header("Authorization", bearer(adminToken)).param("size", "2").param("page", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events[0].status").value("SHIPPED"))
+            .andExpect(jsonPath("$.hasNext").value(true));
     }
 
     @Test
@@ -223,6 +246,20 @@ class ReturnRequestIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(payload))
             .andExpect(status().isOk());
+        mockMvc.perform(post("/api/payments/webhook")
+                .header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/orders/{id}/activity", order.getId())
+                .header("Authorization", bearer(createAdminToken())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events.length()").value(6))
+            .andExpect(jsonPath("$.events[4].category").value("PAYMENT"))
+            .andExpect(jsonPath("$.events[4].actor").doesNotExist())
+            .andExpect(jsonPath("$.events[5].category").value("RETURN"))
+            .andExpect(jsonPath("$.events[5].status").value("REFUNDED"))
+            .andExpect(jsonPath("$.events[5].actor").doesNotExist());
 
         assertThat(returnRepository.findByOrderId(order.getId()).orElseThrow().getStatus())
             .isEqualTo(ReturnStatus.REFUNDED);
