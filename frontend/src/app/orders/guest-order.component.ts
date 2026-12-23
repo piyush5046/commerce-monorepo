@@ -7,11 +7,12 @@ import { OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
 import { AccountService } from '../services/account.service';
 import { AuthService } from '../auth/auth.service';
+import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.component';
 
 @Component({
   selector: 'app-guest-order',
   standalone: true,
-  imports: [MoneyPipe, RouterLink],
+  imports: [MoneyPipe, RouterLink, ShipmentTrackingTimelineComponent],
   template: `
     <h2>Order tracking</h2>
     @if (loading()) {
@@ -25,6 +26,15 @@ import { AuthService } from '../auth/auth.service';
         <h3>Order {{ currentOrder.orderNumber }}</h3>
         <p>Order status: {{ currentOrder.status }}</p>
         <p>Payment status: {{ payment()?.status ?? currentOrder.paymentStatus ?? 'NOT_PAID' }}</p>
+        @if (currentOrder.carrier && currentOrder.trackingNumber) {
+          <p>
+            Carrier: {{ currentOrder.carrier }} · Tracking: {{ currentOrder.trackingNumber }}
+            @if (currentOrder.trackingUrl) {
+              · <a [href]="currentOrder.trackingUrl" target="_blank" rel="noopener noreferrer">Track with carrier</a>
+            }
+          </p>
+          <app-shipment-tracking-timeline [orderId]="currentOrder.id" [guestToken]="token" />
+        }
         <p><strong>Total: {{ currentOrder.totalAmount | money:currentOrder.currency }}</strong></p>
         <ul>
           @for (item of currentOrder.items; track item.id) {

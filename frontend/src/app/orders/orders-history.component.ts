@@ -5,13 +5,17 @@ import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
+import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.component';
 import { OrderSearchControlsComponent } from './order-search-controls.component';
 import { OrderSearchStore } from './order-search.store';
 
 @Component({
   selector: 'app-orders-history',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, RouterLink, OrderActivityComponent, OrderSearchControlsComponent],
+  imports: [
+    MoneyPipe, DatePipe, RouterLink, OrderActivityComponent, ShipmentTrackingTimelineComponent,
+    OrderSearchControlsComponent,
+  ],
   providers: [OrderSearchStore],
   template: `
     <h2>Orders History</h2>
@@ -120,6 +124,12 @@ import { OrderSearchStore } from './order-search.store';
                 @if (order.deliveredAt) {
                   <br />Delivered {{ order.deliveredAt | date:'short' }}
                 }
+                <br />
+                <button type="button" [attr.aria-expanded]="shipmentTimelineOrderId() === order.id"
+                  (click)="toggleShipmentTimeline(order.id)">Shipment updates</button>
+                @if (shipmentTimelineOrderId() === order.id) {
+                  <app-shipment-tracking-timeline [orderId]="order.id" />
+                }
               } @else {
                 Not shipped
               }
@@ -177,9 +187,14 @@ export class OrdersHistoryComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly reviewSubmittingId = signal<number | null>(null);
   readonly activityOrderId = signal<number | null>(null);
+  readonly shipmentTimelineOrderId = signal<number | null>(null);
 
   toggleActivity(id: number): void {
     this.activityOrderId.set(this.activityOrderId() === id ? null : id);
+  }
+
+  toggleShipmentTimeline(id: number): void {
+    this.shipmentTimelineOrderId.set(this.shipmentTimelineOrderId() === id ? null : id);
   }
 
   ngOnInit(): void {

@@ -2,7 +2,15 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { CreateOrderRequest, OrderResponse, OrderSearchFilters, OrderSearchPage, OrderTimeline, ReturnRequestResponse } from '../models/order.model';
+import {
+  CreateOrderRequest,
+  OrderResponse,
+  OrderSearchFilters,
+  OrderSearchPage,
+  OrderTimeline,
+  ReturnRequestResponse,
+  ShipmentTrackingTimeline,
+} from '../models/order.model';
 
 @Injectable({ providedIn: 'root' })
 export class OrderService {
@@ -36,6 +44,12 @@ export class OrderService {
 
   getActivity(id: number, page: number): Observable<OrderTimeline> {
     return this.http.get<OrderTimeline>(`${this.apiUrl}/${id}/activity`, {
+      params: { page, size: 50 },
+    });
+  }
+
+  getShipmentEvents(id: number, page: number): Observable<ShipmentTrackingTimeline> {
+    return this.http.get<ShipmentTrackingTimeline>(`${this.apiUrl}/${id}/shipment-events`, {
       params: { page, size: 50 },
     });
   }

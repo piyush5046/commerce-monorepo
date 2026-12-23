@@ -4,8 +4,10 @@ import com.example.commerce.dto.CheckoutQuoteDTO;
 import com.example.commerce.dto.GuestCheckoutRequestDTO;
 import com.example.commerce.dto.GuestCheckoutResponseDTO;
 import com.example.commerce.dto.GuestOrderResponseDTO;
+import com.example.commerce.dto.ShipmentTrackingTimelineDTO;
 import com.example.commerce.service.GuestOrderService;
 import com.example.commerce.service.OrderService;
+import com.example.commerce.service.ShipmentTrackingEventService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -23,10 +25,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class GuestOrderController {
     private final GuestOrderService guestOrderService;
     private final OrderService orderService;
+    private final ShipmentTrackingEventService shipmentTrackingEvents;
 
-    public GuestOrderController(GuestOrderService guestOrderService, OrderService orderService) {
+    public GuestOrderController(
+        GuestOrderService guestOrderService,
+        OrderService orderService,
+        ShipmentTrackingEventService shipmentTrackingEvents
+    ) {
         this.guestOrderService = guestOrderService;
         this.orderService = orderService;
+        this.shipmentTrackingEvents = shipmentTrackingEvents;
     }
 
     @PostMapping("/quote")
@@ -66,5 +74,24 @@ public class GuestOrderController {
             );
         }
         return guestOrderService.getOrder(token);
+    }
+
+    @GetMapping("/shipment-events")
+    public ShipmentTrackingTimelineDTO shipmentEvents(
+        @RequestParam String token,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size
+    ) {
+        if (token == null || !token.matches("[0-9a-fA-F-]{36}")) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid guest order token."
+            );
+        }
+        if (page < 0 || size < 1 || size > 100) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid shipment timeline page or size"
+            );
+        }
+        return shipmentTrackingEvents.listForGuest(token, page, size);
     }
 }

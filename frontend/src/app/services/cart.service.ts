@@ -24,6 +24,7 @@ import {
   GuestCheckoutRequest,
   GuestCheckoutResponse,
   OrderResponse,
+  ShipmentTrackingTimeline,
 } from '../models/order.model';
 import { Product } from '../models/product.model';
 
@@ -247,6 +248,12 @@ export class CartService {
   getGuestOrder(token: string): Observable<{ order: OrderResponse }> {
     return this.http.get<{ order: OrderResponse }>(`${environment.apiBaseUrl}/guest-orders`, {
       params: { token },
+    });
+  }
+
+  getGuestShipmentEvents(token: string, page: number): Observable<ShipmentTrackingTimeline> {
+    return this.http.get<ShipmentTrackingTimeline>(`${environment.apiBaseUrl}/guest-orders/shipment-events`, {
+      params: { token, page, size: 50 },
     });
   }
 

@@ -141,6 +141,26 @@ export interface OrderTimeline {
   hasNext: boolean;
 }
 
+export type ShipmentTrackingStatus =
+  | 'PICKED_UP'
+  | 'IN_TRANSIT'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERY_EXCEPTION'
+  | 'DELIVERED';
+
+export interface ShipmentTrackingEvent {
+  id: number;
+  status: ShipmentTrackingStatus;
+  occurredAt: string;
+  location: string | null;
+}
+
+export interface ShipmentTrackingTimeline {
+  events: ShipmentTrackingEvent[];
+  page: number;
+  hasNext: boolean;
+}
+
 export interface ShippingOptionQuote {
   code: string;
   label: string;
