@@ -44,6 +44,8 @@ Order responses include a safe carrier tracking link for UPS, FedEx, USPS, and D
 
 Administrators can review open delivery exceptions at `/admin/shipment-exceptions`, filter to resolved exceptions, and record a resolution note. Resolving an exception is one-way, records the administrator and timestamp, and adds a `SHIPMENT: DELIVERY_EXCEPTION_RESOLVED` entry to the order activity. Resolution notes are visible to administrators in the exception queue, not to customers.
 
+When an administrator resolves a delivery exception, the customer receives an idempotently queued email with the shipment tracking link when available. The message says the exception was reviewed, but does not imply the package was delivered; private resolution notes are never included. Registered customers can turn these emails off separately under Account > Shipment email preferences; they are enabled by default and do not affect delivery-exception alerts.
+
 Customers can request a full-order return within eight days after delivery. Administrators review the request and record receipt/inspection; inventory is restocked and a Stripe refund is requested only after inspection. Configure the eligibility window with `RETURN_WINDOW_DAYS` if needed.
 
 Customers can leave one product review for each delivered order item. Reviews are marked as verified purchases, require administrator approval before appearing publicly, and can be hidden later. Public product listings include the average rating and review count.

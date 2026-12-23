@@ -9,4 +9,5 @@ export interface AccountProfile {
 export interface ShipmentNotificationPreferences {
   outForDeliveryEmails: boolean;
   deliveryExceptionEmails: boolean;
+  deliveryExceptionResolutionEmails: boolean;
 }

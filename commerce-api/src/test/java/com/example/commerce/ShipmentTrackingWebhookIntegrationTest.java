@@ -275,17 +275,28 @@ class ShipmentTrackingWebhookIntegrationTest {
                 .header("Authorization", "Bearer " + customer.token()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.outForDeliveryEmails").value(true))
-            .andExpect(jsonPath("$.deliveryExceptionEmails").value(true));
+            .andExpect(jsonPath("$.deliveryExceptionEmails").value(true))
+            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(true));
+        mockMvc.perform(put("/api/account/notification-preferences/shipment")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"outForDeliveryEmails":true,"deliveryExceptionEmails":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(true));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .put("/api/account/notification-preferences/shipment")
                 .header("Authorization", "Bearer " + customer.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"outForDeliveryEmails":false,"deliveryExceptionEmails":true}
+                    {"outForDeliveryEmails":false,"deliveryExceptionEmails":true,
+                     "deliveryExceptionResolutionEmails":false}
                     """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.outForDeliveryEmails").value(false))
-            .andExpect(jsonPath("$.deliveryExceptionEmails").value(true));
+            .andExpect(jsonPath("$.deliveryExceptionEmails").value(true))
+            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(false));
 
         ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
             "PREF-" + UUID.randomUUID(), "Preference item", new BigDecimal("25.00"), 5));
@@ -327,6 +338,25 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(status().isOk());
         assertThat(notifications.findAll().stream()
             .anyMatch(entry -> entry.getSubject().equals("Delivery exception - " + orderNumber))).isTrue();
+        JsonNode shipmentEvents = objectMapper.readTree(mockMvc.perform(get("/api/orders/{id}/shipment-events", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).path("events");
+        long eventId = 0;
+        for (JsonNode shipmentEvent : shipmentEvents) {
+            if (shipmentEvent.path("status").asText().equals("DELIVERY_EXCEPTION")) {
+                eventId = shipmentEvent.path("id").asLong();
+                break;
+            }
+        }
+        assertThat(eventId).isPositive();
+        mockMvc.perform(put("/api/admin/shipment-exceptions/{id}/resolve", eventId)
+                .header("Authorization", "Bearer " + createAdminToken("preference-admin@example.com"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resolutionNote\":\"Carrier confirmed a new delivery attempt.\"}"))
+            .andExpect(status().isOk());
+        assertThat(notifications.findAll().stream()
+            .noneMatch(entry -> entry.getSubject().equals("Delivery exception resolved - " + orderNumber))).isTrue();
     }
 
     @Test
@@ -404,11 +434,22 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(jsonPath("$.resolutionNote").value("Carrier confirmed a new delivery attempt."))
             .andExpect(jsonPath("$.resolvedBy").value(adminEmail))
             .andExpect(jsonPath("$.resolvedAt").isNotEmpty());
+        var resolutionEmails = notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Delivery exception resolved - " + orderNumber))
+            .toList();
+        assertThat(resolutionEmails).hasSize(1);
+        assertThat(resolutionEmails.get(0).getRecipientEmail()).isEqualTo(customer.email());
+        assertThat(resolutionEmails.get(0).getBodyText())
+            .contains("does not confirm delivery", "Track your shipment: https://www.ups.com/track")
+            .doesNotContain("Carrier confirmed a new delivery attempt.");
         mockMvc.perform(put("/api/admin/shipment-exceptions/{id}/resolve", eventId)
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"resolutionNote\":\"Duplicate resolution.\"}"))
             .andExpect(status().isConflict());
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Delivery exception resolved - " + orderNumber)))
+            .hasSize(1);
         mockMvc.perform(get("/api/admin/shipment-exceptions")
                 .header("Authorization", "Bearer " + adminToken)
                 .param("status", "OPEN"))

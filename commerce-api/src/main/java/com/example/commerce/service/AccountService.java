@@ -53,6 +53,9 @@ public class AccountService {
         User user = findUser(email);
         user.setOutForDeliveryEmailEnabled(request.outForDeliveryEmails());
         user.setDeliveryExceptionEmailEnabled(request.deliveryExceptionEmails());
+        if (request.deliveryExceptionResolutionEmails() != null) {
+            user.setDeliveryExceptionResolutionEmailEnabled(request.deliveryExceptionResolutionEmails());
+        }
         return toShipmentNotificationPreferences(user);
     }
 
@@ -81,7 +84,8 @@ public class AccountService {
     private ShipmentNotificationPreferencesResponseDTO toShipmentNotificationPreferences(User user) {
         return new ShipmentNotificationPreferencesResponseDTO(
             user.isOutForDeliveryEmailEnabled(),
-            user.isDeliveryExceptionEmailEnabled()
+            user.isDeliveryExceptionEmailEnabled(),
+            user.isDeliveryExceptionResolutionEmailEnabled()
         );
     }
 }

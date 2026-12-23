@@ -16,9 +16,10 @@ describe('AccountComponent shipment preferences', () => {
   const defaults: ShipmentNotificationPreferences = {
     outForDeliveryEmails: true,
     deliveryExceptionEmails: true,
+    deliveryExceptionResolutionEmails: true,
   };
 
-  it('loads preferences and saves both milestone alert choices', async () => {
+  it('loads preferences and saves shipment alert choices', async () => {
     const accountService = {
       getProfile: vi.fn().mockReturnValue(of(profile)),
       getShipmentNotificationPreferences: vi.fn().mockReturnValue(of(defaults)),
@@ -39,15 +40,18 @@ describe('AccountComponent shipment preferences', () => {
     expect(accountService.getShipmentNotificationPreferences).toHaveBeenCalledOnce();
     expect(fixture.nativeElement.textContent).toContain('Essential order and payment updates are not affected.');
     expect(fixture.nativeElement.querySelector('input[name="outForDeliveryEmails"]').checked).toBe(true);
+    expect(fixture.nativeElement.querySelector('input[name="deliveryExceptionResolutionEmails"]').checked).toBe(true);
 
     fixture.componentInstance.outForDeliveryEmails = false;
     fixture.componentInstance.deliveryExceptionEmails = true;
+    fixture.componentInstance.deliveryExceptionResolutionEmails = false;
     fixture.componentInstance.saveShipmentNotificationPreferences();
     fixture.detectChanges();
 
     expect(accountService.updateShipmentNotificationPreferences).toHaveBeenCalledWith({
       outForDeliveryEmails: false,
       deliveryExceptionEmails: true,
+      deliveryExceptionResolutionEmails: false,
     });
     expect(fixture.nativeElement.textContent).toContain('Shipment email preferences saved.');
   });
