@@ -3,9 +3,11 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.CreateOrderRequestDTO;
 import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.OrderSearchFilter;
+import com.example.commerce.dto.ShipmentTrackingTimelineDTO;
 import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
 import com.example.commerce.service.OrderService;
 import com.example.commerce.service.OrderActivityService;
+import com.example.commerce.service.ShipmentTrackingEventService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -31,10 +33,16 @@ public class OrderController {
 
     private final OrderService orderService;
     private final OrderActivityService activityService;
+    private final ShipmentTrackingEventService shipmentTrackingEvents;
 
-    public OrderController(OrderService orderService, OrderActivityService activityService) {
+    public OrderController(
+        OrderService orderService,
+        OrderActivityService activityService,
+        ShipmentTrackingEventService shipmentTrackingEvents
+    ) {
         this.orderService = orderService;
         this.activityService = activityService;
+        this.shipmentTrackingEvents = shipmentTrackingEvents;
     }
 
     @GetMapping
@@ -72,6 +80,17 @@ public class OrderController {
         return activityService.list(id, auth, page, size);
     }
 
+    @GetMapping("/{id}/shipment-events")
+    public ShipmentTrackingTimelineDTO shipmentEvents(
+        @PathVariable Long id,
+        Authentication auth,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "50") int size
+    ) {
+        validateTimelinePage(page, size);
+        return shipmentTrackingEvents.listForUser(id, auth, page, size);
+    }
+
     @PostMapping
     public ResponseEntity<OrderResponseDTO> createOrder(
         Authentication auth,
@@ -96,5 +115,11 @@ public class OrderController {
         Authentication auth
     ) {
         return orderService.updateOrderStatus(id, request, auth);
+    }
+
+    private void validateTimelinePage(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid shipment timeline page or size");
+        }
     }
 }

@@ -11,6 +11,8 @@ import com.example.commerce.repository.PaymentRepository;
 import jakarta.validation.Validator;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -33,6 +35,7 @@ public class ShipmentTrackingWebhookService {
     private final PaymentRepository payments;
     private final OrderActivityService activity;
     private final NotificationOutboxService notifications;
+    private final ShipmentTrackingEventService trackingEvents;
 
     public ShipmentTrackingWebhookService(
         @Value("${app.shipment-tracking.webhook-secret:}") String webhookSecret,
@@ -41,7 +44,8 @@ public class ShipmentTrackingWebhookService {
         OrderRepository orders,
         PaymentRepository payments,
         OrderActivityService activity,
-        NotificationOutboxService notifications
+        NotificationOutboxService notifications,
+        ShipmentTrackingEventService trackingEvents
     ) {
         this.webhookSecret = webhookSecret;
         this.jsonMapper = jsonMapper;
@@ -50,6 +54,7 @@ public class ShipmentTrackingWebhookService {
         this.payments = payments;
         this.activity = activity;
         this.notifications = notifications;
+        this.trackingEvents = trackingEvents;
     }
 
     @Transactional
@@ -73,23 +78,30 @@ public class ShipmentTrackingWebhookService {
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A cancelled order cannot receive shipment updates.");
         }
-        if (order.getStatus() == OrderStatus.DELIVERED) return;
+        Instant occurredAt = (request.occurredAt() == null ? Instant.now() : request.occurredAt())
+            .truncatedTo(ChronoUnit.MICROS);
+        if (order.getStatus() == OrderStatus.DELIVERED
+            && request.status() != ShipmentTrackingStatus.DELIVERED
+            && (order.getDeliveredAt() == null || occurredAt.isAfter(order.getDeliveredAt()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tracking event occurs after the order was delivered.");
+        }
+        if (!trackingEvents.append(order, request, occurredAt)) return;
 
         if (order.getStatus() == OrderStatus.CONFIRMED) {
             requireSuccessfulPayment(order);
             order.setCarrier(request.carrier().trim());
             order.setTrackingNumber(request.trackingNumber().trim());
             order.setStatus(OrderStatus.SHIPPED);
-            order.setShippedAt(java.time.Instant.now());
+            order.setShippedAt(occurredAt);
             activity.record(order, "ORDER", OrderStatus.SHIPPED.name(), "System");
             notifications.enqueueOrderStatus(order, OrderStatus.SHIPPED);
-        } else if (order.getStatus() != OrderStatus.SHIPPED) {
+        } else if (order.getStatus() != OrderStatus.SHIPPED && order.getStatus() != OrderStatus.DELIVERED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Shipment update does not match the order state.");
         }
 
-        if (request.status() == ShipmentTrackingStatus.DELIVERED) {
+        if (request.status() == ShipmentTrackingStatus.DELIVERED && order.getStatus() != OrderStatus.DELIVERED) {
             order.setStatus(OrderStatus.DELIVERED);
-            order.setDeliveredAt(java.time.Instant.now());
+            order.setDeliveredAt(occurredAt);
             activity.record(order, "ORDER", OrderStatus.DELIVERED.name(), "System");
             notifications.enqueueOrderStatus(order, OrderStatus.DELIVERED);
         }
