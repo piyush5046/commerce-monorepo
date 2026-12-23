@@ -126,6 +126,25 @@ public class NotificationOutboxService {
         );
     }
 
+    public void enqueueShipmentExceptionResolution(Order order, String shipmentEventKey) {
+        if (order.getUser() != null && !order.getUser().isDeliveryExceptionResolutionEmailEnabled()) return;
+
+        String title = "Delivery exception resolved";
+        String body = "The delivery exception for order " + order.getOrderNumber()
+            + " has been reviewed and marked resolved.\n"
+            + "This update does not confirm delivery. Check the carrier's tracking page for the latest status."
+            + "\nCarrier: " + order.getCarrier()
+            + "\nTracking number: " + order.getTrackingNumber() + ".";
+        String trackingUrl = trackingLinks.url(order.getCarrier(), order.getTrackingNumber());
+        if (trackingUrl != null) body += "\nTrack your shipment: " + trackingUrl;
+        enqueue(
+            "shipment-exception-resolution:" + order.getId() + ":" + shipmentEventKey + ":email",
+            order,
+            title + " - " + order.getOrderNumber(),
+            body
+        );
+    }
+
     public void enqueueReturnStatus(OrderReturn orderReturn) {
         ReturnStatus status = orderReturn.getStatus();
         String title;

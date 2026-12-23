@@ -20,15 +20,18 @@ public class AdminShipmentExceptionService {
     private final ShipmentTrackingEventRepository events;
     private final CarrierTrackingLinkService trackingLinks;
     private final OrderActivityService activity;
+    private final NotificationOutboxService notifications;
 
     public AdminShipmentExceptionService(
         ShipmentTrackingEventRepository events,
         CarrierTrackingLinkService trackingLinks,
-        OrderActivityService activity
+        OrderActivityService activity,
+        NotificationOutboxService notifications
     ) {
         this.events = events;
         this.trackingLinks = trackingLinks;
         this.activity = activity;
+        this.notifications = notifications;
     }
 
     @Transactional(readOnly = true)
@@ -60,6 +63,7 @@ public class AdminShipmentExceptionService {
         event.resolve(resolutionNote.trim(), actor, Instant.now().truncatedTo(ChronoUnit.MICROS));
         events.save(event);
         activity.record(event.getOrder(), "SHIPMENT", "DELIVERY_EXCEPTION_RESOLVED", actor);
+        notifications.enqueueShipmentExceptionResolution(event.getOrder(), event.getEventKey());
         return toResponse(event);
     }
 

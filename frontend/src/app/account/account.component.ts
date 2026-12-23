@@ -31,7 +31,7 @@ import { AccountProfile, ShipmentNotificationPreferences } from '../models/accou
       </form>
 
       <h3>Shipment email preferences</h3>
-      <p>These settings affect optional out-for-delivery and delivery-exception alerts only. Essential order and payment updates are not affected.</p>
+      <p>These settings affect optional shipment alerts only. Essential order and payment updates are not affected.</p>
       @if (preferencesError()) { <p role="alert" style="color:#b91c1c;">{{ preferencesError() }}</p> }
       @if (preferencesMessage()) { <p role="status">{{ preferencesMessage() }}</p> }
       @if (preferencesLoading()) {
@@ -48,6 +48,11 @@ import { AccountProfile, ShipmentNotificationPreferences } from '../models/accou
             <input type="checkbox" name="deliveryExceptionEmails" [(ngModel)]="deliveryExceptionEmails"
               [disabled]="preferencesSaving()" />
             Delivery-exception alerts
+          </label>
+          <label>
+            <input type="checkbox" name="deliveryExceptionResolutionEmails" [(ngModel)]="deliveryExceptionResolutionEmails"
+              [disabled]="preferencesSaving()" />
+            Delivery-exception resolution updates
           </label>
           <button type="submit" [disabled]="preferencesSaving()">Save shipment email preferences</button>
         </form>
@@ -89,6 +94,7 @@ export class AccountComponent implements OnInit {
   readonly preferencesMessage = signal<string | null>(null);
   outForDeliveryEmails = true;
   deliveryExceptionEmails = true;
+  deliveryExceptionResolutionEmails = true;
   currentPassword = '';
   newPassword = '';
   confirmPassword = '';
@@ -104,6 +110,7 @@ export class AccountComponent implements OnInit {
     const request: ShipmentNotificationPreferences = {
       outForDeliveryEmails: this.outForDeliveryEmails,
       deliveryExceptionEmails: this.deliveryExceptionEmails,
+      deliveryExceptionResolutionEmails: this.deliveryExceptionResolutionEmails,
     };
     this.accountService.updateShipmentNotificationPreferences(request).subscribe({
       next: preferences => {
@@ -187,6 +194,7 @@ export class AccountComponent implements OnInit {
   private setShipmentNotificationPreferences(preferences: ShipmentNotificationPreferences): void {
     this.outForDeliveryEmails = preferences.outForDeliveryEmails;
     this.deliveryExceptionEmails = preferences.deliveryExceptionEmails;
+    this.deliveryExceptionResolutionEmails = preferences.deliveryExceptionResolutionEmails;
   }
 
   private clearFeedback(): void {
