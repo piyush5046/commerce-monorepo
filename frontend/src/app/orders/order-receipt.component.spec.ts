@@ -24,6 +24,8 @@ describe('Order receipts', () => {
       addressLine1: '123 Main', addressLine2: null, city: 'Town', region: 'CA',
       postalCode: '90210', country: 'US' },
     returnRequest: { id: 1, orderId: 8, status: 'REFUNDED', reason: 'private reason',
+      refundAmount: 23.25,
+      items: [{ orderItemId: 1, productName: 'Chair', sku: 'SKU-1', quantity: 2 }],
       adminNote: 'private note', returnCarrier: 'UPS', returnTrackingNumber: '1ZRETURN123',
       returnTrackingUrl: 'https://www.ups.com/track?tracknum=1ZRETURN123',
       requestedAt: '2026-01-03T00:00:00Z',
@@ -193,6 +195,46 @@ describe('Order receipts', () => {
     save!.click();
 
     expect(service.updateReturnTracking).toHaveBeenCalledWith(8, 'FedEx', '123456789');
+  });
+
+  it('lets customers request a return for selected item quantities', async () => {
+    const delivered: OrderResponse = { ...order, paymentStatus: 'SUCCEEDED', returnRequest: null };
+    const service = {
+      searchOrders: vi.fn(() => of({
+        orders: [delivered], page: 0, size: 20, totalElements: 1, totalPages: 1,
+      })),
+      requestReturn: vi.fn(() => of(order.returnRequest!)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [OrdersHistoryComponent],
+      providers: [provideRouter([]),
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: AuthService, useValue: { isAdmin: () => false } },
+        { provide: OrderService, useValue: service },
+        { provide: ProductReviewService, useValue: {} }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(OrdersHistoryComponent);
+    fixture.detectChanges();
+    const quantity = fixture.nativeElement.querySelector(
+      '[aria-label="Return quantity for SKU-1"]',
+    ) as HTMLInputElement;
+    quantity.value = '1';
+    quantity.dispatchEvent(new Event('input', { bubbles: true }));
+    const reason = fixture.nativeElement.querySelector(
+      '[aria-label="Return reason"]',
+    ) as HTMLTextAreaElement;
+    reason.value = 'One item arrived damaged.';
+    fixture.detectChanges();
+    const button = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(candidate => candidate.textContent?.trim() === 'Request selected items');
+    expect(button).toBeTruthy();
+    button!.click();
+
+    expect(service.requestReturn).toHaveBeenCalledWith(
+      8,
+      'One item arrived damaged.',
+      [{ orderItemId: 1, quantity: 1 }],
+    );
   });
 
   it('applies filters in both order lists and keeps them after an action', async () => {

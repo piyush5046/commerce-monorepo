@@ -250,6 +250,64 @@ class ReturnRequestIntegrationTest {
     }
 
     @Test
+    void shouldRefundAndRestockOnlyTheSelectedReturnQuantity() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, product, 2);
+        Long orderItemId = order.items().getFirst().id();
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"One item arrived damaged.","items":[null]}
+                    """))
+            .andExpect(status().isBadRequest());
+        assertThat(returnRepository.findByOrderId(order.id())).isEmpty();
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"One item arrived damaged.","items":[{"orderItemId":%d,"quantity":3}]}
+                    """.formatted(orderItemId)))
+            .andExpect(status().isConflict());
+        assertThat(returnRepository.findByOrderId(order.id())).isEmpty();
+        assertStock(product.getId(), 0);
+
+        BigDecimal expectedRefund = order.totalAmount().divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"One item arrived damaged.","items":[{"orderItemId":%d,"quantity":1}]}
+                    """.formatted(orderItemId)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.refundAmount").value(expectedRefund.doubleValue()))
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].quantity").value(1))
+            .andExpect(jsonPath("$.items[0].sku").value(product.getSku()));
+
+        String adminToken = createAdminToken();
+        mockMvc.perform(patch("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE"}
+                    """))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"))
+            .andExpect(jsonPath("$.refundAmount").value(expectedRefund.doubleValue()));
+
+        assertStock(product.getId(), 1);
+        assertThat(returnRepository.findByOrderId(order.id()).orElseThrow().getRefundAmount())
+            .isEqualByComparingTo(expectedRefund);
+    }
+
+    @Test
     void shouldUpdateDeliveredReturnWhenStripeRefundWebhookCompletes() throws Exception {
         AuthResponseDTO customer = registerUser();
         Product product = createProduct();
@@ -267,6 +325,9 @@ class ReturnRequestIntegrationTest {
         orderReturn.setOrder(order);
         orderReturn.setReason("Damaged item.");
         orderReturn.setStatus(ReturnStatus.REFUND_PENDING);
+        BigDecimal partialRefund = payment.getAmount()
+            .divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
+        orderReturn.setRefundAmount(partialRefund);
         returnRepository.saveAndFlush(orderReturn);
 
         String payload = """
@@ -279,7 +340,7 @@ class ReturnRequestIntegrationTest {
                 "object": {
                   "id": "%s",
                   "object": "refund",
-                  "amount": 2500,
+                  "amount": %d,
                   "currency": "usd",
                   "payment_intent": "%s",
                   "status": "succeeded"
@@ -289,7 +350,12 @@ class ReturnRequestIntegrationTest {
               "pending_webhooks": 1,
               "type": "refund.updated"
             }
-            """.formatted(Stripe.API_VERSION, payment.getRefundReference(), payment.getPaymentIntentReference());
+            """.formatted(
+                Stripe.API_VERSION,
+                payment.getRefundReference(),
+                partialRefund.movePointRight(2).longValueExact(),
+                payment.getPaymentIntentReference()
+            );
         String signature = Webhook.Signature.generateSignatureHeader(
             payload,
             "test_webhook_secret",
@@ -311,6 +377,7 @@ class ReturnRequestIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.events.length()").value(6))
             .andExpect(jsonPath("$.events[4].category").value("PAYMENT"))
+            .andExpect(jsonPath("$.events[4].status").value("PARTIALLY_REFUNDED"))
             .andExpect(jsonPath("$.events[4].actor").doesNotExist())
             .andExpect(jsonPath("$.events[5].category").value("RETURN"))
             .andExpect(jsonPath("$.events[5].status").value("REFUNDED"))
@@ -318,6 +385,8 @@ class ReturnRequestIntegrationTest {
 
         assertThat(returnRepository.findByOrderId(order.getId()).orElseThrow().getStatus())
             .isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId()).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
         assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())
             .isEqualTo(com.example.commerce.entity.OrderStatus.DELIVERED);
     }
@@ -396,9 +465,17 @@ class ReturnRequestIntegrationTest {
     }
 
     private OrderResponseDTO createPaidDeliveredOrder(AuthResponseDTO customer, Product product) throws Exception {
+        return createPaidDeliveredOrder(customer, product, 1);
+    }
+
+    private OrderResponseDTO createPaidDeliveredOrder(
+        AuthResponseDTO customer,
+        Product product,
+        int quantity
+    ) throws Exception {
         long addressId = createAddress(customer);
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.getId(), 1)),
+            List.of(new OrderItemRequestDTO(product.getId(), quantity)),
             addressId
         );
         MvcResult result = mockMvc.perform(post("/api/orders")

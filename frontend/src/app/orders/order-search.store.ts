@@ -5,7 +5,7 @@ import { OrderService } from '../services/order.service';
 
 const ORDER_STATUSES = ['', 'PENDING', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED'] as const;
 const PAYMENT_STATUSES = ['', 'NOT_PAID', 'PENDING', 'SUCCEEDED', 'FAILED',
-  'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED'] as const;
+  'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED'] as const;
 
 @Injectable()
 export class OrderSearchStore {

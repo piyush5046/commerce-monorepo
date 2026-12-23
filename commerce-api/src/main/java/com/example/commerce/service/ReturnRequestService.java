@@ -1,10 +1,14 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.CreateReturnRequestDTO;
+import com.example.commerce.dto.CreateReturnItemRequestDTO;
+import com.example.commerce.dto.ReturnItemResponseDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.UpdateReturnRequestDTO;
 import com.example.commerce.dto.UpdateReturnTrackingRequestDTO;
 import com.example.commerce.entity.Order;
+import com.example.commerce.entity.OrderItem;
+import com.example.commerce.entity.OrderReturnItem;
 import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.OrderReturn;
@@ -20,6 +24,14 @@ import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.UserRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -116,6 +128,14 @@ public class ReturnRequestService {
         orderReturn.setOrder(order);
         orderReturn.setReason(request.reason().trim());
         orderReturn.setStatus(ReturnStatus.REQUESTED);
+        Map<OrderItem, Integer> selectedItems = selectItems(order, request.items());
+        orderReturn.setRefundAmount(calculateRefundAmount(order, selectedItems));
+        for (var selectedItem : selectedItems.entrySet()) {
+            var returnItem = new OrderReturnItem();
+            returnItem.setOrderItem(selectedItem.getKey());
+            returnItem.setQuantity(selectedItem.getValue());
+            orderReturn.addItem(returnItem);
+        }
         OrderReturn savedReturn = returnRepository.save(orderReturn);
         activity.record(order, "RETURN", "REQUESTED", InventoryMovementService.actor(auth));
         notificationOutboxService.enqueueReturnStatus(savedReturn);
@@ -193,20 +213,27 @@ public class ReturnRequestService {
         orderReturn.setReceivedAt(Instant.now());
         activity.record(order, "RETURN", "RECEIVED", InventoryMovementService.actor(auth));
         notificationOutboxService.enqueueReturnReceived(orderReturn);
-        stockAlertService.lockProductsForRestock(order.getItems());
-        var items = order.getItems().stream()
-            .map(item -> java.util.Map.entry(item.getProduct().getId(), item.getQuantity()))
-            .sorted(java.util.Map.Entry.comparingByKey()).toList();
+        List<OrderItem> restockItems = orderReturn.getItems().stream()
+            .map(OrderReturnItem::getOrderItem)
+            .toList();
+        stockAlertService.lockProductsForRestock(restockItems);
+        var items = orderReturn.getItems().stream()
+            .map(item -> Map.entry(item.getOrderItem().getProduct().getId(), item.getQuantity()))
+            .sorted(Map.Entry.comparingByKey()).toList();
         for (var item : items) {
             movements.restore(item.getKey(), item.getValue(), InventoryMovementReason.RETURN_RECEIVED, order,
                 InventoryMovementService.actor(auth));
             stockAlertService.notifyBackInStock(item.getKey());
         }
 
-        PaymentStatus refundStatus = paymentService.refundPayment(payment);
+        PaymentStatus refundStatus = orderReturn.getRefundAmount().signum() == 0
+            ? PaymentStatus.REFUNDED
+            : paymentService.refundPayment(payment, orderReturn.getRefundAmount());
         orderReturn.setStatus(toReturnStatus(refundStatus));
         activity.record(order, "RETURN", orderReturn.getStatus().name(), InventoryMovementService.actor(auth));
-        if (refundStatus == PaymentStatus.REFUNDED || refundStatus == PaymentStatus.REFUND_FAILED) {
+        if (refundStatus == PaymentStatus.PARTIALLY_REFUNDED
+            || refundStatus == PaymentStatus.REFUNDED
+            || refundStatus == PaymentStatus.REFUND_FAILED) {
             orderReturn.setCompletedAt(Instant.now());
         }
         return toResponse(returnRepository.save(orderReturn));
@@ -257,10 +284,58 @@ public class ReturnRequestService {
     private ReturnStatus toReturnStatus(PaymentStatus paymentStatus) {
         return switch (paymentStatus) {
             case REFUND_PENDING -> ReturnStatus.REFUND_PENDING;
+            case PARTIALLY_REFUNDED -> ReturnStatus.REFUNDED;
             case REFUNDED -> ReturnStatus.REFUNDED;
             case REFUND_FAILED -> ReturnStatus.REFUND_FAILED;
             default -> throw new InvalidOrderStatusException("Payment provider did not return a refund status.");
         };
+    }
+
+    private Map<OrderItem, Integer> selectItems(
+        Order order,
+        List<CreateReturnItemRequestDTO> requestedItems
+    ) {
+        Map<Long, OrderItem> orderItems = order.getItems().stream()
+            .collect(Collectors.toMap(OrderItem::getId, Function.identity()));
+        if (requestedItems == null) {
+            Map<OrderItem, Integer> fullReturn = new LinkedHashMap<>();
+            order.getItems().forEach(item -> fullReturn.put(item, item.getQuantity()));
+            return fullReturn;
+        }
+
+        Map<OrderItem, Integer> selectedItems = new LinkedHashMap<>();
+        Map<Long, Boolean> seen = new HashMap<>();
+        for (var requestedItem : requestedItems) {
+            if (seen.putIfAbsent(requestedItem.orderItemId(), true) != null) {
+                throw new InvalidOrderStatusException("Each order item can only be selected once.");
+            }
+            OrderItem orderItem = orderItems.get(requestedItem.orderItemId());
+            if (orderItem == null) {
+                throw new InvalidOrderStatusException("Selected item does not belong to this order.");
+            }
+            if (requestedItem.quantity() > orderItem.getQuantity()) {
+                throw new InvalidOrderStatusException("Return quantity cannot exceed the purchased quantity.");
+            }
+            selectedItems.put(orderItem, requestedItem.quantity());
+        }
+        return selectedItems;
+    }
+
+    private BigDecimal calculateRefundAmount(Order order, Map<OrderItem, Integer> selectedItems) {
+        boolean fullReturn = selectedItems.size() == order.getItems().size()
+            && selectedItems.entrySet().stream()
+                .allMatch(entry -> entry.getValue() == entry.getKey().getQuantity());
+        if (fullReturn) return order.getTotalAmount();
+
+        BigDecimal selectedSubtotal = selectedItems.entrySet().stream()
+            .map(entry -> entry.getKey().getUnitPriceSnapshot()
+                .multiply(BigDecimal.valueOf(entry.getValue())))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal subtotal = order.getSubtotalAmount();
+        if (subtotal.signum() == 0) return BigDecimal.ZERO;
+        return order.getTotalAmount()
+            .multiply(selectedSubtotal)
+            .divide(subtotal, 2, RoundingMode.HALF_UP);
     }
 
     private boolean isAdmin(Authentication auth) {
@@ -274,6 +349,15 @@ public class ReturnRequestService {
             orderReturn.getOrder().getId(),
             orderReturn.getStatus(),
             orderReturn.getReason(),
+            orderReturn.getRefundAmount(),
+            orderReturn.getItems().stream()
+                .map(item -> new ReturnItemResponseDTO(
+                    item.getOrderItem().getId(),
+                    item.getOrderItem().getProductNameSnapshot(),
+                    item.getOrderItem().getSkuSnapshot(),
+                    item.getQuantity()
+                ))
+                .toList(),
             orderReturn.getAdminNote(),
             orderReturn.getReturnCarrier(),
             orderReturn.getReturnTrackingNumber(),

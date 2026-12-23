@@ -11,6 +11,7 @@ import com.example.commerce.dto.OrderResponseDTO;
 import com.example.commerce.dto.OrderSearchFilter;
 import com.example.commerce.dto.ShippingOptionQuoteDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
+import com.example.commerce.dto.ReturnItemResponseDTO;
 import com.example.commerce.dto.ShippingAddressSnapshotDTO;
 import com.example.commerce.dto.UpdateOrderStatusRequestDTO;
 import com.example.commerce.entity.Order;
@@ -569,6 +570,8 @@ public class OrderService {
             }
         } else if (payment.getStatus() == PaymentStatus.REFUNDED) {
             cancellationFinalizer.cancelAndRestoreStock(order.getId(), InventoryMovementService.actor(auth));
+        } else if (payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED) {
+            throw new InvalidOrderStatusException("A partially refunded order cannot be cancelled.");
         } else if (payment.getStatus() == PaymentStatus.REFUND_PENDING) {
             return toResponseDTO(order);
         } else if (payment.getStatus() == PaymentStatus.PENDING) {
@@ -740,6 +743,15 @@ public class OrderService {
             orderReturn.getOrder().getId(),
             orderReturn.getStatus(),
             orderReturn.getReason(),
+            orderReturn.getRefundAmount(),
+            orderReturn.getItems().stream()
+                .map(item -> new ReturnItemResponseDTO(
+                    item.getOrderItem().getId(),
+                    item.getOrderItem().getProductNameSnapshot(),
+                    item.getOrderItem().getSkuSnapshot(),
+                    item.getQuantity()
+                ))
+                .toList(),
             orderReturn.getAdminNote(),
             orderReturn.getReturnCarrier(),
             orderReturn.getReturnTrackingNumber(),

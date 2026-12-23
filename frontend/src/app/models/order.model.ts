@@ -49,6 +49,7 @@ export type ReturnStatus =
   | 'APPROVED'
   | 'REJECTED'
   | 'REFUND_PENDING'
+  | 'PARTIALLY_REFUNDED'
   | 'REFUNDED'
   | 'REFUND_FAILED';
 
@@ -57,6 +58,8 @@ export interface ReturnRequestResponse {
   orderId: number;
   status: ReturnStatus;
   reason: string;
+  refundAmount: number;
+  items: ReturnItemResponse[];
   adminNote: string | null;
   returnCarrier: string | null;
   returnTrackingNumber: string | null;
@@ -67,12 +70,20 @@ export interface ReturnRequestResponse {
   completedAt: string | null;
 }
 
+export interface ReturnItemResponse {
+  orderItemId: number;
+  productName: string;
+  sku: string;
+  quantity: number;
+}
+
 export interface OrderResponse {
   id: number;
   orderNumber: string;
   idempotencyKey: string;
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
-  paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'REFUND_FAILED' | null;
+  paymentStatus?: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'PARTIALLY_REFUNDED'
+    | 'REFUNDED' | 'REFUND_FAILED' | null;
   currency: string | null;
   subtotalAmount: number;
   discountAmount: number;

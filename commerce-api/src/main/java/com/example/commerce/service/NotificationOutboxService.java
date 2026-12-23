@@ -46,6 +46,7 @@ public class NotificationOutboxService {
             case SUCCEEDED -> "Payment received";
             case FAILED -> "Payment failed";
             case REFUND_PENDING -> "Refund processing";
+            case PARTIALLY_REFUNDED -> "Partial refund complete";
             case REFUNDED -> "Refund complete";
             case REFUND_FAILED -> "Refund failed";
             case PENDING -> null;

@@ -3,6 +3,7 @@ export type PaymentStatus =
   | 'SUCCEEDED'
   | 'FAILED'
   | 'REFUND_PENDING'
+  | 'PARTIALLY_REFUNDED'
   | 'REFUNDED'
   | 'REFUND_FAILED';
 
