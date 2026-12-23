@@ -26,6 +26,7 @@ import { StoreCurrencyService } from './services/store-currency.service';
         <a routerLink="/admin/inventory">Admin Inventory</a>
         <a routerLink="/admin/sales">Admin Sales</a>
         <a routerLink="/admin/notifications">Admin Notifications</a>
+        <a routerLink="/admin/shipment-exceptions">Shipment Exceptions</a>
       }
 
       @if (auth.isAuthenticated()) {
