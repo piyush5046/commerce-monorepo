@@ -176,7 +176,7 @@ class ReturnRequestIntegrationTest {
         var receivedEmail = notificationOutboxRepository.findByEventKey(
             "return:" + orderReturn.getId() + ":RECEIVED"
         ).orElseThrow();
-        assertThat(receivedEmail.getBodyText()).contains("has been received and inspected");
+        assertThat(receivedEmail.getBodyText()).contains("has arrived and is awaiting inspection");
         Payment refundedPayment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
             .orElseThrow();
         assertThat(refundedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
@@ -367,6 +367,76 @@ class ReturnRequestIntegrationTest {
             .isEqualByComparingTo(payment.getAmount());
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertStock(product.getId(), 2);
+    }
+
+    @Test
+    void shouldRequireCustomerTrackingAndAdminReceiptBeforeInspectionAndRefund() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        AuthResponseDTO anotherCustomer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, product);
+        String customerToken = bearer(customer.token());
+        String adminToken = bearer(createAdminToken());
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"The item arrived damaged."}
+                    """))
+            .andExpect(status().isCreated());
+        OrderReturn orderReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).get(0);
+        mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}", order.id(), orderReturn.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/tracking", order.id(), orderReturn.getId())
+                .header("Authorization", bearer(anotherCustomer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/tracking", order.id(), orderReturn.getId())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("IN_TRANSIT"))
+            .andExpect(jsonPath("$.returnTrackingNumber").value("1ZRETURN123"));
+
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/receive", order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isConflict());
+        assertStock(product.getId(), 1);
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id()).orElseThrow();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/confirm-receipt",
+                order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("RECEIVED"))
+            .andExpect(jsonPath("$.receivedAt").isNotEmpty());
+        assertStock(product.getId(), 1);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "return:" + orderReturn.getId() + ":RECEIVED"
+        )).isPresent();
+
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/receive", order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"));
+        assertStock(product.getId(), 2);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
     }
 
     @Test

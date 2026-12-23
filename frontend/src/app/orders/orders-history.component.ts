@@ -158,6 +158,27 @@ import { OrderSearchStore } from './order-search.store';
                     </a>
                   }
                 }
+                @if (returnRequest.status === 'APPROVED' || returnRequest.status === 'IN_TRANSIT') {
+                  <br />
+                  <label>
+                    Return carrier
+                    <input #returnCarrier maxlength="80" autocomplete="organization"
+                      [value]="returnRequest.returnCarrier ?? ''" />
+                  </label>
+                  <label>
+                    Return tracking number
+                    <input #returnTrackingNumber maxlength="120" autocomplete="off"
+                      [value]="returnRequest.returnTrackingNumber ?? ''" />
+                  </label>
+                  <button type="button"
+                    [disabled]="!returnCarrier.value.trim() || !returnTrackingNumber.value.trim()
+                      || trackingSubmittingId() === returnRequest.id"
+                    (click)="submitReturnTracking(order.id, returnRequest.id,
+                      returnCarrier.value, returnTrackingNumber.value)">
+                    {{ trackingSubmittingId() === returnRequest.id ? 'Saving...' :
+                      returnRequest.status === 'IN_TRANSIT' ? 'Update return tracking' : 'Submit return tracking' }}
+                  </button>
+                }
                 <br />Requested {{ returnRequest.requestedAt | date:'short' }}
                 @if (returnRequest.reviewedAt) {
                   <br />Reviewed {{ returnRequest.reviewedAt | date:'short' }}
@@ -229,6 +250,7 @@ export class OrdersHistoryComponent implements OnInit {
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly reviewSubmittingId = signal<number | null>(null);
+  readonly trackingSubmittingId = signal<number | null>(null);
   readonly activityOrderId = signal<number | null>(null);
   readonly shipmentTimelineOrderId = signal<number | null>(null);
   readonly returnQuantities = signal<Record<number, Record<number, number>>>({});
@@ -324,6 +346,23 @@ export class OrdersHistoryComponent implements OnInit {
         this.reload();
       },
       error: (error) => this.error.set(error.error?.message ?? 'Could not submit this return request.'),
+    });
+  }
+
+  submitReturnTracking(orderId: number, returnId: number, carrier: string, trackingNumber: string): void {
+    this.error.set(null);
+    this.message.set(null);
+    this.trackingSubmittingId.set(returnId);
+    this.orderService.submitReturnTracking(orderId, returnId, carrier.trim(), trackingNumber.trim()).subscribe({
+      next: () => {
+        this.trackingSubmittingId.set(null);
+        this.message.set('Return tracking submitted.');
+        this.reload();
+      },
+      error: (error) => {
+        this.trackingSubmittingId.set(null);
+        this.error.set(error.error?.message ?? 'Could not submit return tracking.');
+      },
     });
   }
 

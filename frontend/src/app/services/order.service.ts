@@ -104,6 +104,26 @@ export class OrderService {
     );
   }
 
+  submitReturnTracking(
+    orderId: number,
+    returnId: number,
+    carrier: string,
+    trackingNumber: string,
+  ): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/tracking`, {
+        carrier,
+        trackingNumber,
+      },
+    );
+  }
+
+  confirmReturnReceived(orderId: number, returnId: number): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/confirm-receipt`, {},
+    );
+  }
+
   updateOrderStatus(
     id: number,
     status: OrderStatus,

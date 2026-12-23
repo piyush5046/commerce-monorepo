@@ -20,4 +20,26 @@ describe('OrderService export', () => {
     request.flush(new Blob(['csv']));
     http.verify();
   });
+
+  it('submits customer return tracking and confirms receipt through their dedicated endpoints', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(OrderService);
+    const http = TestBed.inject(HttpTestingController);
+
+    service.submitReturnTracking(12, 34, 'UPS', '1ZRETURN123').subscribe();
+    const trackingRequest = http.expectOne(
+      `${environment.apiBaseUrl}/orders/12/returns/34/tracking`,
+    );
+    expect(trackingRequest.request.method).toBe('POST');
+    expect(trackingRequest.request.body).toEqual({ carrier: 'UPS', trackingNumber: '1ZRETURN123' });
+    trackingRequest.flush({});
+
+    service.confirmReturnReceived(12, 34).subscribe();
+    const receiptRequest = http.expectOne(
+      `${environment.apiBaseUrl}/orders/12/returns/34/confirm-receipt`,
+    );
+    expect(receiptRequest.request.method).toBe('POST');
+    receiptRequest.flush({});
+    http.verify();
+  });
 });

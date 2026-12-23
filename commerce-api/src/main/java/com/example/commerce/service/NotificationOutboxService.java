@@ -196,7 +196,15 @@ public class NotificationOutboxService {
             }
             case APPROVED -> {
                 title = "Return request approved";
-                details = "Your return request was approved. A refund will be requested after receipt and inspection.";
+                details = "Your return request was approved. Submit return tracking after shipping the item.";
+            }
+            case IN_TRANSIT -> {
+                title = "Return shipment in transit";
+                details = "Your return shipment is on its way to us.";
+            }
+            case RECEIVED -> {
+                title = "Return received";
+                details = "Your returned item has arrived and is awaiting inspection.";
             }
             case REJECTED -> {
                 title = "Return request not approved";
@@ -210,7 +218,8 @@ public class NotificationOutboxService {
             }
         }
         Order order = orderReturn.getOrder();
-        if (status == ReturnStatus.APPROVED && orderReturn.getReturnCarrier() != null
+        if ((status == ReturnStatus.APPROVED || status == ReturnStatus.IN_TRANSIT)
+            && orderReturn.getReturnCarrier() != null
             && orderReturn.getReturnTrackingNumber() != null) {
             details += "\nReturn carrier: " + orderReturn.getReturnCarrier()
                 + "\nReturn tracking number: " + orderReturn.getReturnTrackingNumber() + ".";
@@ -251,7 +260,7 @@ public class NotificationOutboxService {
             order,
             "Return received - " + order.getOrderNumber(),
             "Your returned item for order " + order.getOrderNumber()
-                + " has been received and inspected. We are updating your refund status."
+                + " has arrived and is awaiting inspection. Your refund status will update after inspection."
         );
     }
 
