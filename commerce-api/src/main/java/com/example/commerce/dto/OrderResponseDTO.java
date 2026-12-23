@@ -24,6 +24,7 @@ public record OrderResponseDTO(
     Instant createdAt,
     String carrier,
     String trackingNumber,
+    String trackingUrl,
     Instant shippedAt,
     Instant deliveredAt,
     List<OrderItemResponseDTO> items,

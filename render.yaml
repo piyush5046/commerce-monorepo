@@ -28,3 +28,5 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: SHIPMENT_TRACKING_WEBHOOK_SECRET
+        sync: false
