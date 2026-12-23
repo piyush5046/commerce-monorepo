@@ -1,5 +1,6 @@
 package com.example.commerce.service;
 
+import com.example.commerce.dto.ShipmentTrackingStatus;
 import com.example.commerce.entity.NotificationOutboxEntry;
 import com.example.commerce.entity.NotificationOutboxStatus;
 import com.example.commerce.entity.Order;
@@ -7,8 +8,8 @@ import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
-import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import java.time.Instant;
@@ -85,6 +86,42 @@ public class NotificationOutboxService {
             }
         }
         enqueue("order:" + order.getId() + ":" + status, order, title + " - " + order.getOrderNumber(), body);
+    }
+
+    public void enqueueShipmentMilestone(
+        Order order,
+        ShipmentTrackingStatus status,
+        String shipmentEventKey,
+        Instant occurredAt,
+        String location
+    ) {
+        String title;
+        String details;
+        switch (status) {
+            case OUT_FOR_DELIVERY -> {
+                title = "Out for delivery";
+                details = "Your order " + order.getOrderNumber() + " is out for delivery.";
+            }
+            case DELIVERY_EXCEPTION -> {
+                title = "Delivery exception";
+                details = "The carrier reported a delivery exception for order " + order.getOrderNumber() + ".";
+            }
+            default -> {
+                return;
+            }
+        }
+        String body = details + "\nCarrier: " + order.getCarrier()
+            + "\nTracking number: " + order.getTrackingNumber()
+            + "\nEvent time: " + occurredAt;
+        if (location != null && !location.isBlank()) body += "\nLocation: " + location.trim();
+        String trackingUrl = trackingLinks.url(order.getCarrier(), order.getTrackingNumber());
+        if (trackingUrl != null) body += "\nTrack your shipment: " + trackingUrl;
+        enqueue(
+            "shipment-event:" + order.getId() + ":" + shipmentEventKey + ":email",
+            order,
+            title + " - " + order.getOrderNumber(),
+            body
+        );
     }
 
     public void enqueueReturnStatus(OrderReturn orderReturn) {

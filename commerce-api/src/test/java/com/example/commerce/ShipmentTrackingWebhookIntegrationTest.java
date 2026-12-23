@@ -125,11 +125,20 @@ class ShipmentTrackingWebhookIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(outForDeliveryEvent))
             .andExpect(status().isOk());
+        var outForDeliveryEmails = notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Out for delivery - " + orderNumber))
+            .toList();
+        assertThat(outForDeliveryEmails).hasSize(1);
+        assertThat(outForDeliveryEmails.get(0).getBodyText())
+            .contains("Oakland, CA", "Track your shipment: https://www.ups.com/track");
         mockMvc.perform(post("/api/shipment-tracking/webhook")
                 .header("X-Tracking-Signature", signature(outForDeliveryEvent))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(outForDeliveryEvent))
             .andExpect(status().isOk());
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Out for delivery - " + orderNumber)))
+            .hasSize(1);
 
         String reusedIdEvent = detailedEvent(orderNumber, "DELIVERY_EXCEPTION", "out-for-delivery-1",
             "2026-12-22T11:00:00Z", "Oakland, CA");
@@ -145,6 +154,19 @@ class ShipmentTrackingWebhookIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(exceptionEvent))
             .andExpect(status().isOk());
+        var exceptionEmails = notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Delivery exception - " + orderNumber))
+            .toList();
+        assertThat(exceptionEmails).hasSize(1);
+        assertThat(exceptionEmails.get(0).getBodyText()).contains("Oakland, CA");
+        mockMvc.perform(post("/api/shipment-tracking/webhook")
+                .header("X-Tracking-Signature", signature(exceptionEvent))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(exceptionEvent))
+            .andExpect(status().isOk());
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Delivery exception - " + orderNumber)))
+            .hasSize(1);
 
         String mismatchedTrackingEvent = event(orderNumber, "UPS", "DIFFERENT-TRACKING", "DELIVERED");
         mockMvc.perform(post("/api/shipment-tracking/webhook")
@@ -279,6 +301,9 @@ class ShipmentTrackingWebhookIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(event))
             .andExpect(status().isOk());
+        assertThat(notifications.findAll().stream().anyMatch(entry ->
+                entry.getSubject().equals("Out for delivery - " + guestOrder.path("orderNumber").asText())
+                    && entry.getRecipientEmail().equals("guest-tracking@example.com"))).isTrue();
 
         mockMvc.perform(get("/api/guest-orders/shipment-events").param("token", token))
             .andExpect(status().isOk())

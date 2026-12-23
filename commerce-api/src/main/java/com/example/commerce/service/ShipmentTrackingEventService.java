@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -42,7 +43,7 @@ public class ShipmentTrackingEventService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean append(Order order, ShipmentTrackingWebhookRequestDTO request, Instant occurredAt) {
+    public Optional<String> append(Order order, ShipmentTrackingWebhookRequestDTO request, Instant occurredAt) {
         String location = normalizeLocation(request.location());
         String eventId = request.eventId() == null || request.eventId().isBlank()
             ? null
@@ -56,10 +57,10 @@ public class ShipmentTrackingEventService {
                 || (request.occurredAt() != null && !saved.getOccurredAt().equals(occurredAt))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Tracking event ID was reused with different data.");
             }
-            return false;
+            return Optional.empty();
         }
         events.save(new ShipmentTrackingEvent(order, key, eventId, request.status(), occurredAt, location));
-        return true;
+        return Optional.of(key);
     }
 
     @Transactional(readOnly = true)

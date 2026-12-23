@@ -85,7 +85,8 @@ public class ShipmentTrackingWebhookService {
             && (order.getDeliveredAt() == null || occurredAt.isAfter(order.getDeliveredAt()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tracking event occurs after the order was delivered.");
         }
-        if (!trackingEvents.append(order, request, occurredAt)) return;
+        var appendedEventKey = trackingEvents.append(order, request, occurredAt);
+        if (appendedEventKey.isEmpty()) return;
 
         if (order.getStatus() == OrderStatus.CONFIRMED) {
             requireSuccessfulPayment(order);
@@ -105,6 +106,9 @@ public class ShipmentTrackingWebhookService {
             activity.record(order, "ORDER", OrderStatus.DELIVERED.name(), "System");
             notifications.enqueueOrderStatus(order, OrderStatus.DELIVERED);
         }
+        notifications.enqueueShipmentMilestone(
+            order, request.status(), appendedEventKey.get(), occurredAt, request.location()
+        );
         orders.save(order);
     }
 
