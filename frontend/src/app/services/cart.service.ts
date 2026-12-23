@@ -17,7 +17,14 @@ import {
 import { environment } from '../../environments/environment';
 import { AuthService } from '../auth/auth.service';
 import { CartApiResponse } from '../models/cart.model';
-import { CartItem, CheckoutQuote, CouponQuote, OrderResponse } from '../models/order.model';
+import {
+  CartItem,
+  CheckoutQuote,
+  CouponQuote,
+  GuestCheckoutRequest,
+  GuestCheckoutResponse,
+  OrderResponse,
+} from '../models/order.model';
 import { Product } from '../models/product.model';
 
 const STORAGE_KEY = 'commerce_cart_v1';
@@ -226,6 +233,21 @@ export class CartService {
         }),
         finalize(() => this.updating.set(false)),
       );
+  }
+
+  quoteGuestCheckout(request: GuestCheckoutRequest): Observable<CheckoutQuote> {
+    return this.http.post<CheckoutQuote>(`${environment.apiBaseUrl}/guest-orders/quote`, request);
+  }
+
+  guestCheckout(request: GuestCheckoutRequest, idempotencyKey: string): Observable<GuestCheckoutResponse> {
+    const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
+    return this.http.post<GuestCheckoutResponse>(`${environment.apiBaseUrl}/guest-orders`, request, { headers });
+  }
+
+  getGuestOrder(token: string): Observable<{ order: OrderResponse }> {
+    return this.http.get<{ order: OrderResponse }>(`${environment.apiBaseUrl}/guest-orders`, {
+      params: { token },
+    });
   }
 
   retrySync(): void {

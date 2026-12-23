@@ -75,4 +75,18 @@ public class ShippingAddress {
     public void setCountry(String country) { this.country = country; }
     public boolean isDefaultAddress() { return defaultAddress; }
     public void setDefaultAddress(boolean defaultAddress) { this.defaultAddress = defaultAddress; }
+
+    public static ShippingAddress fromRequest(com.example.commerce.dto.ShippingAddressRequestDTO request) {
+        ShippingAddress address = new ShippingAddress();
+        address.setLabel(request.label());
+        address.setRecipientName(request.recipientName());
+        address.setPhone(request.phone());
+        address.setAddressLine1(request.addressLine1());
+        address.setAddressLine2(request.addressLine2());
+        address.setCity(request.city());
+        address.setRegion(request.region());
+        address.setPostalCode(request.postalCode());
+        address.setCountry(request.country());
+        return address;
+    }
 }

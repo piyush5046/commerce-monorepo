@@ -31,13 +31,15 @@ public class PaymentController {
         @PathVariable Long orderId,
         @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
         @Valid @RequestBody PaymentRequestDTO request,
+        @RequestHeader(name = "X-Guest-Order-Token", required = false) String guestAccessToken,
         Authentication auth
     ) {
         PaymentResponseDTO payment = paymentService.payOrder(
             orderId,
             idempotencyKey,
             request.paymentMethod(),
-            auth
+            auth,
+            guestAccessToken
         );
         return ResponseEntity.ok(payment);
     }
@@ -45,8 +47,9 @@ public class PaymentController {
     @GetMapping("/{orderId}/payments")
     public PaymentResponseDTO getPayment(
         @PathVariable Long orderId,
+        @RequestHeader(name = "X-Guest-Order-Token", required = false) String guestAccessToken,
         Authentication auth
     ) {
-        return paymentService.getPayment(orderId, auth);
+        return paymentService.getPayment(orderId, auth, guestAccessToken);
     }
 }

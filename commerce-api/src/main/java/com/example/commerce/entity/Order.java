@@ -92,9 +92,18 @@ public class Order {
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OrderItem> items = new ArrayList<>();
     
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
     private User user;
+
+    @Column(name = "guest_email", length = 255)
+    private String guestEmail;
+
+    @Column(name = "guest_access_token_hash", length = 64)
+    private String guestAccessTokenHash;
+
+    @Column(name = "guest_idempotency_key", length = 128)
+    private String guestIdempotencyKey;
 
     @Embedded
     private ShippingAddressSnapshot shippingAddress;
@@ -160,6 +169,12 @@ public class Order {
     
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
+    public String getGuestEmail() { return guestEmail; }
+    public void setGuestEmail(String guestEmail) { this.guestEmail = guestEmail; }
+    public String getGuestAccessTokenHash() { return guestAccessTokenHash; }
+    public void setGuestAccessTokenHash(String guestAccessTokenHash) { this.guestAccessTokenHash = guestAccessTokenHash; }
+    public String getGuestIdempotencyKey() { return guestIdempotencyKey; }
+    public void setGuestIdempotencyKey(String guestIdempotencyKey) { this.guestIdempotencyKey = guestIdempotencyKey; }
     public ShippingAddressSnapshot getShippingAddress() { return shippingAddress; }
     public void setShippingAddress(ShippingAddressSnapshot shippingAddress) { this.shippingAddress = shippingAddress; }
 }

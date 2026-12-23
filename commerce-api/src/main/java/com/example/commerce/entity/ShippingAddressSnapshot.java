@@ -47,6 +47,28 @@ public class ShippingAddressSnapshot {
         country = address.getCountry();
     }
 
+    public ShippingAddressSnapshot(
+        String label,
+        String recipientName,
+        String phone,
+        String addressLine1,
+        String addressLine2,
+        String city,
+        String region,
+        String postalCode,
+        String country
+    ) {
+        this.label = label;
+        this.recipientName = recipientName;
+        this.phone = phone;
+        this.addressLine1 = addressLine1;
+        this.addressLine2 = addressLine2;
+        this.city = city;
+        this.region = region;
+        this.postalCode = postalCode;
+        this.country = country;
+    }
+
     public String getLabel() { return label; }
     public String getRecipientName() { return recipientName; }
     public String getPhone() { return phone; }

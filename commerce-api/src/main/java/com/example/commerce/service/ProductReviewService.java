@@ -86,7 +86,8 @@ public class ProductReviewService {
             || (product.getParentProduct() != null && !purchasedProduct.getId().equals(productId))) {
             throw new ResourceNotFoundException("Purchased order item not found for this product.");
         }
-        if (!orderItem.getOrder().getUser().getId().equals(user.getId())) {
+        if (orderItem.getOrder().getUser() == null
+            || !orderItem.getOrder().getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You can only review items from your own orders.");
         }
         if (orderItem.getOrder().getStatus() != OrderStatus.DELIVERED

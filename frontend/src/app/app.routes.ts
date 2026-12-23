@@ -5,7 +5,7 @@ import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { CatalogTableComponent } from './catalog/catalog-table.component';
 import { ProductDetailComponent } from './catalog/product-detail.component';
-import { CheckoutComponent } from './checkout/checkout.component';
+import { CheckoutPageComponent } from './checkout/checkout-page.component';
 import { OrdersHistoryComponent } from './orders/orders-history.component';
 import { AdminOrdersComponent } from './orders/admin-orders.component';
 import { ShippingAddressesComponent } from './addresses/shipping-addresses.component';
@@ -20,6 +20,7 @@ import { AdminNotificationsComponent } from './orders/admin-notifications.compon
 import { AccountComponent } from './account/account.component';
 import { ForgotPasswordComponent } from './auth/forgot-password.component';
 import { ResetPasswordComponent } from './auth/reset-password.component';
+import { GuestOrderComponent } from './orders/guest-order.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -29,7 +30,8 @@ export const routes: Routes = [
   { path: 'forgot-password', component: ForgotPasswordComponent },
   { path: 'reset-password', component: ResetPasswordComponent },
   { path: 'account', component: AccountComponent, canActivate: [authGuard] },
-  { path: 'checkout', component: CheckoutComponent, canActivate: [authGuard] },
+  { path: 'checkout', component: CheckoutPageComponent },
+  { path: 'guest-orders', component: GuestOrderComponent },
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'wishlist', component: WishlistComponent, canActivate: [authGuard] },
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },

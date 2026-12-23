@@ -182,7 +182,7 @@ public class NotificationOutboxService {
     }
 
     private void enqueue(String eventKey, Order order, String subject, String body) {
-        enqueue(eventKey, order.getUser().getEmail(), subject, body);
+        enqueue(eventKey, order.getUser() == null ? order.getGuestEmail() : order.getUser().getEmail(), subject, body);
     }
 
     private void enqueue(String eventKey, String recipientEmail, String subject, String body) {
