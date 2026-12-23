@@ -5,6 +5,7 @@ import com.example.commerce.dto.CreateReturnItemRequestDTO;
 import com.example.commerce.dto.ReturnItemResponseDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.UpdateReturnRequestDTO;
+import com.example.commerce.dto.UpdateReturnExchangeRequestDTO;
 import com.example.commerce.dto.UpdateReturnTrackingRequestDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderItem;
@@ -14,6 +15,7 @@ import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ReturnDecision;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.exception.InvalidOrderStatusException;
@@ -21,6 +23,7 @@ import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.PaymentRepository;
+import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -45,6 +48,7 @@ public class ReturnRequestService {
     private final OrderRepository orderRepository;
     private final OrderReturnRepository returnRepository;
     private final PaymentRepository paymentRepository;
+    private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final PaymentService paymentService;
     private final NotificationOutboxService notificationOutboxService;
@@ -58,6 +62,7 @@ public class ReturnRequestService {
         OrderRepository orderRepository,
         OrderReturnRepository returnRepository,
         PaymentRepository paymentRepository,
+        ProductRepository productRepository,
         UserRepository userRepository,
         PaymentService paymentService,
         NotificationOutboxService notificationOutboxService,
@@ -73,6 +78,7 @@ public class ReturnRequestService {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
         this.paymentRepository = paymentRepository;
+        this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.paymentService = paymentService;
         this.notificationOutboxService = notificationOutboxService;
@@ -129,8 +135,25 @@ public class ReturnRequestService {
             }
         }
 
+        Product exchangeProduct = null;
+        if (request.exchangeProductId() != null) {
+            if (selectedItems.size() != 1) {
+                throw new InvalidOrderStatusException("An exchange request must contain exactly one order item.");
+            }
+            var selectedItem = selectedItems.entrySet().iterator().next();
+            exchangeProduct = validateExchangeProduct(
+                selectedItem.getKey(),
+                productRepository.findById(request.exchangeProductId())
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                        "Replacement product not found with id: " + request.exchangeProductId()
+                    )),
+                selectedItem.getValue()
+            );
+        }
+
         OrderReturn orderReturn = new OrderReturn();
         orderReturn.setOrder(order);
+        orderReturn.setExchangeProduct(exchangeProduct);
         orderReturn.setReason(request.reason().trim());
         orderReturn.setStatus(ReturnStatus.REQUESTED);
         orderReturn.setRefundAmount(calculateRefundAmount(order, selectedItems, existingReturns, reservedQuantities));
@@ -224,7 +247,9 @@ public class ReturnRequestService {
         }
         if (orderReturn.getStatus() == ReturnStatus.REFUND_PENDING
             || orderReturn.getStatus() == ReturnStatus.REFUNDED
-            || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED) {
+            || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED
+            || orderReturn.getStatus() == ReturnStatus.EXCHANGE_PENDING
+            || orderReturn.getStatus() == ReturnStatus.EXCHANGED) {
             return toResponse(orderReturn);
         }
         if (orderReturn.getStatus() == ReturnStatus.IN_TRANSIT) {
@@ -237,10 +262,11 @@ public class ReturnRequestService {
 
         Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId)
             .orElseThrow(() -> new InvalidOrderStatusException(
-                "A successful payment is required before refunding this return."
+                "A successful payment is required before processing this return."
             ));
         if (payment.getStatus() == PaymentStatus.PENDING || payment.getStatus() == PaymentStatus.FAILED
-            || payment.getStatus() == PaymentStatus.REFUNDED && orderReturn.getRefundAmount().signum() > 0) {
+            || orderReturn.getExchangeProduct() == null
+                && payment.getStatus() == PaymentStatus.REFUNDED && orderReturn.getRefundAmount().signum() > 0) {
             throw new InvalidOrderStatusException(
                 "A successful payment is required before refunding this return."
             );
@@ -255,7 +281,10 @@ public class ReturnRequestService {
         List<OrderItem> restockItems = orderReturn.getItems().stream()
             .map(OrderReturnItem::getOrderItem)
             .toList();
-        stockAlertService.lockProductsForRestock(restockItems);
+        stockAlertService.lockProductsForRestock(
+            restockItems,
+            orderReturn.getExchangeProduct() == null ? null : orderReturn.getExchangeProduct().getId()
+        );
         var items = orderReturn.getItems().stream()
             .map(item -> Map.entry(item.getOrderItem().getProduct().getId(), item.getQuantity()))
             .sorted(Map.Entry.comparingByKey()).toList();
@@ -263,6 +292,32 @@ public class ReturnRequestService {
             movements.restore(item.getKey(), item.getValue(), InventoryMovementReason.RETURN_RECEIVED, order,
                 InventoryMovementService.actor(auth));
             stockAlertService.notifyBackInStock(item.getKey());
+        }
+
+        if (orderReturn.getExchangeProduct() != null) {
+            OrderReturnItem returnItem = orderReturn.getItems().getFirst();
+            Product replacement = productRepository.findByIdForUpdate(orderReturn.getExchangeProduct().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Replacement product not found."));
+            validateExchangeProduct(returnItem.getOrderItem(), replacement, returnItem.getQuantity());
+            int previousStock = replacement.getStockQuantity();
+            if (previousStock < returnItem.getQuantity()) {
+                throw new InvalidOrderStatusException(
+                    "The replacement variant is no longer available. Choose another variant or refund instead."
+                );
+            }
+            replacement.setStockQuantity(previousStock - returnItem.getQuantity());
+            productRepository.flush();
+            movements.record(
+                replacement,
+                previousStock,
+                InventoryMovementReason.RETURN_EXCHANGE,
+                order,
+                InventoryMovementService.actor(auth)
+            );
+            orderReturn.setStatus(ReturnStatus.EXCHANGE_PENDING);
+            activity.record(order, "RETURN", "EXCHANGE_PENDING", InventoryMovementService.actor(auth));
+            notificationOutboxService.enqueueReturnStatus(orderReturn);
+            return toResponse(returnRepository.save(orderReturn));
         }
 
         PaymentStatus refundStatus = orderReturn.getRefundAmount().signum() == 0
@@ -276,6 +331,87 @@ public class ReturnRequestService {
             orderReturn.setCompletedAt(Instant.now());
         }
         return toResponse(returnRepository.save(orderReturn));
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO updateExchangeProduct(
+        Long orderId,
+        Long returnId,
+        UpdateReturnExchangeRequestDTO request,
+        Authentication auth
+    ) {
+        requireAdmin(auth, "Only administrators can change an exchange replacement");
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new InvalidOrderStatusException("Only returns for delivered orders can be processed.");
+        }
+        OrderReturn orderReturn = findReturn(orderId, returnId);
+        if (orderReturn.getStatus() != ReturnStatus.RECEIVED || orderReturn.getExchangeProduct() == null) {
+            throw new InvalidOrderStatusException("Only received exchange requests can change replacement variants.");
+        }
+
+        OrderReturnItem returnItem = orderReturn.getItems().getFirst();
+        Product replacement = productRepository.findByIdForUpdate(request.productId())
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Replacement product not found with id: " + request.productId()
+            ));
+        validateExchangeProduct(returnItem.getOrderItem(), replacement, returnItem.getQuantity());
+        orderReturn.setExchangeProduct(replacement);
+        return toResponse(returnRepository.save(orderReturn));
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO refundExchangeInstead(Long orderId, Long returnId, Authentication auth) {
+        requireAdmin(auth, "Only administrators can refund exchange requests");
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new InvalidOrderStatusException("Only returns for delivered orders can be processed.");
+        }
+        OrderReturn orderReturn = findReturn(orderId, returnId);
+        if (orderReturn.getStatus() != ReturnStatus.RECEIVED || orderReturn.getExchangeProduct() == null) {
+            throw new InvalidOrderStatusException("Only received exchange requests can be converted to a refund.");
+        }
+        orderReturn.setExchangeProduct(null);
+        String note = "Exchange converted to a refund because no eligible replacement was available.";
+        orderReturn.setAdminNote(appendAdminNote(orderReturn.getAdminNote(), note));
+        return receiveAndInspect(orderId, orderReturn, auth);
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO shipExchange(
+        Long orderId,
+        Long returnId,
+        UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        requireAdmin(auth, "Only administrators can ship replacement items");
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new InvalidOrderStatusException("Only exchanges for delivered orders can be shipped.");
+        }
+        OrderReturn orderReturn = findReturn(orderId, returnId);
+        String carrier = request.carrier().trim();
+        String trackingNumber = request.trackingNumber().trim();
+        if (orderReturn.getStatus() == ReturnStatus.EXCHANGED
+            && carrier.equalsIgnoreCase(orderReturn.getExchangeCarrier())
+            && trackingNumber.equalsIgnoreCase(orderReturn.getExchangeTrackingNumber())) {
+            return toResponse(orderReturn);
+        }
+        if (orderReturn.getStatus() != ReturnStatus.EXCHANGE_PENDING || orderReturn.getExchangeProduct() == null) {
+            throw new InvalidOrderStatusException("Inspect the return before shipping its replacement.");
+        }
+        orderReturn.setExchangeCarrier(carrier);
+        orderReturn.setExchangeTrackingNumber(trackingNumber);
+        orderReturn.setStatus(ReturnStatus.EXCHANGED);
+        orderReturn.setExchangedAt(Instant.now());
+        orderReturn.setCompletedAt(orderReturn.getExchangedAt());
+        OrderReturn savedReturn = returnRepository.save(orderReturn);
+        activity.record(order, "RETURN", "EXCHANGED", InventoryMovementService.actor(auth));
+        notificationOutboxService.enqueueReturnExchangeShipped(savedReturn);
+        return toResponse(savedReturn);
     }
 
     @Transactional
@@ -369,7 +505,9 @@ public class ReturnRequestService {
         if (orderReturn.getStatus() == ReturnStatus.RECEIVED
             || orderReturn.getStatus() == ReturnStatus.REFUND_PENDING
             || orderReturn.getStatus() == ReturnStatus.REFUNDED
-            || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED) {
+            || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED
+            || orderReturn.getStatus() == ReturnStatus.EXCHANGE_PENDING
+            || orderReturn.getStatus() == ReturnStatus.EXCHANGED) {
             return toResponse(orderReturn);
         }
         if (orderReturn.getStatus() != ReturnStatus.APPROVED
@@ -489,7 +627,8 @@ public class ReturnRequestService {
         Map<Long, Integer> reservedQuantities
     ) {
         BigDecimal alreadyAllocated = existingReturns.stream()
-            .filter(existing -> existing.getStatus() != ReturnStatus.REJECTED)
+            .filter(existing -> existing.getStatus() != ReturnStatus.REJECTED
+                && existing.getExchangeProduct() == null)
             .map(OrderReturn::getRefundAmount)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal remainingRefund = order.getTotalAmount().subtract(alreadyAllocated).max(BigDecimal.ZERO);
@@ -539,28 +678,34 @@ public class ReturnRequestService {
     }
 
     private ReturnRequestResponseDTO toResponse(OrderReturn orderReturn) {
-        return new ReturnRequestResponseDTO(
-            orderReturn.getId(),
-            orderReturn.getOrder().getId(),
-            orderReturn.getStatus(),
-            orderReturn.getReason(),
-            orderReturn.getRefundAmount(),
-            orderReturn.getItems().stream()
-                .map(item -> new ReturnItemResponseDTO(
-                    item.getOrderItem().getId(),
-                    item.getOrderItem().getProductNameSnapshot(),
-                    item.getOrderItem().getSkuSnapshot(),
-                    item.getQuantity()
-                ))
-                .toList(),
-            orderReturn.getAdminNote(),
-            orderReturn.getReturnCarrier(),
-            orderReturn.getReturnTrackingNumber(),
-            trackingLinks.url(orderReturn.getReturnCarrier(), orderReturn.getReturnTrackingNumber()),
-            orderReturn.getRequestedAt(),
-            orderReturn.getReviewedAt(),
-            orderReturn.getReceivedAt(),
-            orderReturn.getCompletedAt()
-        );
+        return ReturnRequestResponseMapper.toResponse(orderReturn, trackingLinks);
+    }
+
+    private Product validateExchangeProduct(OrderItem original, Product replacement, int quantity) {
+        Product originalProduct = original.getProduct();
+        Long originalFamilyId = familyId(originalProduct);
+        Long replacementFamilyId = familyId(replacement);
+        if (replacement.getId().equals(originalProduct.getId()) || !originalFamilyId.equals(replacementFamilyId)) {
+            throw new InvalidOrderStatusException("Choose a different variant of the same product.");
+        }
+        if (replacement.getPrice().compareTo(original.getUnitPriceSnapshot()) != 0) {
+            throw new InvalidOrderStatusException("Exchange variants must have the same price as the purchased item.");
+        }
+        if (replacement.getStockQuantity() < quantity) {
+            throw new InvalidOrderStatusException("The selected exchange variant does not have enough stock.");
+        }
+        return replacement;
+    }
+
+    private Long familyId(Product product) {
+        return product.getParentProduct() == null ? product.getId() : product.getParentProduct().getId();
+    }
+
+    private String appendAdminNote(String currentNote, String newNote) {
+        if (currentNote == null || currentNote.isBlank()) return newNote;
+        int maxExistingLength = 1000 - newNote.length() - 1;
+        String existing = currentNote.trim();
+        if (existing.length() > maxExistingLength) existing = existing.substring(0, maxExistingLength).trim();
+        return existing.isEmpty() ? newNote : existing + "\n" + newNote;
     }
 }

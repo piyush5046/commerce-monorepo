@@ -206,6 +206,10 @@ public class NotificationOutboxService {
                 title = "Return received";
                 details = "Your returned item has arrived and is awaiting inspection.";
             }
+            case EXCHANGE_PENDING -> {
+                title = "Exchange approved for shipment";
+                details = "Your return passed inspection. The replacement variant is being prepared for shipment.";
+            }
             case REJECTED -> {
                 title = "Return request not approved";
                 details = "Your return request was not approved.";
@@ -233,6 +237,23 @@ public class NotificationOutboxService {
             order,
             title + " - " + order.getOrderNumber(),
             details + "\nOrder: " + order.getOrderNumber() + "."
+        );
+    }
+
+    public void enqueueReturnExchangeShipped(OrderReturn orderReturn) {
+        Order order = orderReturn.getOrder();
+        String details = "Your replacement item for order " + order.getOrderNumber() + " has shipped."
+            + "\nCarrier: " + orderReturn.getExchangeCarrier()
+            + "\nTracking number: " + orderReturn.getExchangeTrackingNumber() + ".";
+        String trackingUrl = trackingLinks.url(
+            orderReturn.getExchangeCarrier(), orderReturn.getExchangeTrackingNumber()
+        );
+        if (trackingUrl != null) details += "\nTrack your replacement: " + trackingUrl;
+        enqueue(
+            "return:" + orderReturn.getId() + ":EXCHANGED",
+            order,
+            "Replacement shipped - " + order.getOrderNumber(),
+            details
         );
     }
 

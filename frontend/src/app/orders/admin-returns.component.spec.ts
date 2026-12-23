@@ -3,6 +3,7 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { StoreCurrencyService } from '../services/store-currency.service';
 import { OrderService } from '../services/order.service';
+import { ProductService } from '../services/product.service';
 import { AdminReturnQueueItem, AdminReturnQueuePage } from '../models/admin-return-queue.model';
 import { AdminReturnsComponent } from './admin-returns.component';
 
@@ -54,6 +55,7 @@ describe('AdminReturnsComponent', () => {
       providers: [
         provideRouter([]),
         { provide: OrderService, useValue: service },
+        { provide: ProductService, useValue: { getVariants: vi.fn().mockReturnValue(of([])) } },
         { provide: StoreCurrencyService, useValue: { currency: () => 'USD' } },
       ],
     }).compileComponents();

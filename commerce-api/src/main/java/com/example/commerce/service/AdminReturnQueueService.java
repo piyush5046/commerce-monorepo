@@ -2,8 +2,6 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.AdminReturnQueueItemDTO;
 import com.example.commerce.dto.AdminReturnQueuePageDTO;
-import com.example.commerce.dto.ReturnItemResponseDTO;
-import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.repository.OrderReturnRepository;
@@ -89,29 +87,7 @@ public class AdminReturnQueueService {
         String customerName = customer == null || customer.getDisplayName().isBlank()
             ? customerEmail
             : customer.getDisplayName();
-        ReturnRequestResponseDTO returnRequest = new ReturnRequestResponseDTO(
-            orderReturn.getId(),
-            order.getId(),
-            orderReturn.getStatus(),
-            orderReturn.getReason(),
-            orderReturn.getRefundAmount(),
-            orderReturn.getItems().stream()
-                .map(item -> new ReturnItemResponseDTO(
-                    item.getOrderItem().getId(),
-                    item.getOrderItem().getProductNameSnapshot(),
-                    item.getOrderItem().getSkuSnapshot(),
-                    item.getQuantity()
-                ))
-                .toList(),
-            orderReturn.getAdminNote(),
-            orderReturn.getReturnCarrier(),
-            orderReturn.getReturnTrackingNumber(),
-            trackingLinks.url(orderReturn.getReturnCarrier(), orderReturn.getReturnTrackingNumber()),
-            orderReturn.getRequestedAt(),
-            orderReturn.getReviewedAt(),
-            orderReturn.getReceivedAt(),
-            orderReturn.getCompletedAt()
-        );
+        var returnRequest = ReturnRequestResponseMapper.toResponse(orderReturn, trackingLinks);
         Instant slaDueAt = slaPolicy.dueAt(orderReturn);
         return new AdminReturnQueueItemDTO(
             order.getId(),

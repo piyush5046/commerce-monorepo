@@ -4,6 +4,8 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { OrderResponse, ReturnRequestResponse } from '../models/order.model';
+import { Product } from '../models/product.model';
+import { ProductService } from '../services/product.service';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
 import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.component';
@@ -142,7 +144,21 @@ import { OrderSearchStore } from './order-search.store';
               @for (returnRequest of returnRequestsFor(order); track returnRequest.id) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 Reason: {{ returnRequest.reason }}
-                @if (returnRequest.status !== 'REJECTED') {
+                @if (returnRequest.exchange; as exchange) {
+                  <br />Exchange value: {{ exchange.unitPrice * exchange.quantity | money:order.currency }}
+                  <br />Replacement: {{ exchange.productName }} ({{ exchange.sku }})
+                  @if (exchange.variantSize) { · Size: {{ exchange.variantSize }} }
+                  @if (exchange.variantColor) { · Color: {{ exchange.variantColor }} }
+                  × {{ exchange.quantity }}
+                  @if (exchange.carrier && exchange.trackingNumber) {
+                    <br />Replacement shipment: {{ exchange.carrier }} · {{ exchange.trackingNumber }}
+                    @if (exchange.trackingUrl) {
+                      · <a [href]="exchange.trackingUrl" target="_blank" rel="noopener noreferrer">
+                        Track replacement
+                      </a>
+                    }
+                  }
+                } @else if (returnRequest.status !== 'REJECTED') {
                   <br />Refund amount: {{ returnRequest.refundAmount | money:order.currency }}
                 }
                 <ul>
@@ -206,6 +222,39 @@ import { OrderSearchStore } from './order-search.store';
                         (input)="setReturnQuantity(order.id, item.id,
                           availableReturnQuantity(order, item.id), $event)" />
                     </label><br />
+                    <button type="button" [disabled]="exchangeLoadingId() !== null"
+                      (click)="loadExchangeVariants(item.id, item.productFamilyId ?? item.productId)">
+                      {{ exchangeLoadingId() === item.id ? 'Loading variants...' :
+                        exchangeItemId() === item.id ? 'Reload exchange variants' : 'Exchange this item' }}
+                    </button>
+                    @if (exchangeItemId() === item.id) {
+                      <div>
+                        <label>
+                          Replacement variant
+                          <select #exchangeProduct>
+                            <option value="">Select a same-price variant</option>
+                            @for (variant of eligibleExchangeVariants(order.id, item); track variant.id) {
+                              <option [value]="variant.id">
+                                {{ variant.sku }}
+                                @if (variant.variantSize) { · Size {{ variant.variantSize }} }
+                                @if (variant.variantColor) { · Color {{ variant.variantColor }} }
+                              </option>
+                            }
+                          </select>
+                        </label>
+                        @if (!eligibleExchangeVariants(order.id, item).length) {
+                          <small>No different in-stock variant at the same price is available.</small>
+                        }
+                        <textarea #exchangeReason maxlength="1000" aria-label="Exchange reason"
+                          placeholder="Reason for exchange"></textarea>
+                        <button type="button"
+                          [disabled]="!exchangeProduct.value || !exchangeReason.value.trim()
+                            || returnQuantity(order.id, item.id) < 1 || exchangeSubmittingId() !== null"
+                          (click)="requestExchange(order.id, item.id, exchangeProduct.value, exchangeReason.value)">
+                          {{ exchangeSubmittingId() === item.id ? 'Submitting...' : 'Request exchange' }}
+                        </button>
+                      </div>
+                    }
                   }
                 }
                 <textarea #returnReason maxlength="1000" aria-label="Return reason"></textarea>
@@ -246,6 +295,7 @@ import { OrderSearchStore } from './order-search.store';
 export class OrdersHistoryComponent implements OnInit {
   private readonly orderService = inject(OrderService);
   private readonly productReviewService = inject(ProductReviewService);
+  private readonly productService = inject(ProductService);
   readonly search = inject(OrderSearchStore);
   readonly message = signal<string | null>(null);
   readonly error = signal<string | null>(null);
@@ -254,6 +304,10 @@ export class OrdersHistoryComponent implements OnInit {
   readonly activityOrderId = signal<number | null>(null);
   readonly shipmentTimelineOrderId = signal<number | null>(null);
   readonly returnQuantities = signal<Record<number, Record<number, number>>>({});
+  readonly exchangeVariantsByItem = signal<Record<number, Product[]>>({});
+  readonly exchangeItemId = signal<number | null>(null);
+  readonly exchangeLoadingId = signal<number | null>(null);
+  readonly exchangeSubmittingId = signal<number | null>(null);
 
   toggleActivity(id: number): void {
     this.activityOrderId.set(this.activityOrderId() === id ? null : id);
@@ -304,6 +358,62 @@ export class OrdersHistoryComponent implements OnInit {
 
   hasSelectedReturnItems(orderId: number): boolean {
     return Object.values(this.returnQuantities()[orderId] ?? {}).some(quantity => quantity > 0);
+  }
+
+  loadExchangeVariants(orderItemId: number, productFamilyId: number): void {
+    this.error.set(null);
+    this.exchangeItemId.set(orderItemId);
+    this.exchangeLoadingId.set(orderItemId);
+    this.productService.getVariants(productFamilyId).subscribe({
+      next: variants => {
+        this.exchangeVariantsByItem.update(current => ({ ...current, [orderItemId]: variants }));
+        this.exchangeLoadingId.set(null);
+      },
+      error: error => {
+        this.exchangeLoadingId.set(null);
+        this.error.set(error.error?.message ?? 'Could not load exchange variants.');
+      },
+    });
+  }
+
+  eligibleExchangeVariants(orderId: number, item: OrderResponse['items'][number]): Product[] {
+    const quantity = this.returnQuantity(orderId, item.id);
+    return (this.exchangeVariantsByItem()[item.id] ?? []).filter(variant =>
+      variant.id !== item.productId
+      && Math.round(variant.price * 100) === Math.round(item.unitPriceSnapshot * 100)
+      && quantity > 0
+      && variant.stockQuantity >= quantity
+    );
+  }
+
+  requestExchange(orderId: number, orderItemId: number, exchangeProductIdValue: string, reason: string): void {
+    const quantity = this.returnQuantity(orderId, orderItemId);
+    const exchangeProductId = Number(exchangeProductIdValue);
+    if (!Number.isSafeInteger(exchangeProductId) || exchangeProductId <= 0 || quantity < 1 || !reason.trim()) return;
+    this.error.set(null);
+    this.message.set(null);
+    this.exchangeSubmittingId.set(orderItemId);
+    this.orderService.requestReturn(
+      orderId,
+      reason.trim(),
+      [{ orderItemId, quantity }],
+      exchangeProductId,
+    ).subscribe({
+      next: () => {
+        this.exchangeSubmittingId.set(null);
+        this.exchangeItemId.set(null);
+        this.returnQuantities.update(selections => ({
+          ...selections,
+          [orderId]: { ...selections[orderId], [orderItemId]: 0 },
+        }));
+        this.message.set('Exchange request submitted.');
+        this.reload();
+      },
+      error: error => {
+        this.exchangeSubmittingId.set(null);
+        this.error.set(error.error?.message ?? 'Could not submit this exchange request.');
+      },
+    });
   }
 
   returnRequestsFor(order: OrderResponse): ReturnRequestResponse[] {

@@ -31,6 +31,10 @@ public class OrderReturn {
     @JoinColumn(name = "order_id", nullable = false)
     private Order order;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "exchange_product_id")
+    private Product exchangeProduct;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private ReturnStatus status = ReturnStatus.REQUESTED;
@@ -53,6 +57,12 @@ public class OrderReturn {
     @Column(name = "return_tracking_number", length = 120)
     private String returnTrackingNumber;
 
+    @Column(name = "exchange_carrier", length = 80)
+    private String exchangeCarrier;
+
+    @Column(name = "exchange_tracking_number", length = 120)
+    private String exchangeTrackingNumber;
+
     @Column(name = "requested_at", nullable = false, updatable = false)
     private Instant requestedAt;
 
@@ -64,6 +74,9 @@ public class OrderReturn {
 
     @Column(name = "received_at")
     private Instant receivedAt;
+
+    @Column(name = "exchanged_at")
+    private Instant exchangedAt;
 
     @Column(name = "completed_at")
     private Instant completedAt;
@@ -77,6 +90,8 @@ public class OrderReturn {
     public void setId(Long id) { this.id = id; }
     public Order getOrder() { return order; }
     public void setOrder(Order order) { this.order = order; }
+    public Product getExchangeProduct() { return exchangeProduct; }
+    public void setExchangeProduct(Product exchangeProduct) { this.exchangeProduct = exchangeProduct; }
     public ReturnStatus getStatus() { return status; }
     public void setStatus(ReturnStatus status) { this.status = status; }
     public String getReason() { return reason; }
@@ -101,6 +116,14 @@ public class OrderReturn {
     public void setInTransitAt(Instant inTransitAt) { this.inTransitAt = inTransitAt; }
     public Instant getReceivedAt() { return receivedAt; }
     public void setReceivedAt(Instant receivedAt) { this.receivedAt = receivedAt; }
+    public String getExchangeCarrier() { return exchangeCarrier; }
+    public void setExchangeCarrier(String exchangeCarrier) { this.exchangeCarrier = exchangeCarrier; }
+    public String getExchangeTrackingNumber() { return exchangeTrackingNumber; }
+    public void setExchangeTrackingNumber(String exchangeTrackingNumber) {
+        this.exchangeTrackingNumber = exchangeTrackingNumber;
+    }
+    public Instant getExchangedAt() { return exchangedAt; }
+    public void setExchangedAt(Instant exchangedAt) { this.exchangedAt = exchangedAt; }
     public Instant getCompletedAt() { return completedAt; }
     public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
 }

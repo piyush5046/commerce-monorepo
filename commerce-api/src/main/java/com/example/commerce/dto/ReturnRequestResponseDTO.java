@@ -19,5 +19,6 @@ public record ReturnRequestResponseDTO(
     Instant requestedAt,
     Instant reviewedAt,
     Instant receivedAt,
-    Instant completedAt
+    Instant completedAt,
+    ReturnExchangeResponseDTO exchange
 ) {}

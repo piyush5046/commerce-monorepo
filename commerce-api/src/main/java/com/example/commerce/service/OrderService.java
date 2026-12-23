@@ -661,7 +661,10 @@ public class OrderService {
                 i.getLineTotal(),
                 reviewedOrderItemIds.contains(i.getId()),
                 i.getVariantSizeSnapshot(),
-                i.getVariantColorSnapshot()
+                i.getVariantColorSnapshot(),
+                i.getProduct().getParentProduct() == null
+                    ? i.getProduct().getId()
+                    : i.getProduct().getParentProduct().getId()
             ))
             .toList();
 
@@ -740,28 +743,6 @@ public class OrderService {
     }
 
     private ReturnRequestResponseDTO toReturnResponse(OrderReturn orderReturn) {
-        return new ReturnRequestResponseDTO(
-            orderReturn.getId(),
-            orderReturn.getOrder().getId(),
-            orderReturn.getStatus(),
-            orderReturn.getReason(),
-            orderReturn.getRefundAmount(),
-            orderReturn.getItems().stream()
-                .map(item -> new ReturnItemResponseDTO(
-                    item.getOrderItem().getId(),
-                    item.getOrderItem().getProductNameSnapshot(),
-                    item.getOrderItem().getSkuSnapshot(),
-                    item.getQuantity()
-                ))
-                .toList(),
-            orderReturn.getAdminNote(),
-            orderReturn.getReturnCarrier(),
-            orderReturn.getReturnTrackingNumber(),
-            trackingLinks.url(orderReturn.getReturnCarrier(), orderReturn.getReturnTrackingNumber()),
-            orderReturn.getRequestedAt(),
-            orderReturn.getReviewedAt(),
-            orderReturn.getReceivedAt(),
-            orderReturn.getCompletedAt()
-        );
+        return ReturnRequestResponseMapper.toResponse(orderReturn, trackingLinks);
     }
 }

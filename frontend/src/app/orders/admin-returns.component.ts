@@ -5,12 +5,14 @@ import { RouterLink } from '@angular/router';
 import { finalize, Observable, Subscription } from 'rxjs';
 import { MoneyPipe } from '../services/money.pipe';
 import { ReturnRequestResponse, ReturnStatus } from '../models/order.model';
+import { Product } from '../models/product.model';
+import { ProductService } from '../services/product.service';
 import { AdminReturnQueueItem, AdminReturnQueuePage } from '../models/admin-return-queue.model';
 import { OrderService } from '../services/order.service';
 
 const RETURN_STATUSES: ReturnStatus[] = [
   'REQUESTED', 'APPROVED', 'IN_TRANSIT', 'RECEIVED', 'REJECTED',
-  'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED',
+  'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED', 'EXCHANGE_PENDING', 'EXCHANGED',
 ];
 
 @Component({
@@ -59,7 +61,7 @@ const RETURN_STATUSES: ReturnStatus[] = [
             <th>Status</th>
             <th>SLA</th>
             <th>Return details</th>
-            <th>Refund</th>
+            <th>Refund / exchange</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -113,8 +115,30 @@ const RETURN_STATUSES: ReturnStatus[] = [
                 @if (item.returnRequest.adminNote) {
                   <br />Admin note: {{ item.returnRequest.adminNote }}
                 }
+                @if (item.returnRequest.exchange; as exchange) {
+                  <br />Replacement: {{ exchange.productName }} ({{ exchange.sku }})
+                  @if (exchange.variantSize) { · Size: {{ exchange.variantSize }} }
+                  @if (exchange.variantColor) { · Color: {{ exchange.variantColor }} }
+                  × {{ exchange.quantity }}
+                  @if (exchange.carrier && exchange.trackingNumber) {
+                    <br />Replacement shipment: {{ exchange.carrier }} · {{ exchange.trackingNumber }}
+                    @if (exchange.trackingUrl) {
+                      · <a [href]="exchange.trackingUrl" target="_blank" rel="noopener noreferrer">
+                        Track replacement
+                      </a>
+                    }
+                  }
+                }
               </td>
-              <td>{{ item.returnRequest.refundAmount | money:item.currency }}</td>
+              <td>
+                @if (item.returnRequest.exchange) {
+                  Exchange value: {{
+                    item.returnRequest.exchange.unitPrice * item.returnRequest.exchange.quantity | money:item.currency
+                  }}
+                } @else {
+                  {{ item.returnRequest.refundAmount | money:item.currency }}
+                }
+              </td>
               <td>
                 @if (item.returnRequest.status === 'REQUESTED') {
                   <label>
@@ -135,8 +159,55 @@ const RETURN_STATUSES: ReturnStatus[] = [
                     {{ actionId() === item.returnRequest.id ? 'Saving...' : 'Confirm receipt' }}
                   </button>
                 } @else if (item.returnRequest.status === 'RECEIVED') {
-                  <button type="button" [disabled]="actionId() !== null" (click)="inspectAndRefund(item)">
-                    {{ actionId() === item.returnRequest.id ? 'Saving...' : 'Inspect & refund' }}
+                  @if (item.returnRequest.exchange) {
+                    <button type="button" [disabled]="actionId() !== null"
+                      (click)="loadExchangeVariants(item)">
+                      {{ variantLoadingId() === item.returnRequest.id ? 'Loading...' : 'Choose replacement' }}
+                    </button>
+                    @if (variantSelectionId() === item.returnRequest.id) {
+                      <label>
+                        Replacement variant
+                        <select #replacementProduct>
+                          <option value="">Select a same-price variant</option>
+                          @for (variant of eligibleExchangeVariants(item); track variant.id) {
+                            <option [value]="variant.id">
+                              {{ variant.sku }}
+                              @if (variant.variantSize) { · Size {{ variant.variantSize }} }
+                              @if (variant.variantColor) { · Color {{ variant.variantColor }} }
+                            </option>
+                          }
+                        </select>
+                      </label>
+                      <button type="button" [disabled]="!replacementProduct.value || actionId() !== null"
+                        (click)="changeExchangeVariant(item, replacementProduct.value)">
+                        Update replacement
+                      </button>
+                    }
+                    <button type="button" [disabled]="actionId() !== null" (click)="refundExchange(item)">
+                      Refund instead
+                    </button>
+                    <button type="button" [disabled]="actionId() !== null" (click)="inspectAndRefund(item)">
+                      {{ actionId() === item.returnRequest.id ? 'Saving...' : 'Inspect & reserve exchange' }}
+                    </button>
+                  } @else {
+                    <button type="button" [disabled]="actionId() !== null" (click)="inspectAndRefund(item)">
+                      {{ actionId() === item.returnRequest.id ? 'Saving...' : 'Inspect & refund' }}
+                    </button>
+                  }
+                } @else if (item.returnRequest.status === 'EXCHANGE_PENDING'
+                    && item.returnRequest.exchange) {
+                  <label>
+                    Replacement carrier
+                    <input #exchangeCarrier maxlength="80" autocomplete="organization" />
+                  </label>
+                  <label>
+                    Replacement tracking number
+                    <input #exchangeTrackingNumber maxlength="120" autocomplete="off" />
+                  </label>
+                  <button type="button" [disabled]="actionId() !== null
+                    || !exchangeCarrier.value.trim() || !exchangeTrackingNumber.value.trim()"
+                    (click)="shipExchange(item, exchangeCarrier.value, exchangeTrackingNumber.value)">
+                    {{ actionId() === item.returnRequest.id ? 'Saving...' : 'Mark replacement shipped' }}
                   </button>
                 } @else {
                   No action needed
@@ -158,6 +229,7 @@ const RETURN_STATUSES: ReturnStatus[] = [
 })
 export class AdminReturnsComponent implements OnInit {
   private readonly orderService = inject(OrderService);
+  private readonly productService = inject(ProductService);
   private readonly destroyRef = inject(DestroyRef);
   private loadRequest?: Subscription;
   private page = 0;
@@ -169,6 +241,9 @@ export class AdminReturnsComponent implements OnInit {
   readonly actionId = signal<number | null>(null);
   readonly error = signal<string | null>(null);
   readonly message = signal<string | null>(null);
+  readonly exchangeVariants = signal<Record<number, Product[]>>({});
+  readonly variantSelectionId = signal<number | null>(null);
+  readonly variantLoadingId = signal<number | null>(null);
 
   ngOnInit(): void {
     this.load();
@@ -241,6 +316,65 @@ export class AdminReturnsComponent implements OnInit {
     );
   }
 
+  loadExchangeVariants(item: AdminReturnQueueItem): void {
+    const exchange = item.returnRequest.exchange;
+    if (!exchange) return;
+    this.error.set(null);
+    this.variantSelectionId.set(item.returnRequest.id);
+    this.variantLoadingId.set(item.returnRequest.id);
+    this.productService.getVariants(exchange.productFamilyId).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.variantLoadingId.set(null)),
+    ).subscribe({
+      next: variants => this.exchangeVariants.update(current => ({
+        ...current,
+        [item.returnRequest.id]: variants,
+      })),
+      error: error => this.error.set(error.error?.message ?? 'Could not load replacement variants.'),
+    });
+  }
+
+  eligibleExchangeVariants(item: AdminReturnQueueItem): Product[] {
+    const exchange = item.returnRequest.exchange;
+    if (!exchange) return [];
+    return (this.exchangeVariants()[item.returnRequest.id] ?? []).filter(variant =>
+      variant.id !== exchange.originalProductId
+      && Math.round(variant.price * 100) === Math.round(exchange.unitPrice * 100)
+      && variant.stockQuantity >= exchange.quantity
+    );
+  }
+
+  changeExchangeVariant(item: AdminReturnQueueItem, productIdValue: string): void {
+    const productId = Number(productIdValue);
+    if (!Number.isSafeInteger(productId) || productId <= 0) return;
+    this.runAction(
+      item,
+      this.orderService.updateReturnExchange(item.orderId, item.returnRequest.id, productId),
+      `Replacement updated for return #${item.returnRequest.id}.`,
+    );
+  }
+
+  refundExchange(item: AdminReturnQueueItem): void {
+    this.runAction(
+      item,
+      this.orderService.refundReturnExchange(item.orderId, item.returnRequest.id),
+      `Exchange converted to a refund for return #${item.returnRequest.id}.`,
+    );
+  }
+
+  shipExchange(item: AdminReturnQueueItem, carrier: string, trackingNumber: string): void {
+    this.runAction(
+      item,
+      this.orderService.shipReturnExchange(
+        item.orderId,
+        item.returnRequest.id,
+        carrier.trim(),
+        trackingNumber.trim(),
+      ),
+      `Replacement shipped for return #${item.returnRequest.id}.`,
+    );
+  }
+
   private runAction(
     item: AdminReturnQueueItem,
     action: Observable<ReturnRequestResponse>,
@@ -255,13 +389,14 @@ export class AdminReturnsComponent implements OnInit {
       finalize(() => this.actionId.set(null)),
     ).subscribe({
       next: () => {
+        this.variantSelectionId.set(null);
         this.message.set(successMessage);
         this.load();
       },
       error: err => {
-        this.error.set(err.status === 409
+        this.error.set(err.error?.message ?? (err.status === 409
           ? 'This return changed or was already processed. Refresh the queue.'
-          : err.error?.message ?? 'Could not update this return. Please retry.');
+          : 'Could not update this return. Please retry.'));
       },
     });
   }

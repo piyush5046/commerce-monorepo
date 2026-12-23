@@ -80,7 +80,8 @@ export interface InventoryPage {
   totalPages: number;
 }
 export type InventoryMovementReason =
-  'INITIAL_STOCK' | 'ADMIN_ADJUSTMENT' | 'ORDER_PLACED' | 'ORDER_CANCELLED' | 'RETURN_RECEIVED';
+  'INITIAL_STOCK' | 'ADMIN_ADJUSTMENT' | 'ORDER_PLACED' | 'ORDER_CANCELLED'
+  | 'RETURN_RECEIVED' | 'RETURN_EXCHANGE';
 
 export interface InventoryMovement {
   id: number;

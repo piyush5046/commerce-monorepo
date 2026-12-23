@@ -45,10 +45,21 @@ public class StockAlertService {
     }
 
     public void lockProductsForRestock(List<OrderItem> items) {
-        items.stream().map(OrderItem::getProduct)
+        lockProductsForRestock(items, null);
+    }
+
+    public void lockProductsForRestock(List<OrderItem> items, Long additionalProductId) {
+        var productIds = new java.util.TreeSet<>(items.stream().map(OrderItem::getProduct)
             .map(product -> product.getParentProduct() == null ? product.getId() : product.getParentProduct().getId())
-            .distinct().sorted()
-            .forEach(id -> productRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id)));
+            .toList());
+        if (additionalProductId != null) {
+            Long rootId = productRepository.findRootId(additionalProductId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                    "Product not found with id: " + additionalProductId
+                ));
+            productIds.add(rootId);
+        }
+        productIds.forEach(id -> productRepository.findByIdForUpdate(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id)));
     }
 }

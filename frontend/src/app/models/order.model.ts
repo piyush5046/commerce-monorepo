@@ -42,6 +42,7 @@ export interface OrderItemResponse {
   reviewSubmitted: boolean;
   variantSizeSnapshot?: string | null;
   variantColorSnapshot?: string | null;
+  productFamilyId?: number;
 }
 
 export type ReturnStatus =
@@ -53,7 +54,9 @@ export type ReturnStatus =
   | 'REFUND_PENDING'
   | 'PARTIALLY_REFUNDED'
   | 'REFUNDED'
-  | 'REFUND_FAILED';
+  | 'REFUND_FAILED'
+  | 'EXCHANGE_PENDING'
+  | 'EXCHANGED';
 
 export interface ReturnRequestResponse {
   id: number;
@@ -70,6 +73,23 @@ export interface ReturnRequestResponse {
   reviewedAt: string | null;
   receivedAt: string | null;
   completedAt: string | null;
+  exchange?: ReturnExchangeResponse | null;
+}
+
+export interface ReturnExchangeResponse {
+  productId: number;
+  productName: string;
+  sku: string;
+  variantSize: string | null;
+  variantColor: string | null;
+  productFamilyId: number;
+  originalProductId: number;
+  unitPrice: number;
+  quantity: number;
+  carrier: string | null;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  shippedAt: string | null;
 }
 
 export interface ReturnItemResponse {
