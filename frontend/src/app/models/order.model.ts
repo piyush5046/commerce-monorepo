@@ -45,6 +45,27 @@ export interface OrderItemResponse {
   productFamilyId?: number;
 }
 
+export interface BuyAgainItem {
+  orderItemId: number;
+  productId: number;
+  name: string;
+  sku: string;
+  size: string | null;
+  color: string | null;
+  quantity: number;
+  originalPrice: number;
+  currentPrice: number;
+  availableStock: number;
+  inCart: number;
+  available: boolean;
+}
+
+export interface BuyAgainPreview {
+  originalCurrency: string | null;
+  cartVersion: number;
+  items: BuyAgainItem[];
+}
+
 export type ReturnStatus =
   | 'REQUESTED'
   | 'APPROVED'

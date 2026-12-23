@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { StoreCurrencyService } from '../services/store-currency.service';
+import { CartService } from '../services/cart.service';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
@@ -148,6 +149,7 @@ describe('Order receipts', () => {
     await TestBed.configureTestingModule({
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
+        { provide: CartService, useValue: {} },
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         { provide: AuthService, useValue: { isAdmin: () => true } },
         { provide: OrderService, useValue: {
@@ -220,6 +222,7 @@ describe('Order receipts', () => {
     await TestBed.configureTestingModule({
       imports: [OrdersHistoryComponent],
       providers: [provideRouter([]),
+        { provide: CartService, useValue: {} },
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         { provide: AuthService, useValue: { isAdmin: () => false } },
         { provide: OrderService, useValue: service },
@@ -262,6 +265,7 @@ describe('Order receipts', () => {
     await TestBed.configureTestingModule({
       imports: [OrdersHistoryComponent, AdminOrdersComponent],
       providers: [provideRouter([]),
+        { provide: CartService, useValue: {} },
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         { provide: AuthService, useValue: { isAdmin: () => true } },
         { provide: OrderService, useValue: service },

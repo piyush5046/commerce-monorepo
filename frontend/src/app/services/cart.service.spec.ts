@@ -20,6 +20,28 @@ describe('CartService', () => {
     localStorage.clear();
   });
 
+  it('sends reviewed prices and refreshes the cart after buying again', () => {
+    localStorage.setItem(AUTH_KEY, JSON.stringify({
+      token: 'test-token', email: 'cart@example.com', role: 'CUSTOMER',
+    }));
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
+    const cart = TestBed.inject(CartService);
+    TestBed.flushEffects();
+    http.expectOne(`${environment.apiBaseUrl}/cart`).flush(apiCart([]));
+    const preview = { originalCurrency: 'USD', cartVersion: 3, items: [
+      { orderItemId: 7, productId: 2, name: 'Chair', sku: 'CHAIR', size: null, color: null,
+        quantity: 2, originalPrice: 10, currentPrice: 12, availableStock: 5, inCart: 0, available: true },
+    ] };
+    cart.buyAgain(4, preview, [7]).subscribe();
+    const request = http.expectOne(`${environment.apiBaseUrl}/cart/buy-again/4`);
+    expect(request.request.body).toEqual({ cartVersion: 3, items: [{ orderItemId: 7, currentPrice: 12 }] });
+    request.flush(apiCart([{ productId: 2, sku: 'CHAIR', productName: 'Chair', unitPrice: 12,
+      availableStock: 5, quantity: 2, lineTotal: 24 }]));
+    expect(cart.items()[0].quantity).toBe(2);
+    expect(cart.updating()).toBe(false);
+  });
+
   it('keeps guest cart changes in local storage', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],

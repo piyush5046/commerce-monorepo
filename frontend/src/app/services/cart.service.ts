@@ -19,6 +19,7 @@ import { AuthService } from '../auth/auth.service';
 import { CartApiResponse } from '../models/cart.model';
 import {
   CartItem,
+  BuyAgainPreview,
   CheckoutQuote,
   CouponQuote,
   GuestCheckoutRequest,
@@ -182,6 +183,32 @@ export class CartService {
       }),
       tap(() => this.errorMessage.set(null)),
       finalize(() => this.loading.set(false)),
+    );
+  }
+
+  previewBuyAgain(orderId: number): Observable<BuyAgainPreview> {
+    return this.http.get<BuyAgainPreview>(`${this.apiUrl}/buy-again/${orderId}`);
+  }
+
+  buyAgain(orderId: number, preview: BuyAgainPreview, itemIds: number[]): Observable<void> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in before updating your cart.'));
+    if (this.syncFailed() || this.blockMutationWhileSyncing()) {
+      return throwError(() => new Error('Wait for your cart to finish syncing before continuing.'));
+    }
+    this.updating.set(true);
+    this.errorMessage.set(null);
+    return this.http.post<CartApiResponse>(`${this.apiUrl}/buy-again/${orderId}`, {
+      cartVersion: preview.cartVersion,
+      items: preview.items.filter(item => itemIds.includes(item.orderItemId))
+        .map(item => ({ orderItemId: item.orderItemId, currentPrice: item.currentPrice })),
+    }).pipe(
+      tap(response => {
+        if (!this.isCurrentSession(session)) throw new Error('Your session changed before the cart updated.');
+        this.applyCartResponse(response);
+      }),
+      map(() => undefined),
+      finalize(() => this.updating.set(false)),
     );
   }
 
