@@ -16,6 +16,7 @@ import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -105,6 +106,7 @@ public class PaymentService {
         var existing = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId);
         if (existing.isPresent()
             && (existing.get().getStatus() == PaymentStatus.REFUND_PENDING
+                || existing.get().getStatus() == PaymentStatus.PARTIALLY_REFUNDED
                 || existing.get().getStatus() == PaymentStatus.REFUNDED
                 || existing.get().getStatus() == PaymentStatus.REFUND_FAILED)) {
             throw new InvalidOrderStatusException("This payment is being refunded or has already been refunded.");
@@ -198,18 +200,26 @@ public class PaymentService {
     }
 
     PaymentStatus refundPayment(Payment payment) {
+        return refundPayment(payment, payment.getAmount());
+    }
+
+    PaymentStatus refundPayment(Payment payment, BigDecimal refundAmount) {
         if (payment.getStatus() == PaymentStatus.REFUND_PENDING
+            || payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
             || payment.getStatus() == PaymentStatus.REFUNDED) {
             return payment.getStatus();
         }
         if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
             throw new InvalidOrderStatusException("Only a successful payment can be refunded.");
         }
+        if (refundAmount == null || refundAmount.signum() <= 0 || refundAmount.compareTo(payment.getAmount()) > 0) {
+            throw new InvalidOrderStatusException("Refund amount must be positive and cannot exceed the payment.");
+        }
 
         PaymentProvider.RefundResult result = paymentProvider.createRefund(new PaymentProvider.RefundRequest(
             payment.getPaymentIntentReference(),
             payment.getProviderReference(),
-            payment.getAmount(),
+            refundAmount,
             StoreCurrency.required(payment.getOrder()).toLowerCase(java.util.Locale.ROOT),
             "commerce-refund-payment-" + payment.getId()
         ));
@@ -226,11 +236,15 @@ public class PaymentService {
         if (result.paymentIntentReference() != null) {
             payment.setPaymentIntentReference(result.paymentIntentReference());
         }
-        payment.setStatus(result.status());
+        PaymentStatus finalStatus = result.status() == PaymentStatus.REFUNDED
+            && refundAmount.compareTo(payment.getAmount()) < 0
+                ? PaymentStatus.PARTIALLY_REFUNDED
+                : result.status();
+        payment.setStatus(finalStatus);
         paymentRepository.save(payment);
-        activity.record(payment.getOrder(), "PAYMENT", result.status().name(), InventoryMovementService.currentActor());
+        activity.record(payment.getOrder(), "PAYMENT", finalStatus.name(), InventoryMovementService.currentActor());
         notificationOutboxService.enqueuePaymentStatus(payment);
-        return result.status();
+        return finalStatus;
     }
 
     private void handleRefundWebhook(StripeWebhookService.VerifiedPaymentEvent event) {
@@ -254,12 +268,20 @@ public class PaymentService {
             return;
         }
 
-        long expectedAmountMinor = payment.getAmount().movePointRight(2).longValueExact();
+        BigDecimal expectedRefundAmount = payment.getAmount();
+        if (payment.getOrder().getStatus() == OrderStatus.DELIVERED) {
+            expectedRefundAmount = returnRepository.findByOrderId(payment.getOrder().getId())
+                .map(OrderReturn::getRefundAmount)
+                .orElse(payment.getAmount());
+        }
+        long expectedAmountMinor = expectedRefundAmount.movePointRight(2).longValueExact();
         if (expectedAmountMinor != event.amountMinor() || payment.getOrder().getCurrency() == null
             || !payment.getOrder().getCurrency().equalsIgnoreCase(event.currency())) {
             throw new InvalidPaymentWebhookException("Stripe refund webhook does not match the stored payment.");
         }
-        if (payment.getStatus() == PaymentStatus.REFUNDED || payment.getStatus() == PaymentStatus.REFUND_FAILED) {
+        if (payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
+            || payment.getStatus() == PaymentStatus.REFUNDED
+            || payment.getStatus() == PaymentStatus.REFUND_FAILED) {
             return;
         }
         if (payment.getStatus() != PaymentStatus.SUCCEEDED
@@ -267,27 +289,32 @@ public class PaymentService {
             throw new InvalidPaymentWebhookException("Stripe refund webhook does not match a refundable payment.");
         }
 
+        PaymentStatus refundStatus = event.status() == PaymentStatus.REFUNDED
+            && expectedRefundAmount.compareTo(payment.getAmount()) < 0
+                ? PaymentStatus.PARTIALLY_REFUNDED
+                : event.status();
         PaymentStatus previousStatus = payment.getStatus();
         payment.setRefundReference(event.refundReference());
-        payment.setStatus(event.status());
+        payment.setStatus(refundStatus);
         paymentRepository.save(payment);
-        if (previousStatus != event.status()) {
-            activity.record(payment.getOrder(), "PAYMENT", event.status().name(), null);
+        if (previousStatus != refundStatus) {
+            activity.record(payment.getOrder(), "PAYMENT", refundStatus.name(), null);
         }
         notificationOutboxService.enqueuePaymentStatus(payment);
         Order order = payment.getOrder();
         if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED) {
-            if (event.status() == PaymentStatus.REFUNDED) {
+            if (refundStatus == PaymentStatus.REFUNDED) {
                 cancellationFinalizer.cancelAndRestoreStock(order.getId(), null);
             }
         } else if (order.getStatus() == OrderStatus.DELIVERED) {
-            updateDeliveredReturnStatus(order.getId(), event.status());
+            updateDeliveredReturnStatus(order.getId(), refundStatus);
         }
     }
 
     private void updateDeliveredReturnStatus(Long orderId, PaymentStatus paymentStatus) {
         ReturnStatus returnStatus = switch (paymentStatus) {
             case REFUND_PENDING -> ReturnStatus.REFUND_PENDING;
+            case PARTIALLY_REFUNDED -> ReturnStatus.REFUNDED;
             case REFUNDED -> ReturnStatus.REFUNDED;
             case REFUND_FAILED -> ReturnStatus.REFUND_FAILED;
             default -> null;

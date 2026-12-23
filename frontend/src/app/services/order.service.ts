@@ -64,8 +64,12 @@ export class OrderService {
     return this.http.post<OrderResponse>(`${this.apiUrl}/${id}/cancel`, {});
   }
 
-  requestReturn(orderId: number, reason: string): Observable<ReturnRequestResponse> {
-    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, { reason });
+  requestReturn(
+    orderId: number,
+    reason: string,
+    items: { orderItemId: number; quantity: number }[],
+  ): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, { reason, items });
   }
 
   reviewReturn(

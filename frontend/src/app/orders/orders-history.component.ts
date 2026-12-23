@@ -141,6 +141,14 @@ import { OrderSearchStore } from './order-search.store';
               @if (order.returnRequest; as returnRequest) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 Reason: {{ returnRequest.reason }}
+                @if (returnRequest.status !== 'REJECTED') {
+                  <br />Refund amount: {{ returnRequest.refundAmount | money:order.currency }}
+                }
+                <ul>
+                  @for (item of returnRequest.items; track item.orderItemId) {
+                    <li>{{ item.productName }} ({{ item.sku }}) × {{ item.quantity }}</li>
+                  }
+                </ul>
                 @if (returnRequest.returnCarrier && returnRequest.returnTrackingNumber) {
                   <br />Return shipment: {{ returnRequest.returnCarrier }} · {{ returnRequest.returnTrackingNumber }}
                   @if (returnRequest.returnTrackingUrl) {
@@ -164,13 +172,22 @@ import { OrderSearchStore } from './order-search.store';
                 }
               } @else if (order.status === 'DELIVERED' && order.paymentStatus === 'SUCCEEDED') {
                 <p>Return eligibility is based on the configured window after delivery.</p>
+                @for (item of order.items; track item.id) {
+                  <label>
+                    {{ item.productNameSnapshot }} ({{ item.skuSnapshot }}) return quantity
+                    <input type="number" min="0" [max]="item.quantity"
+                      [value]="returnQuantity(order.id, item.id)"
+                      [attr.aria-label]="'Return quantity for ' + item.skuSnapshot"
+                      (input)="setReturnQuantity(order.id, item.id, $event)" />
+                  </label><br />
+                }
                 <textarea #returnReason maxlength="1000" aria-label="Return reason"></textarea>
                 <button
                   type="button"
-                  [disabled]="!returnReason.value.trim()"
+                  [disabled]="!returnReason.value.trim() || !hasSelectedReturnItems(order.id)"
                   (click)="requestReturn(order.id, returnReason.value)"
                 >
-                  Request return
+                  Request selected items
                 </button>
               } @else {
                 No return requested
@@ -206,6 +223,7 @@ export class OrdersHistoryComponent implements OnInit {
   readonly reviewSubmittingId = signal<number | null>(null);
   readonly activityOrderId = signal<number | null>(null);
   readonly shipmentTimelineOrderId = signal<number | null>(null);
+  readonly returnQuantities = signal<Record<number, Record<number, number>>>({});
 
   toggleActivity(id: number): void {
     this.activityOrderId.set(this.activityOrderId() === id ? null : id);
@@ -239,11 +257,38 @@ export class OrdersHistoryComponent implements OnInit {
     });
   }
 
+  returnQuantity(orderId: number, orderItemId: number): number {
+    return this.returnQuantities()[orderId]?.[orderItemId] ?? 0;
+  }
+
+  setReturnQuantity(orderId: number, orderItemId: number, event: Event): void {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const parsed = Number(event.currentTarget.value);
+    const quantity = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+    this.returnQuantities.update(selections => ({
+      ...selections,
+      [orderId]: { ...selections[orderId], [orderItemId]: quantity },
+    }));
+  }
+
+  hasSelectedReturnItems(orderId: number): boolean {
+    return Object.values(this.returnQuantities()[orderId] ?? {}).some(quantity => quantity > 0);
+  }
+
   requestReturn(orderId: number, reason: string): void {
     this.error.set(null);
     this.message.set(null);
-    this.orderService.requestReturn(orderId, reason).subscribe({
+    const items = Object.entries(this.returnQuantities()[orderId] ?? {})
+      .filter(([, quantity]) => quantity > 0)
+      .map(([orderItemId, quantity]) => ({ orderItemId: Number(orderItemId), quantity }));
+    if (!items.length || !reason.trim()) return;
+    this.orderService.requestReturn(orderId, reason, items).subscribe({
       next: () => {
+        this.returnQuantities.update(selections => {
+          const next = { ...selections };
+          delete next[orderId];
+          return next;
+        });
         this.message.set('Return request submitted.');
         this.reload();
       },

@@ -25,6 +25,7 @@ import { OrderSearchStore } from './order-search.store';
           <option value="SUCCEEDED">Succeeded</option>
           <option value="FAILED">Failed</option>
           <option value="REFUND_PENDING">Refund pending</option>
+          <option value="PARTIALLY_REFUNDED">Partially refunded</option>
           <option value="REFUNDED">Refunded</option>
           <option value="REFUND_FAILED">Refund failed</option>
         </select>

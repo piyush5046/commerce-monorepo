@@ -152,6 +152,12 @@ import { OrderSearchStore } from './order-search.store';
               @if (order.returnRequest; as returnRequest) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 {{ returnRequest.reason }}<br />
+                Refund amount: {{ returnRequest.refundAmount | money:order.currency }}<br />
+                <ul>
+                  @for (item of returnRequest.items; track item.orderItemId) {
+                    <li>{{ item.productName }} ({{ item.sku }}) × {{ item.quantity }}</li>
+                  }
+                </ul>
                 @if (returnRequest.returnCarrier && returnRequest.returnTrackingNumber) {
                   Return shipment: {{ returnRequest.returnCarrier }} · {{ returnRequest.returnTrackingNumber }}
                   @if (returnRequest.returnTrackingUrl) {

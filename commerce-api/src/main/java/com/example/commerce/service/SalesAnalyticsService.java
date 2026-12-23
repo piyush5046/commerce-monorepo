@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.config.StoreCurrency;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.repository.SalesAnalyticsRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -21,7 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class SalesAnalyticsService {
     private static final List<PaymentStatus> RETAINED_STATUSES = List.of(
-        PaymentStatus.SUCCEEDED, PaymentStatus.REFUND_PENDING, PaymentStatus.REFUND_FAILED);
+        PaymentStatus.SUCCEEDED, PaymentStatus.REFUND_PENDING, PaymentStatus.REFUND_FAILED,
+        PaymentStatus.PARTIALLY_REFUNDED);
     private final SalesAnalyticsRepository repository;
     private final StoreCurrency storeCurrency;
 
@@ -65,9 +67,11 @@ public class SalesAnalyticsService {
             if (payment != null && (payment == PaymentStatus.REFUNDED || RETAINED_STATUSES.contains(payment))) {
                 total.paid += count;
                 total.gross = total.gross.add(row.getTotalAmount());
-                if (payment == PaymentStatus.REFUNDED) {
+                if (payment == PaymentStatus.REFUNDED || payment == PaymentStatus.PARTIALLY_REFUNDED) {
                     total.refunded += count;
-                    total.refunds = total.refunds.add(row.getTotalAmount());
+                    total.refunds = total.refunds.add(payment == PaymentStatus.REFUNDED
+                        ? row.getTotalAmount()
+                        : row.getRefundAmount());
                 } else if (payment == PaymentStatus.REFUND_PENDING) {
                     total.pending += count;
                 } else if (payment == PaymentStatus.REFUND_FAILED) {
@@ -79,7 +83,8 @@ public class SalesAnalyticsService {
         for (var entry : groups.entrySet()) {
             String code = entry.getKey().isEmpty() ? null : entry.getKey();
             Totals total = entry.getValue();
-            List<Product> products = repository.topProducts(start, end, RETAINED_STATUSES, code, PageRequest.of(0, 10))
+            List<Product> products = repository.topProducts(start, end, RETAINED_STATUSES, code,
+                ReturnStatus.REFUNDED, PageRequest.of(0, 10))
                 .stream().map(row -> new Product(row.getSku(), row.getName(), row.getUnits(),
                     code == null ? null : row.getMerchandiseAmount())).toList();
             results.add(new CurrencyGroup(code, total.orders, total.paid,

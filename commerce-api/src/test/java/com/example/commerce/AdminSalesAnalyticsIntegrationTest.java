@@ -7,13 +7,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderItem;
+import com.example.commerce.entity.OrderReturn;
+import com.example.commerce.entity.OrderReturnItem;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.Role;
+import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.PaymentRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
@@ -43,6 +47,7 @@ class AdminSalesAnalyticsIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired OrderRepository orders;
     @Autowired PaymentRepository payments;
+    @Autowired OrderReturnRepository returns;
     @Autowired ProductRepository products;
     @Autowired UserRepository users;
     @Autowired JwtService jwt;
@@ -95,6 +100,18 @@ class AdminSalesAnalyticsIntegrationTest {
             PaymentStatus.REFUND_PENDING, "2026-01-10T00:00:00Z");
         payment(order("2026-01-11T00:00:00Z", OrderStatus.CONFIRMED, "50.00", 5),
             PaymentStatus.REFUND_FAILED, "2026-01-11T00:00:00Z");
+        Order partiallyRefunded = order("2026-01-14T00:00:00Z", OrderStatus.DELIVERED, "20.00", 2);
+        payment(partiallyRefunded, PaymentStatus.PARTIALLY_REFUNDED, "2026-01-14T00:00:00Z");
+        OrderReturn partialReturn = new OrderReturn();
+        partialReturn.setOrder(partiallyRefunded);
+        partialReturn.setReason("One item returned.");
+        partialReturn.setStatus(ReturnStatus.REFUNDED);
+        partialReturn.setRefundAmount(new BigDecimal("10.00"));
+        OrderReturnItem returnedItem = new OrderReturnItem();
+        returnedItem.setOrderItem(partiallyRefunded.getItems().getFirst());
+        returnedItem.setQuantity(1);
+        partialReturn.addItem(returnedItem);
+        returns.saveAndFlush(partialReturn);
         order("2026-01-12T00:00:00Z", OrderStatus.PENDING, "60.00", 6);
         Order failed = order("2026-01-13T00:00:00Z", OrderStatus.CANCELLED, "70.00", 7);
         payment(failed, PaymentStatus.SUCCEEDED, "2026-01-12T00:00:00Z");
@@ -108,21 +125,21 @@ class AdminSalesAnalyticsIntegrationTest {
                 .param("from", "2026-01-01").param("to", "2026-01-31"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.currency").value("USD"))
-            .andExpect(jsonPath("$.orderCount").value(6))
-            .andExpect(jsonPath("$.paidOrders").value(4))
-            .andExpect(jsonPath("$.grossPaid").value(145.00))
-            .andExpect(jsonPath("$.refundedOrders").value(1))
-            .andExpect(jsonPath("$.refundedAmount").value(30.00))
-            .andExpect(jsonPath("$.netPaid").value(115.00))
+            .andExpect(jsonPath("$.orderCount").value(7))
+            .andExpect(jsonPath("$.paidOrders").value(5))
+            .andExpect(jsonPath("$.grossPaid").value(165.00))
+            .andExpect(jsonPath("$.refundedOrders").value(2))
+            .andExpect(jsonPath("$.refundedAmount").value(40.00))
+            .andExpect(jsonPath("$.netPaid").value(125.00))
             .andExpect(jsonPath("$.pendingRefundOrders").value(1))
             .andExpect(jsonPath("$.failedRefundOrders").value(1))
-            .andExpect(jsonPath("$.orderStatuses.DELIVERED").value(2))
+            .andExpect(jsonPath("$.orderStatuses.DELIVERED").value(3))
             .andExpect(jsonPath("$.orderStatuses.CANCELLED").value(2))
             .andExpect(jsonPath("$.orderStatuses.SHIPPED").value(0))
             .andExpect(jsonPath("$.topProducts.length()").value(1))
             .andExpect(jsonPath("$.topProducts[0].name").value("Snapshot chair"))
-            .andExpect(jsonPath("$.topProducts[0].units").value(11))
-            .andExpect(jsonPath("$.topProducts[0].merchandiseAmount").value(110.00));
+            .andExpect(jsonPath("$.topProducts[0].units").value(12))
+            .andExpect(jsonPath("$.topProducts[0].merchandiseAmount").value(120.00));
         mockMvc.perform(get("/api/admin/sales").header("Authorization", admin)
                 .param("from", "2024-01-01").param("to", "2024-01-01"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.orderCount").value(0))
@@ -194,7 +211,7 @@ class AdminSalesAnalyticsIntegrationTest {
         return order;
     }
 
-    private void payment(Order order, PaymentStatus status, String created) {
+    private Payment payment(Order order, PaymentStatus status, String created) {
         Payment payment = new Payment();
         payment.setOrder(order);
         payment.setAmount(order.getTotalAmount());
@@ -202,8 +219,10 @@ class AdminSalesAnalyticsIntegrationTest {
         payment.setProviderReference(UUID.randomUUID().toString());
         payment.setIdempotencyKey(UUID.randomUUID().toString());
         payment.setStatus(status);
-        payments.saveAndFlush(payment);
-        jdbc.update("update payments set created_at = ? where id = ?", Timestamp.from(Instant.parse(created)), payment.getId());
+        Payment savedPayment = payments.saveAndFlush(payment);
+        jdbc.update("update payments set created_at = ? where id = ?", Timestamp.from(Instant.parse(created)),
+            payment.getId());
+        return savedPayment;
     }
 
     private User user(Role role) {
