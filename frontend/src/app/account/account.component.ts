@@ -54,6 +54,11 @@ import { AccountProfile, ShipmentNotificationPreferences } from '../models/accou
               [disabled]="preferencesSaving()" />
             Delivery-exception resolution updates
           </label>
+          <label>
+            <input type="checkbox" name="estimatedDeliveryEmails" [(ngModel)]="estimatedDeliveryEmails"
+              [disabled]="preferencesSaving()" />
+            Estimated delivery date updates
+          </label>
           <button type="submit" [disabled]="preferencesSaving()">Save shipment email preferences</button>
         </form>
       } @else {
@@ -95,6 +100,7 @@ export class AccountComponent implements OnInit {
   outForDeliveryEmails = true;
   deliveryExceptionEmails = true;
   deliveryExceptionResolutionEmails = true;
+  estimatedDeliveryEmails = true;
   currentPassword = '';
   newPassword = '';
   confirmPassword = '';
@@ -111,6 +117,7 @@ export class AccountComponent implements OnInit {
       outForDeliveryEmails: this.outForDeliveryEmails,
       deliveryExceptionEmails: this.deliveryExceptionEmails,
       deliveryExceptionResolutionEmails: this.deliveryExceptionResolutionEmails,
+      estimatedDeliveryEmails: this.estimatedDeliveryEmails,
     };
     this.accountService.updateShipmentNotificationPreferences(request).subscribe({
       next: preferences => {
@@ -195,6 +202,7 @@ export class AccountComponent implements OnInit {
     this.outForDeliveryEmails = preferences.outForDeliveryEmails;
     this.deliveryExceptionEmails = preferences.deliveryExceptionEmails;
     this.deliveryExceptionResolutionEmails = preferences.deliveryExceptionResolutionEmails;
+    this.estimatedDeliveryEmails = preferences.estimatedDeliveryEmails;
   }
 
   private clearFeedback(): void {

@@ -83,6 +83,9 @@ public class Order {
     @Column(name = "tracking_number", length = 120)
     private String trackingNumber;
 
+    @Column(name = "estimated_delivery_at")
+    private Instant estimatedDeliveryAt;
+
     @Column(name = "shipped_at")
     private Instant shippedAt;
 
@@ -160,6 +163,8 @@ public class Order {
     public void setCarrier(String carrier) { this.carrier = carrier; }
     public String getTrackingNumber() { return trackingNumber; }
     public void setTrackingNumber(String trackingNumber) { this.trackingNumber = trackingNumber; }
+    public Instant getEstimatedDeliveryAt() { return estimatedDeliveryAt; }
+    public void setEstimatedDeliveryAt(Instant estimatedDeliveryAt) { this.estimatedDeliveryAt = estimatedDeliveryAt; }
     public Instant getShippedAt() { return shippedAt; }
     public void setShippedAt(Instant shippedAt) { this.shippedAt = shippedAt; }
     public Instant getDeliveredAt() { return deliveredAt; }

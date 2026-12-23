@@ -70,6 +70,9 @@ import { OrderSearchStore } from './order-search.store';
                 @if (order.trackingUrl) {
                   · <a [href]="order.trackingUrl" target="_blank" rel="noopener noreferrer">Track shipment</a>
                 }
+                @if (order.estimatedDeliveryAt) {
+                  <br />Estimated delivery {{ order.estimatedDeliveryAt | date:'medium' }}
+                }
                 @if (order.shippedAt) {
                   <br />Shipped {{ order.shippedAt | date:'short' }}
                 }

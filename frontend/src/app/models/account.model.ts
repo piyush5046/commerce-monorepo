@@ -10,4 +10,5 @@ export interface ShipmentNotificationPreferences {
   outForDeliveryEmails: boolean;
   deliveryExceptionEmails: boolean;
   deliveryExceptionResolutionEmails: boolean;
+  estimatedDeliveryEmails: boolean;
 }

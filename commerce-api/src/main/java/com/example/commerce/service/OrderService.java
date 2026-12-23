@@ -529,6 +529,7 @@ public class OrderService {
             order.setShippedAt(Instant.now());
         } else if (newStatus == OrderStatus.DELIVERED) {
             order.setDeliveredAt(Instant.now());
+            order.setEstimatedDeliveryAt(null);
         }
         order.setStatus(newStatus);
 
@@ -680,6 +681,7 @@ public class OrderService {
             order.getCarrier(),
             order.getTrackingNumber(),
             trackingLinks.url(order.getCarrier(), order.getTrackingNumber()),
+            order.getEstimatedDeliveryAt(),
             order.getShippedAt(),
             order.getDeliveredAt(),
             items,
