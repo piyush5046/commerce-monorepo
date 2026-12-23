@@ -3,15 +3,20 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.AccountProfileResponseDTO;
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.ChangePasswordRequestDTO;
+import com.example.commerce.dto.GuestOrderClaimRequestDTO;
 import com.example.commerce.dto.UpdateAccountProfileRequestDTO;
 import com.example.commerce.service.AccountService;
+import com.example.commerce.service.GuestOrderClaimService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -20,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AccountController {
 
     private final AccountService accountService;
+    private final GuestOrderClaimService guestOrderClaimService;
 
-    public AccountController(AccountService accountService) {
+    public AccountController(AccountService accountService, GuestOrderClaimService guestOrderClaimService) {
         this.accountService = accountService;
+        this.guestOrderClaimService = guestOrderClaimService;
     }
 
     @GetMapping
@@ -44,5 +51,14 @@ public class AccountController {
         Authentication authentication
     ) {
         return accountService.changePassword(authentication.getName(), request);
+    }
+
+    @PostMapping("/guest-orders/claim")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestGuestOrderClaim(
+        @Valid @RequestBody GuestOrderClaimRequestDTO request,
+        Authentication authentication
+    ) {
+        guestOrderClaimService.requestClaim(authentication.getName(), request.guestAccessToken());
     }
 }

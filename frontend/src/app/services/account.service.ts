@@ -29,4 +29,12 @@ export class AccountService {
   completePasswordReset(token: string, newPassword: string) {
     return this.http.post<void>(`${this.authUrl}/password-reset/complete`, { token, newPassword });
   }
+
+  requestGuestOrderClaim(guestAccessToken: string) {
+    return this.http.post<void>(`${this.accountUrl}/guest-orders/claim`, { guestAccessToken });
+  }
+
+  completeGuestOrderClaim(token: string) {
+    return this.http.post<void>(`${environment.apiBaseUrl}/guest-order-claims/complete`, { token });
+  }
 }

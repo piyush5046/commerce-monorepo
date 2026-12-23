@@ -21,6 +21,7 @@ import { AccountComponent } from './account/account.component';
 import { ForgotPasswordComponent } from './auth/forgot-password.component';
 import { ResetPasswordComponent } from './auth/reset-password.component';
 import { GuestOrderComponent } from './orders/guest-order.component';
+import { ClaimGuestOrderComponent } from './orders/claim-guest-order.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -32,6 +33,7 @@ export const routes: Routes = [
   { path: 'account', component: AccountComponent, canActivate: [authGuard] },
   { path: 'checkout', component: CheckoutPageComponent },
   { path: 'guest-orders', component: GuestOrderComponent },
+  { path: 'claim-guest-order', component: ClaimGuestOrderComponent },
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'wishlist', component: WishlistComponent, canActivate: [authGuard] },
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },
