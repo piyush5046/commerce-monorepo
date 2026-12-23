@@ -56,6 +56,9 @@ public class AccountService {
         if (request.deliveryExceptionResolutionEmails() != null) {
             user.setDeliveryExceptionResolutionEmailEnabled(request.deliveryExceptionResolutionEmails());
         }
+        if (request.estimatedDeliveryEmails() != null) {
+            user.setEstimatedDeliveryEmailEnabled(request.estimatedDeliveryEmails());
+        }
         return toShipmentNotificationPreferences(user);
     }
 
@@ -85,7 +88,8 @@ public class AccountService {
         return new ShipmentNotificationPreferencesResponseDTO(
             user.isOutForDeliveryEmailEnabled(),
             user.isDeliveryExceptionEmailEnabled(),
-            user.isDeliveryExceptionResolutionEmailEnabled()
+            user.isDeliveryExceptionResolutionEmailEnabled(),
+            user.isEstimatedDeliveryEmailEnabled()
         );
     }
 }

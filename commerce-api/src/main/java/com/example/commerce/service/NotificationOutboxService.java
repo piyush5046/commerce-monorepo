@@ -13,9 +13,11 @@ import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -139,6 +141,24 @@ public class NotificationOutboxService {
         if (trackingUrl != null) body += "\nTrack your shipment: " + trackingUrl;
         enqueue(
             "shipment-exception-resolution:" + order.getId() + ":" + shipmentEventKey + ":email",
+            order,
+            title + " - " + order.getOrderNumber(),
+            body
+        );
+    }
+
+    public void enqueueEstimatedDeliveryUpdate(Order order, Instant estimatedDeliveryAt) {
+        if (order.getUser() != null && !order.getUser().isEstimatedDeliveryEmailEnabled()) return;
+
+        String title = "Estimated delivery updated";
+        String body = "The estimated delivery for order " + order.getOrderNumber()
+            + " was updated to " + DateTimeFormatter.ISO_INSTANT.format(estimatedDeliveryAt) + "."
+            + "\nCarrier: " + order.getCarrier()
+            + "\nTracking number: " + order.getTrackingNumber() + ".";
+        String trackingUrl = trackingLinks.url(order.getCarrier(), order.getTrackingNumber());
+        if (trackingUrl != null) body += "\nTrack your shipment: " + trackingUrl;
+        enqueue(
+            "estimated-delivery:" + order.getId() + ":" + UUID.randomUUID(),
             order,
             title + " - " + order.getOrderNumber(),
             body

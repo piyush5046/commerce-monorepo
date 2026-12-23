@@ -12,5 +12,6 @@ public record ShipmentTrackingWebhookRequestDTO(
     @NotNull ShipmentTrackingStatus status,
     @Size(max = 128) String eventId,
     Instant occurredAt,
-    @Size(max = 120) String location
+    @Size(max = 120) String location,
+    Instant estimatedDeliveryAt
 ) {}

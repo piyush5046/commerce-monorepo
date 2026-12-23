@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MoneyPipe } from '../services/money.pipe';
@@ -12,7 +13,7 @@ import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.
 @Component({
   selector: 'app-guest-order',
   standalone: true,
-  imports: [MoneyPipe, RouterLink, ShipmentTrackingTimelineComponent],
+  imports: [DatePipe, MoneyPipe, RouterLink, ShipmentTrackingTimelineComponent],
   template: `
     <h2>Order tracking</h2>
     @if (loading()) {
@@ -31,6 +32,9 @@ import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.
             Carrier: {{ currentOrder.carrier }} · Tracking: {{ currentOrder.trackingNumber }}
             @if (currentOrder.trackingUrl) {
               · <a [href]="currentOrder.trackingUrl" target="_blank" rel="noopener noreferrer">Track with carrier</a>
+            }
+            @if (currentOrder.estimatedDeliveryAt) {
+              <br />Estimated delivery {{ currentOrder.estimatedDeliveryAt | date:'medium' }}
             }
           </p>
           <app-shipment-tracking-timeline [orderId]="currentOrder.id" [guestToken]="token" />

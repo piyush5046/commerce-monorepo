@@ -86,7 +86,18 @@ public class ShipmentTrackingWebhookService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tracking event occurs after the order was delivered.");
         }
         var appendedEventKey = trackingEvents.append(order, request, occurredAt);
-        if (appendedEventKey.isEmpty()) return;
+        if (appendedEventKey.isEmpty()) {
+            if (request.status() == ShipmentTrackingStatus.DELIVERED) {
+                if (order.getEstimatedDeliveryAt() != null) {
+                    order.setEstimatedDeliveryAt(null);
+                    orders.save(order);
+                }
+            } else if (order.getStatus() != OrderStatus.DELIVERED
+                && updateEstimatedDelivery(order, request.estimatedDeliveryAt())) {
+                orders.save(order);
+            }
+            return;
+        }
 
         if (order.getStatus() == OrderStatus.CONFIRMED) {
             requireSuccessfulPayment(order);
@@ -100,16 +111,30 @@ public class ShipmentTrackingWebhookService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Shipment update does not match the order state.");
         }
 
-        if (request.status() == ShipmentTrackingStatus.DELIVERED && order.getStatus() != OrderStatus.DELIVERED) {
-            order.setStatus(OrderStatus.DELIVERED);
-            order.setDeliveredAt(occurredAt);
-            activity.record(order, "ORDER", OrderStatus.DELIVERED.name(), "System");
-            notifications.enqueueOrderStatus(order, OrderStatus.DELIVERED);
+        if (request.status() == ShipmentTrackingStatus.DELIVERED) {
+            order.setEstimatedDeliveryAt(null);
+            if (order.getStatus() != OrderStatus.DELIVERED) {
+                order.setStatus(OrderStatus.DELIVERED);
+                order.setDeliveredAt(occurredAt);
+                activity.record(order, "ORDER", OrderStatus.DELIVERED.name(), "System");
+                notifications.enqueueOrderStatus(order, OrderStatus.DELIVERED);
+            }
+        } else if (order.getStatus() != OrderStatus.DELIVERED) {
+            updateEstimatedDelivery(order, request.estimatedDeliveryAt());
         }
         notifications.enqueueShipmentMilestone(
             order, request.status(), appendedEventKey.get(), occurredAt, request.location()
         );
         orders.save(order);
+    }
+
+    private boolean updateEstimatedDelivery(Order order, Instant reportedEstimate) {
+        if (reportedEstimate == null) return false;
+        Instant estimate = reportedEstimate.truncatedTo(ChronoUnit.MICROS);
+        if (estimate.equals(order.getEstimatedDeliveryAt())) return false;
+        order.setEstimatedDeliveryAt(estimate);
+        notifications.enqueueEstimatedDeliveryUpdate(order, estimate);
+        return true;
     }
 
     private void verifySignature(String payload, String signature) {

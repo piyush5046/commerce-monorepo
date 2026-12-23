@@ -17,6 +17,7 @@ describe('AccountComponent shipment preferences', () => {
     outForDeliveryEmails: true,
     deliveryExceptionEmails: true,
     deliveryExceptionResolutionEmails: true,
+    estimatedDeliveryEmails: true,
   };
 
   it('loads preferences and saves shipment alert choices', async () => {
@@ -41,10 +42,12 @@ describe('AccountComponent shipment preferences', () => {
     expect(fixture.nativeElement.textContent).toContain('Essential order and payment updates are not affected.');
     expect(fixture.nativeElement.querySelector('input[name="outForDeliveryEmails"]').checked).toBe(true);
     expect(fixture.nativeElement.querySelector('input[name="deliveryExceptionResolutionEmails"]').checked).toBe(true);
+    expect(fixture.nativeElement.querySelector('input[name="estimatedDeliveryEmails"]').checked).toBe(true);
 
     fixture.componentInstance.outForDeliveryEmails = false;
     fixture.componentInstance.deliveryExceptionEmails = true;
     fixture.componentInstance.deliveryExceptionResolutionEmails = false;
+    fixture.componentInstance.estimatedDeliveryEmails = false;
     fixture.componentInstance.saveShipmentNotificationPreferences();
     fixture.detectChanges();
 
@@ -52,6 +55,7 @@ describe('AccountComponent shipment preferences', () => {
       outForDeliveryEmails: false,
       deliveryExceptionEmails: true,
       deliveryExceptionResolutionEmails: false,
+      estimatedDeliveryEmails: false,
     });
     expect(fixture.nativeElement.textContent).toContain('Shipment email preferences saved.');
   });

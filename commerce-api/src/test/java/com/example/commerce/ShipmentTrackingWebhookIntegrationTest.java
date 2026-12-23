@@ -86,8 +86,8 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
 
-        String inTransitEvent = detailedEvent(orderNumber, "IN_TRANSIT", "transit-1",
-            "2026-12-22T10:00:00Z", "Reno, NV");
+        String inTransitEvent = detailedEventWithEstimate(orderNumber, "IN_TRANSIT", "transit-1",
+            "2026-12-22T10:00:00Z", "Reno, NV", "2026-12-29T12:00:00Z");
         mockMvc.perform(post("/api/shipment-tracking/webhook")
                 .header("X-Tracking-Signature", signature(inTransitEvent))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -109,10 +109,14 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(jsonPath("$.carrier").value("UPS"))
             .andExpect(jsonPath("$.trackingNumber").value("1Z999AA10123456784"))
             .andExpect(jsonPath("$.trackingUrl")
-                .value("https://www.ups.com/track?tracknum=1Z999AA10123456784"));
+                .value("https://www.ups.com/track?tracknum=1Z999AA10123456784"))
+            .andExpect(jsonPath("$.estimatedDeliveryAt").value("2026-12-29T12:00:00Z"));
 
         var shippedEmail = notifications.findByEventKey("order:" + orderId + ":SHIPPED").orElseThrow();
         assertThat(shippedEmail.getBodyText()).contains("Track your shipment: https://www.ups.com/track");
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Estimated delivery updated - " + orderNumber))
+            .toList()).hasSize(1);
 
         mockMvc.perform(post("/api/shipment-tracking/webhook")
                 .header("X-Tracking-Signature", "0".repeat(64))
@@ -124,20 +128,49 @@ class ShipmentTrackingWebhookIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(inTransitEvent))
             .andExpect(status().isOk());
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Estimated delivery updated - " + orderNumber))
+            .toList()).hasSize(1);
 
-        String outForDeliveryEvent = detailedEvent(orderNumber, "OUT_FOR_DELIVERY", "out-for-delivery-1",
-            "2026-12-22T11:00:00Z", "Oakland, CA");
+        String updatedDuplicateEvent = detailedEventWithEstimate(orderNumber, "IN_TRANSIT", "transit-1",
+            "2026-12-22T10:00:00Z", "Reno, NV", "2026-12-29T18:00:00Z");
+        mockMvc.perform(post("/api/shipment-tracking/webhook")
+                .header("X-Tracking-Signature", signature(updatedDuplicateEvent))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(updatedDuplicateEvent))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/orders/{id}", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.estimatedDeliveryAt").value("2026-12-29T18:00:00Z"));
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Estimated delivery updated - " + orderNumber))
+            .toList()).hasSize(2);
+
+        String outForDeliveryEvent = detailedEventWithEstimate(orderNumber, "OUT_FOR_DELIVERY", "out-for-delivery-1",
+            "2026-12-22T11:00:00Z", "Oakland, CA", "2026-12-30T16:30:00Z");
         mockMvc.perform(post("/api/shipment-tracking/webhook")
                 .header("X-Tracking-Signature", signature(outForDeliveryEvent))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(outForDeliveryEvent))
             .andExpect(status().isOk());
+        mockMvc.perform(get("/api/orders/{id}", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.estimatedDeliveryAt").value("2026-12-30T16:30:00Z"));
         var outForDeliveryEmails = notifications.findAll().stream()
             .filter(entry -> entry.getSubject().equals("Out for delivery - " + orderNumber))
             .toList();
         assertThat(outForDeliveryEmails).hasSize(1);
         assertThat(outForDeliveryEmails.get(0).getBodyText())
             .contains("Oakland, CA", "Track your shipment: https://www.ups.com/track");
+        var estimateEmails = notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Estimated delivery updated - " + orderNumber))
+            .toList();
+        assertThat(estimateEmails).hasSize(3);
+        assertThat(estimateEmails).anySatisfy(entry ->
+            assertThat(entry.getBodyText()).contains("2026-12-30T16:30:00Z",
+                "Track your shipment: https://www.ups.com/track?tracknum=1Z999AA10123456784"));
         mockMvc.perform(post("/api/shipment-tracking/webhook")
                 .header("X-Tracking-Signature", signature(outForDeliveryEvent))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -146,6 +179,9 @@ class ShipmentTrackingWebhookIntegrationTest {
         assertThat(notifications.findAll().stream()
             .filter(entry -> entry.getSubject().equals("Out for delivery - " + orderNumber)))
             .hasSize(1);
+        assertThat(notifications.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Estimated delivery updated - " + orderNumber)))
+            .hasSize(3);
 
         String reusedIdEvent = detailedEvent(orderNumber, "DELIVERY_EXCEPTION", "out-for-delivery-1",
             "2026-12-22T11:00:00Z", "Oakland, CA");
@@ -200,10 +236,13 @@ class ShipmentTrackingWebhookIntegrationTest {
                 .content(inTransitEvent))
             .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/orders/{id}", orderId)
+        MvcResult deliveredOrder = mockMvc.perform(get("/api/orders/{id}", orderId)
                 .header("Authorization", "Bearer " + customer.token()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("DELIVERED"));
+            .andExpect(jsonPath("$.status").value("DELIVERED"))
+            .andReturn();
+        assertThat(objectMapper.readTree(deliveredOrder.getResponse().getContentAsString())
+            .path("estimatedDeliveryAt").isNull()).isTrue();
         mockMvc.perform(get("/api/orders/{id}/shipment-events", orderId)
                 .header("Authorization", "Bearer " + customer.token())
                 .param("page", "0")
@@ -269,14 +308,15 @@ class ShipmentTrackingWebhookIntegrationTest {
     }
 
     @Test
-    void customerPreferencesOnlyControlOptionalShipmentMilestoneEmails() throws Exception {
+    void customerPreferencesControlOptionalShipmentEmails() throws Exception {
         AuthResponseDTO customer = registerCustomer();
         mockMvc.perform(get("/api/account/notification-preferences/shipment")
                 .header("Authorization", "Bearer " + customer.token()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.outForDeliveryEmails").value(true))
             .andExpect(jsonPath("$.deliveryExceptionEmails").value(true))
-            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(true));
+            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(true))
+            .andExpect(jsonPath("$.estimatedDeliveryEmails").value(true));
         mockMvc.perform(put("/api/account/notification-preferences/shipment")
                 .header("Authorization", "Bearer " + customer.token())
                 .contentType(MediaType.APPLICATION_JSON)
@@ -284,19 +324,21 @@ class ShipmentTrackingWebhookIntegrationTest {
                     {"outForDeliveryEmails":true,"deliveryExceptionEmails":true}
                     """))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(true));
+            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(true))
+            .andExpect(jsonPath("$.estimatedDeliveryEmails").value(true));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .put("/api/account/notification-preferences/shipment")
                 .header("Authorization", "Bearer " + customer.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"outForDeliveryEmails":false,"deliveryExceptionEmails":true,
-                     "deliveryExceptionResolutionEmails":false}
+                     "deliveryExceptionResolutionEmails":false,"estimatedDeliveryEmails":false}
                     """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.outForDeliveryEmails").value(false))
             .andExpect(jsonPath("$.deliveryExceptionEmails").value(true))
-            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(false));
+            .andExpect(jsonPath("$.deliveryExceptionResolutionEmails").value(false))
+            .andExpect(jsonPath("$.estimatedDeliveryEmails").value(false));
 
         ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
             "PREF-" + UUID.randomUUID(), "Preference item", new BigDecimal("25.00"), 5));
@@ -328,6 +370,20 @@ class ShipmentTrackingWebhookIntegrationTest {
         assertThat(notifications.findByEventKey("order:" + orderId + ":SHIPPED")).isPresent();
         assertThat(notifications.findAll().stream()
             .noneMatch(entry -> entry.getSubject().equals("Out for delivery - " + orderNumber))).isTrue();
+
+        String estimateEvent = detailedEventWithEstimate(orderNumber, "IN_TRANSIT", "preference-estimate-1",
+            "2026-12-22T11:30:00Z", "Oakland, CA", "2026-12-29T12:00:00Z");
+        mockMvc.perform(post("/api/shipment-tracking/webhook")
+                .header("X-Tracking-Signature", signature(estimateEvent))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(estimateEvent))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/orders/{id}", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.estimatedDeliveryAt").value("2026-12-29T12:00:00Z"));
+        assertThat(notifications.findAll().stream()
+            .noneMatch(entry -> entry.getSubject().equals("Estimated delivery updated - " + orderNumber))).isTrue();
 
         String exceptionEvent = detailedEvent(orderNumber, "DELIVERY_EXCEPTION", "preference-exception-1",
             "2026-12-22T12:00:00Z", "Oakland, CA");
@@ -503,8 +559,8 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
 
-        String event = detailedEvent(guestOrder.path("orderNumber").asText(), "OUT_FOR_DELIVERY",
-            "guest-event-1", "2026-12-22T11:00:00Z", "Springfield, CA");
+        String event = detailedEventWithEstimate(guestOrder.path("orderNumber").asText(), "OUT_FOR_DELIVERY",
+            "guest-event-1", "2026-12-22T11:00:00Z", "Springfield, CA", "2026-12-29T12:00:00Z");
         mockMvc.perform(post("/api/shipment-tracking/webhook")
                 .header("X-Tracking-Signature", signature(event))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -519,6 +575,9 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(jsonPath("$.events.length()").value(1))
             .andExpect(jsonPath("$.events[0].status").value("OUT_FOR_DELIVERY"))
             .andExpect(jsonPath("$.events[0].location").value("Springfield, CA"));
+        mockMvc.perform(get("/api/guest-orders").param("token", token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.order.estimatedDeliveryAt").value("2026-12-29T12:00:00Z"));
         mockMvc.perform(get("/api/guest-orders/shipment-events").param("token", UUID.randomUUID().toString()))
             .andExpect(status().isNotFound());
     }
@@ -534,6 +593,21 @@ class ShipmentTrackingWebhookIntegrationTest {
             {"orderNumber":"%s","carrier":"UPS","trackingNumber":"1Z999AA10123456784",
              "status":"%s","eventId":"%s","occurredAt":"%s","location":"%s"}
             """.formatted(orderNumber, status, eventId, occurredAt, location);
+    }
+
+    private String detailedEventWithEstimate(
+        String orderNumber,
+        String status,
+        String eventId,
+        String occurredAt,
+        String location,
+        String estimatedDeliveryAt
+    ) {
+        return """
+            {"orderNumber":"%s","carrier":"UPS","trackingNumber":"1Z999AA10123456784",
+             "status":"%s","eventId":"%s","occurredAt":"%s","location":"%s",
+             "estimatedDeliveryAt":"%s"}
+            """.formatted(orderNumber, status, eventId, occurredAt, location, estimatedDeliveryAt);
     }
 
     private String signature(String payload) throws Exception {

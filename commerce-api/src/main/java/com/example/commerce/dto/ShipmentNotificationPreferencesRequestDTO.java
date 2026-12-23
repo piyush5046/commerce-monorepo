@@ -5,5 +5,6 @@ import jakarta.validation.constraints.NotNull;
 public record ShipmentNotificationPreferencesRequestDTO(
     @NotNull Boolean outForDeliveryEmails,
     @NotNull Boolean deliveryExceptionEmails,
-    Boolean deliveryExceptionResolutionEmails
+    Boolean deliveryExceptionResolutionEmails,
+    Boolean estimatedDeliveryEmails
 ) {}
