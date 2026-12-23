@@ -27,8 +27,14 @@ public class NotificationOutboxService {
     private static final int BATCH_SIZE = 25;
 
     private final NotificationOutboxRepository repository;
-    public NotificationOutboxService(NotificationOutboxRepository repository) {
+    private final CarrierTrackingLinkService trackingLinks;
+
+    public NotificationOutboxService(
+        NotificationOutboxRepository repository,
+        CarrierTrackingLinkService trackingLinks
+    ) {
         this.repository = repository;
+        this.trackingLinks = trackingLinks;
     }
 
     public void enqueuePaymentStatus(Payment payment) {
@@ -63,6 +69,8 @@ public class NotificationOutboxService {
                 body = "Order " + order.getOrderNumber() + " has shipped.\n"
                     + "Carrier: " + order.getCarrier() + "\n"
                     + "Tracking number: " + order.getTrackingNumber() + ".";
+                String trackingUrl = trackingLinks.url(order.getCarrier(), order.getTrackingNumber());
+                if (trackingUrl != null) body += "\nTrack your shipment: " + trackingUrl;
             }
             case DELIVERED -> {
                 title = "Order delivered";

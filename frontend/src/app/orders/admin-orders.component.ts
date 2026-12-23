@@ -63,6 +63,9 @@ import { OrderSearchStore } from './order-search.store';
               @if (order.carrier && order.trackingNumber) {
                 {{ order.carrier }}<br />
                 Tracking: {{ order.trackingNumber }}
+                @if (order.trackingUrl) {
+                  · <a [href]="order.trackingUrl" target="_blank" rel="noopener noreferrer">Track shipment</a>
+                }
                 @if (order.shippedAt) {
                   <br />Shipped {{ order.shippedAt | date:'short' }}
                 }

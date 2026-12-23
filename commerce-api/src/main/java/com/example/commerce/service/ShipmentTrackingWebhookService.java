@@ -1,0 +1,145 @@
+package com.example.commerce.service;
+
+import com.example.commerce.dto.ShipmentTrackingStatus;
+import com.example.commerce.dto.ShipmentTrackingWebhookRequestDTO;
+import com.example.commerce.entity.Order;
+import com.example.commerce.entity.OrderStatus;
+import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.exception.ResourceNotFoundException;
+import com.example.commerce.repository.OrderRepository;
+import com.example.commerce.repository.PaymentRepository;
+import jakarta.validation.Validator;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+public class ShipmentTrackingWebhookService {
+    private static final String SIGNATURE_ALGORITHM = "HmacSHA256";
+
+    private final String webhookSecret;
+    private final JsonMapper jsonMapper;
+    private final Validator validator;
+    private final OrderRepository orders;
+    private final PaymentRepository payments;
+    private final OrderActivityService activity;
+    private final NotificationOutboxService notifications;
+
+    public ShipmentTrackingWebhookService(
+        @Value("${app.shipment-tracking.webhook-secret:}") String webhookSecret,
+        JsonMapper jsonMapper,
+        Validator validator,
+        OrderRepository orders,
+        PaymentRepository payments,
+        OrderActivityService activity,
+        NotificationOutboxService notifications
+    ) {
+        this.webhookSecret = webhookSecret;
+        this.jsonMapper = jsonMapper;
+        this.validator = validator;
+        this.orders = orders;
+        this.payments = payments;
+        this.activity = activity;
+        this.notifications = notifications;
+    }
+
+    @Transactional
+    public void receive(String payload, String signature) {
+        verifySignature(payload, signature);
+
+        ShipmentTrackingWebhookRequestDTO request;
+        try {
+            request = jsonMapper.readValue(payload, ShipmentTrackingWebhookRequestDTO.class);
+        } catch (JacksonException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid shipment tracking event.", ex);
+        }
+        var violations = validator.validate(request);
+        if (!violations.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, violations.iterator().next().getMessage());
+        }
+
+        Order order = orders.findOrderForShipment(request.orderNumber())
+            .orElseThrow(() -> new ResourceNotFoundException("Shipment order not found."));
+        validateTrackingDetails(order, request);
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A cancelled order cannot receive shipment updates.");
+        }
+        if (order.getStatus() == OrderStatus.DELIVERED) return;
+
+        if (order.getStatus() == OrderStatus.CONFIRMED) {
+            requireSuccessfulPayment(order);
+            order.setCarrier(request.carrier().trim());
+            order.setTrackingNumber(request.trackingNumber().trim());
+            order.setStatus(OrderStatus.SHIPPED);
+            order.setShippedAt(java.time.Instant.now());
+            activity.record(order, "ORDER", OrderStatus.SHIPPED.name(), "System");
+            notifications.enqueueOrderStatus(order, OrderStatus.SHIPPED);
+        } else if (order.getStatus() != OrderStatus.SHIPPED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Shipment update does not match the order state.");
+        }
+
+        if (request.status() == ShipmentTrackingStatus.DELIVERED) {
+            order.setStatus(OrderStatus.DELIVERED);
+            order.setDeliveredAt(java.time.Instant.now());
+            activity.record(order, "ORDER", OrderStatus.DELIVERED.name(), "System");
+            notifications.enqueueOrderStatus(order, OrderStatus.DELIVERED);
+        }
+        orders.save(order);
+    }
+
+    private void verifySignature(String payload, String signature) {
+        if (webhookSecret.isBlank()) {
+            throw new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE, "Shipment tracking webhook verification is not configured."
+            );
+        }
+        if (signature == null || !signature.matches("(?i)[0-9a-f]{64}")) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid shipment tracking signature.");
+        }
+        try {
+            Mac mac = Mac.getInstance(SIGNATURE_ALGORITHM);
+            mac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), SIGNATURE_ALGORITHM));
+            byte[] expected = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+            byte[] provided = HexFormat.of().parseHex(signature);
+            if (!MessageDigest.isEqual(expected, provided)) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid shipment tracking signature.");
+            }
+        } catch (java.security.GeneralSecurityException ex) {
+            throw new IllegalStateException("HMAC-SHA256 is not available.", ex);
+        }
+    }
+
+    private void validateTrackingDetails(Order order, ShipmentTrackingWebhookRequestDTO request) {
+        if (order.getCarrier() == null && order.getTrackingNumber() == null
+            && order.getStatus() == OrderStatus.CONFIRMED) {
+            return;
+        }
+        if (order.getCarrier() == null || order.getTrackingNumber() == null
+            || !normalizeCarrier(order.getCarrier()).equals(normalizeCarrier(request.carrier()))
+            || !order.getTrackingNumber().trim().equalsIgnoreCase(request.trackingNumber().trim())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Shipment details do not match the order.");
+        }
+    }
+
+    private String normalizeCarrier(String carrier) {
+        return carrier.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+    }
+
+    private void requireSuccessfulPayment(Order order) {
+        PaymentStatus status = payments.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
+            .map(payment -> payment.getStatus())
+            .orElse(null);
+        if (status != PaymentStatus.SUCCEEDED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A successful payment is required before shipping.");
+        }
+    }
+}

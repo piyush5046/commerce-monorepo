@@ -75,6 +75,7 @@ public class OrderService {
     private final InventoryMovementService movements;
     private final StoreCurrency currency;
     private final OrderActivityService activity;
+    private final CarrierTrackingLinkService trackingLinks;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -92,7 +93,8 @@ public class OrderService {
         TaxProvider taxProvider,
         InventoryMovementService movements,
         StoreCurrency currency,
-        OrderActivityService activity
+        OrderActivityService activity,
+        CarrierTrackingLinkService trackingLinks
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -110,6 +112,7 @@ public class OrderService {
         this.movements = movements;
         this.currency = currency;
         this.activity = activity;
+        this.trackingLinks = trackingLinks;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -676,6 +679,7 @@ public class OrderService {
             order.getCreatedAt(),
             order.getCarrier(),
             order.getTrackingNumber(),
+            trackingLinks.url(order.getCarrier(), order.getTrackingNumber()),
             order.getShippedAt(),
             order.getDeliveredAt(),
             items,

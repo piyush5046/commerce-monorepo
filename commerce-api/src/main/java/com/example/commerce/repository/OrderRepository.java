@@ -24,6 +24,9 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where upper(o.orderNumber) = upper(:orderNumber)")
+    Optional<Order> findOrderForShipment(@Param("orderNumber") String orderNumber);
     List<Order> findAllByUserIdOrderByCreatedAtDesc(Long userId);
     List<Order> findAllByOrderByCreatedAtDesc();
 
