@@ -23,6 +23,7 @@ import { ResetPasswordComponent } from './auth/reset-password.component';
 import { GuestOrderComponent } from './orders/guest-order.component';
 import { ClaimGuestOrderComponent } from './orders/claim-guest-order.component';
 import { AdminShipmentExceptionsComponent } from './orders/admin-shipment-exceptions.component';
+import { AdminReturnsComponent } from './orders/admin-returns.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -40,6 +41,7 @@ export const routes: Routes = [
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },
   { path: 'orders/:id/receipt', component: OrderReceiptComponent, canActivate: [authGuard] },
   { path: 'admin/orders', component: AdminOrdersComponent, canActivate: [adminGuard] },
+  { path: 'admin/returns', component: AdminReturnsComponent, canActivate: [adminGuard] },
   { path: 'admin/reviews', component: AdminReviewsComponent, canActivate: [adminGuard] },
   { path: 'admin/coupons', component: AdminCouponsComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory', component: AdminInventoryComponent, canActivate: [adminGuard] },
