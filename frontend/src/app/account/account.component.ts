@@ -14,7 +14,10 @@ import { AccountProfile } from '../models/account.model';
     @if (error()) { <p role="alert" style="color:#b91c1c;">{{ error() }}</p> }
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (profile(); as account) {
-      <p>Email: {{ account.email }}</p>
+      <p>Email: {{ account.email }} ({{ account.emailVerified ? 'verified' : 'not yet verified' }})</p>
+      @if (!account.emailVerified) {
+        <p>Confirm a guest order claim from its emailed link to verify this email address.</p>
+      }
       <p>Account type: {{ account.role }}</p>
       <p>Member since: {{ account.createdAt | date:'mediumDate' }}</p>
 

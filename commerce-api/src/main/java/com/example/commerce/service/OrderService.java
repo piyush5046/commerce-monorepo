@@ -271,7 +271,8 @@ public class OrderService {
     ) {
         var existing = orderRepository.findByGuestIdempotencyKey(idempotencyKey);
         if (existing.isPresent()) {
-            if (!existing.get().getGuestEmail().equalsIgnoreCase(request.email().trim())) {
+            if (existing.get().getGuestEmail() == null
+                || !existing.get().getGuestEmail().equalsIgnoreCase(request.email().trim())) {
                 throw new AccessDeniedException("This checkout key is already associated with another order.");
             }
             return toResponseDTO(existing.get());

@@ -5,6 +5,8 @@ import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
 import { OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
+import { AccountService } from '../services/account.service';
+import { AuthService } from '../auth/auth.service';
 
 @Component({
   selector: 'app-guest-order',
@@ -37,6 +39,19 @@ import { PaymentResponse } from '../models/payment.model';
         @if (payment()) {
           <button type="button" [disabled]="paying()" (click)="refreshPayment()">Refresh payment status</button>
         }
+        @if (auth.isAuthenticated()) {
+          <button type="button" [disabled]="claiming()" (click)="claimOrder()">
+            {{ claiming() ? 'Sending confirmation...' : 'Add this order to my account' }}
+          </button>
+        } @else {
+          <p>
+            <a routerLink="/register">Create an account</a> or
+            <a routerLink="/login">sign in</a>, then reopen this link to add the order to your history.
+          </p>
+        }
+        @if (claimMessage()) {
+          <p role="status">{{ claimMessage() }}</p>
+        }
       </section>
     }
     <p><a routerLink="/">Continue shopping</a></p>
@@ -46,11 +61,15 @@ export class GuestOrderComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly cart = inject(CartService);
   private readonly payments = inject(PaymentService);
+  private readonly accountService = inject(AccountService);
+  readonly auth = inject(AuthService);
   readonly order = signal<OrderResponse | null>(null);
   readonly payment = signal<PaymentResponse | null>(null);
   readonly loading = signal(true);
   readonly paying = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly claimMessage = signal<string | null>(null);
+  readonly claiming = signal(false);
   private token = '';
   private paymentKey = crypto.randomUUID();
 
@@ -108,6 +127,22 @@ export class GuestOrderComponent implements OnInit {
       error: (error) => {
         this.errorMessage.set(error.error?.message ?? 'Could not load payment status.');
         this.paying.set(false);
+      },
+    });
+  }
+
+  claimOrder(): void {
+    if (!this.token) return;
+    this.claiming.set(true);
+    this.claimMessage.set(null);
+    this.accountService.requestGuestOrderClaim(this.token).subscribe({
+      next: () => {
+        this.claimMessage.set('Confirmation sent. Open the link in your email to add this order to your account.');
+        this.claiming.set(false);
+      },
+      error: (error) => {
+        this.errorMessage.set(error.error?.message ?? 'Could not start the order claim.');
+        this.claiming.set(false);
       },
     });
   }

@@ -56,6 +56,7 @@ public class AccountService {
     }
 
     private AccountProfileResponseDTO toProfile(User user) {
-        return new AccountProfileResponseDTO(user.getEmail(), user.getDisplayName(), user.getRole(), user.getCreatedAt());
+        return new AccountProfileResponseDTO(user.getEmail(), user.getDisplayName(), user.getRole(),
+            user.getCreatedAt(), user.isEmailVerified());
     }
 }

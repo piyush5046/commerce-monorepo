@@ -17,6 +17,9 @@ import org.springframework.data.repository.query.Param;
 public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
     Optional<Order> findByUserIdAndIdempotencyKey(Long userId, String idempotencyKey);
     Optional<Order> findByGuestAccessTokenHash(String guestAccessTokenHash);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.guestAccessTokenHash = :tokenHash")
+    Optional<Order> findGuestOrderForClaim(@Param("tokenHash") String tokenHash);
     Optional<Order> findByGuestIdempotencyKey(String guestIdempotencyKey);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")

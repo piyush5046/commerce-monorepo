@@ -3,4 +3,5 @@ export interface AccountProfile {
   displayName: string;
   role: 'CUSTOMER' | 'ADMIN';
   createdAt: string;
+  emailVerified: boolean;
 }
