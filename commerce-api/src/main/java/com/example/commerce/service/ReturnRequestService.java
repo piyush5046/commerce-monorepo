@@ -227,7 +227,11 @@ public class ReturnRequestService {
             || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED) {
             return toResponse(orderReturn);
         }
-        if (orderReturn.getStatus() != ReturnStatus.APPROVED) {
+        if (orderReturn.getStatus() == ReturnStatus.IN_TRANSIT) {
+            throw new InvalidOrderStatusException("Confirm receipt of the return before inspecting it.");
+        }
+        if (orderReturn.getStatus() != ReturnStatus.APPROVED
+            && orderReturn.getStatus() != ReturnStatus.RECEIVED) {
             throw new InvalidOrderStatusException("Approve the return request before inspecting the item.");
         }
 
@@ -242,9 +246,12 @@ public class ReturnRequestService {
             );
         }
 
-        orderReturn.setReceivedAt(Instant.now());
-        activity.record(order, "RETURN", "RECEIVED", InventoryMovementService.actor(auth));
-        notificationOutboxService.enqueueReturnReceived(orderReturn);
+        if (orderReturn.getStatus() == ReturnStatus.APPROVED) {
+            orderReturn.setStatus(ReturnStatus.RECEIVED);
+            orderReturn.setReceivedAt(Instant.now());
+            activity.record(order, "RETURN", "RECEIVED", InventoryMovementService.actor(auth));
+            notificationOutboxService.enqueueReturnReceived(orderReturn);
+        }
         List<OrderItem> restockItems = orderReturn.getItems().stream()
             .map(OrderReturnItem::getOrderItem)
             .toList();
@@ -292,6 +299,93 @@ public class ReturnRequestService {
         return updateTracking(orderId, findReturn(orderId, returnId), request, auth);
     }
 
+    @Transactional
+    public ReturnRequestResponseDTO submitCustomerTracking(
+        Long orderId,
+        Long returnId,
+        UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        if (auth == null || auth.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        var user = userRepository.findByEmailIgnoreCase(auth.getName())
+            .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        if (order.getUser() == null || !order.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException("You do not have access to this order");
+        }
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new InvalidOrderStatusException("Return tracking can only be submitted for delivered orders.");
+        }
+
+        OrderReturn orderReturn = findReturn(orderId, returnId);
+        ReturnStatus previousStatus = orderReturn.getStatus();
+        if (previousStatus != ReturnStatus.APPROVED && previousStatus != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidOrderStatusException("Return tracking can only be submitted for approved returns.");
+        }
+
+        String carrier = request.carrier().trim();
+        String trackingNumber = request.trackingNumber().trim();
+        if (previousStatus == ReturnStatus.IN_TRANSIT
+            && carrier.equalsIgnoreCase(orderReturn.getReturnCarrier())
+            && trackingNumber.equalsIgnoreCase(orderReturn.getReturnTrackingNumber())) {
+            return toResponse(orderReturn);
+        }
+
+        orderReturn.setReturnCarrier(carrier);
+        orderReturn.setReturnTrackingNumber(trackingNumber);
+        boolean firstSubmission = previousStatus == ReturnStatus.APPROVED;
+        if (firstSubmission) orderReturn.setStatus(ReturnStatus.IN_TRANSIT);
+        OrderReturn savedReturn = returnRepository.save(orderReturn);
+        activity.record(order, "RETURN", firstSubmission ? "IN_TRANSIT" : "TRACKING_UPDATED",
+            InventoryMovementService.actor(auth));
+        if (firstSubmission) {
+            notificationOutboxService.enqueueReturnStatus(savedReturn);
+        } else {
+            notificationOutboxService.enqueueReturnTrackingUpdate(savedReturn);
+        }
+        return toResponse(savedReturn);
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO confirmReturnReceived(
+        Long orderId,
+        Long returnId,
+        Authentication auth
+    ) {
+        requireAdmin(auth, "Only administrators can confirm return receipt");
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new InvalidOrderStatusException("Only returns for delivered orders can be received.");
+        }
+
+        OrderReturn orderReturn = findReturn(orderId, returnId);
+        if (orderReturn.getStatus() == ReturnStatus.RECEIVED
+            || orderReturn.getStatus() == ReturnStatus.REFUND_PENDING
+            || orderReturn.getStatus() == ReturnStatus.REFUNDED
+            || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED) {
+            return toResponse(orderReturn);
+        }
+        if (orderReturn.getStatus() != ReturnStatus.APPROVED
+            && orderReturn.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidOrderStatusException("Approve the return before confirming receipt.");
+        }
+        if (orderReturn.getStatus() == ReturnStatus.IN_TRANSIT
+            && (orderReturn.getReturnCarrier() == null || orderReturn.getReturnTrackingNumber() == null)) {
+            throw new InvalidOrderStatusException("Return tracking details are required before confirming receipt.");
+        }
+
+        orderReturn.setStatus(ReturnStatus.RECEIVED);
+        orderReturn.setReceivedAt(Instant.now());
+        OrderReturn savedReturn = returnRepository.save(orderReturn);
+        activity.record(order, "RETURN", "RECEIVED", InventoryMovementService.actor(auth));
+        notificationOutboxService.enqueueReturnReceived(savedReturn);
+        return toResponse(savedReturn);
+    }
+
     private ReturnRequestResponseDTO updateTracking(
         Long orderId,
         OrderReturn orderReturn,
@@ -304,8 +398,10 @@ public class ReturnRequestService {
 
         Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
-        if (order.getStatus() != OrderStatus.DELIVERED || orderReturn.getStatus() != ReturnStatus.APPROVED) {
-            throw new InvalidOrderStatusException("Return tracking can only be updated for approved returns.");
+        if (order.getStatus() != OrderStatus.DELIVERED
+            || (orderReturn.getStatus() != ReturnStatus.APPROVED
+                && orderReturn.getStatus() != ReturnStatus.IN_TRANSIT)) {
+            throw new InvalidOrderStatusException("Return tracking can only be updated before receipt.");
         }
 
         String carrier = request.carrier().trim();

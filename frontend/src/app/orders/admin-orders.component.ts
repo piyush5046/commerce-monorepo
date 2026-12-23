@@ -181,7 +181,7 @@ import { OrderSearchStore } from './order-search.store';
                     (click)="reviewReturn(order.id, returnRequest.id, 'REJECT', returnNote.value)">
                     Reject
                   </button>
-                } @else if (returnRequest.status === 'APPROVED') {
+                } @else if (returnRequest.status === 'APPROVED' || returnRequest.status === 'IN_TRANSIT') {
                   <label>
                     Return carrier
                     <input #returnCarrier name="returnCarrier" maxlength="80"
@@ -198,8 +198,15 @@ import { OrderSearchStore } from './order-search.store';
                       returnCarrier.value, returnTrackingNumber.value)">
                     Save return tracking
                   </button>
+                  <button type="button" (click)="confirmReturnReceived(order.id, returnRequest.id)">
+                    Confirm receipt
+                  </button>
+                } @else if (returnRequest.status === 'RECEIVED') {
+                  @if (returnRequest.receivedAt) {
+                    Received {{ returnRequest.receivedAt | date:'short' }}<br />
+                  }
                   <button type="button" (click)="receiveAndInspect(order.id, returnRequest.id)">
-                    Received &amp; inspected
+                    Inspect &amp; refund
                   </button>
                 } @else if (returnRequest.adminNote) {
                   <br />Note: {{ returnRequest.adminNote }}
@@ -316,6 +323,14 @@ export class AdminOrdersComponent implements OnInit {
     this.orderService.receiveAndInspectReturn(id, returnId).subscribe({
       next: () => this.reload(),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to inspect returned order'),
+    });
+  }
+
+  confirmReturnReceived(id: number, returnId: number): void {
+    this.error.set(null);
+    this.orderService.confirmReturnReceived(id, returnId).subscribe({
+      next: () => this.reload(),
+      error: (err) => this.error.set(err.error?.message ?? 'Unable to confirm return receipt.'),
     });
   }
 

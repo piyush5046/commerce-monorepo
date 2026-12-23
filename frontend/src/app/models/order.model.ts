@@ -47,6 +47,8 @@ export interface OrderItemResponse {
 export type ReturnStatus =
   | 'REQUESTED'
   | 'APPROVED'
+  | 'IN_TRANSIT'
+  | 'RECEIVED'
   | 'REJECTED'
   | 'REFUND_PENDING'
   | 'PARTIALLY_REFUNDED'

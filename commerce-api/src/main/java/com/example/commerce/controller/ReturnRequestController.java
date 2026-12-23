@@ -76,6 +76,25 @@ public class ReturnRequestController {
         return returnRequestService.updateTracking(orderId, returnId, request, auth);
     }
 
+    @PostMapping("/{returnId}/tracking")
+    public ReturnRequestResponseDTO submitReturnTracking(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        @Valid @RequestBody UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        return returnRequestService.submitCustomerTracking(orderId, returnId, request, auth);
+    }
+
+    @PostMapping("/{returnId}/confirm-receipt")
+    public ReturnRequestResponseDTO confirmReturnReceived(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        Authentication auth
+    ) {
+        return returnRequestService.confirmReturnReceived(orderId, returnId, auth);
+    }
+
     @PostMapping("/receive")
     public ReturnRequestResponseDTO receiveAndInspect(
         @PathVariable Long orderId,
