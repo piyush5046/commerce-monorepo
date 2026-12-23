@@ -139,13 +139,13 @@ public class OrderService {
 
     private List<OrderResponseDTO> mapOrders(List<Order> orders) {
         Map<Long, PaymentStatus> paymentStatuses = latestPaymentStatuses(orders);
-        Map<Long, OrderReturn> returnRequests = latestReturnRequests(orders);
+        Map<Long, List<OrderReturn>> returnRequests = returnRequestsByOrder(orders);
         Set<Long> reviewedOrderItemIds = reviewedOrderItemIds(orders);
         return orders.stream()
             .map(order -> toResponseDTO(
                 order,
                 paymentStatuses.get(order.getId()),
-                returnRequests.get(order.getId()),
+                returnRequests.getOrDefault(order.getId(), List.of()),
                 reviewedOrderItemIds
             ))
             .toList();
@@ -630,7 +630,7 @@ public class OrderService {
         return toResponseDTO(
             order,
             latestPaymentStatus(order.getId()),
-            latestReturnRequest(order.getId()),
+            returnRequests(order.getId()),
             reviewedOrderItemIds(List.of(order))
         );
     }
@@ -639,7 +639,7 @@ public class OrderService {
         return toResponseDTO(
             order,
             paymentStatus,
-            latestReturnRequest(order.getId()),
+            returnRequests(order.getId()),
             reviewedOrderItemIds(List.of(order))
         );
     }
@@ -647,7 +647,7 @@ public class OrderService {
     private OrderResponseDTO toResponseDTO(
         Order order,
         PaymentStatus paymentStatus,
-        OrderReturn orderReturn,
+        List<OrderReturn> orderReturns,
         Set<Long> reviewedOrderItemIds
     ) {
         List<OrderItemResponseDTO> items = order.getItems().stream()
@@ -691,7 +691,8 @@ public class OrderService {
             order.getShippingAddress() == null
                 ? null
                 : new ShippingAddressSnapshotDTO(order.getShippingAddress()),
-            orderReturn == null ? null : toReturnResponse(orderReturn)
+            orderReturns.isEmpty() ? null : toReturnResponse(orderReturns.getFirst()),
+            orderReturns.stream().map(this::toReturnResponse).toList()
         );
     }
 
@@ -722,19 +723,20 @@ public class OrderService {
             .orElse(null);
     }
 
-    private Map<Long, OrderReturn> latestReturnRequests(List<Order> orders) {
+    private Map<Long, List<OrderReturn>> returnRequestsByOrder(List<Order> orders) {
         if (orders.isEmpty()) return Map.of();
 
         List<Long> orderIds = orders.stream().map(Order::getId).toList();
-        Map<Long, OrderReturn> returnRequests = new HashMap<>();
+        Map<Long, List<OrderReturn>> returnRequests = new HashMap<>();
         for (OrderReturn orderReturn : returnRepository.findByOrderIdInOrderByRequestedAtDesc(orderIds)) {
-            returnRequests.putIfAbsent(orderReturn.getOrder().getId(), orderReturn);
+            returnRequests.computeIfAbsent(orderReturn.getOrder().getId(), key -> new java.util.ArrayList<>())
+                .add(orderReturn);
         }
         return returnRequests;
     }
 
-    private OrderReturn latestReturnRequest(Long orderId) {
-        return returnRepository.findByOrderId(orderId).orElse(null);
+    private List<OrderReturn> returnRequests(Long orderId) {
+        return returnRepository.findByOrderIdOrderByRequestedAtDesc(orderId);
     }
 
     private ReturnRequestResponseDTO toReturnResponse(OrderReturn orderReturn) {

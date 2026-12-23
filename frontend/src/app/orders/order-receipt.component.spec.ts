@@ -57,6 +57,18 @@ describe('Order receipts', () => {
     expect(legacy).toContain('Currency was not recorded');
   });
 
+  it('includes every return status when an order has multiple returns', () => {
+    const text = receiptText({
+      ...order,
+      returnRequests: [
+        order.returnRequest!,
+        { ...order.returnRequest!, id: 2, status: 'REFUND_PENDING' },
+      ],
+    }, new Date('2026-02-01T10:00:00Z'));
+    expect(text).toContain('Return #1 status: REFUNDED');
+    expect(text).toContain('Return #2 status: REFUND_PENDING');
+  });
+
   it('loads the authorized order and renders text safely', async () => {
     const params = new BehaviorSubject(convertToParamMap({ id: '8' }));
     const service = { getOrder: vi.fn(() => of(order)) };
@@ -194,7 +206,7 @@ describe('Order receipts', () => {
     expect(save).toBeTruthy();
     save!.click();
 
-    expect(service.updateReturnTracking).toHaveBeenCalledWith(8, 'FedEx', '123456789');
+    expect(service.updateReturnTracking).toHaveBeenCalledWith(8, 1, 'FedEx', '123456789');
   });
 
   it('lets customers request a return for selected item quantities', async () => {

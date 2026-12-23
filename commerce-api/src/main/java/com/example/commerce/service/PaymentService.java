@@ -6,13 +6,15 @@ import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentRefund;
 import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.entity.RefundStatus;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.exception.InvalidOrderStatusException;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.OrderRepository;
-import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.PaymentRepository;
+import com.example.commerce.repository.PaymentRefundRepository;
 import com.example.commerce.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -20,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -34,7 +37,7 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
-    private final OrderReturnRepository returnRepository;
+    private final PaymentRefundRepository refundRepository;
     private final UserRepository userRepository;
     private final PaymentProvider paymentProvider;
     private final StripeWebhookService stripeWebhookService;
@@ -47,7 +50,7 @@ public class PaymentService {
     public PaymentService(
         PaymentRepository paymentRepository,
         OrderRepository orderRepository,
-        OrderReturnRepository returnRepository,
+        PaymentRefundRepository refundRepository,
         UserRepository userRepository,
         PaymentProvider paymentProvider,
         StripeWebhookService stripeWebhookService,
@@ -59,7 +62,7 @@ public class PaymentService {
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
-        this.returnRepository = returnRepository;
+        this.refundRepository = refundRepository;
         this.userRepository = userRepository;
         this.paymentProvider = paymentProvider;
         this.stripeWebhookService = stripeWebhookService;
@@ -200,28 +203,30 @@ public class PaymentService {
     }
 
     PaymentStatus refundPayment(Payment payment) {
-        return refundPayment(payment, payment.getAmount());
+        return refundPayment(payment, payment.getAmount(), null);
     }
 
-    PaymentStatus refundPayment(Payment payment, BigDecimal refundAmount) {
-        if (payment.getStatus() == PaymentStatus.REFUND_PENDING
-            || payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
-            || payment.getStatus() == PaymentStatus.REFUNDED) {
-            return payment.getStatus();
-        }
-        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
-            throw new InvalidOrderStatusException("Only a successful payment can be refunded.");
-        }
+    PaymentStatus refundPayment(Payment payment, BigDecimal refundAmount, OrderReturn orderReturn) {
         if (refundAmount == null || refundAmount.signum() <= 0 || refundAmount.compareTo(payment.getAmount()) > 0) {
             throw new InvalidOrderStatusException("Refund amount must be positive and cannot exceed the payment.");
         }
+        List<PaymentRefund> refunds = refundRepository.findByPaymentIdOrderByCreatedAtAscIdAsc(payment.getId());
+        BigDecimal reservedAmount = refunds.stream()
+            .filter(refund -> refund.getStatus() != RefundStatus.FAILED)
+            .map(PaymentRefund::getAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (reservedAmount.add(refundAmount).compareTo(payment.getAmount()) > 0) {
+            throw new InvalidOrderStatusException("The remaining payment balance is insufficient for this refund.");
+        }
 
+        String idempotencyKey = "commerce-refund-payment-" + payment.getId()
+            + (orderReturn == null ? "-full" : "-return-" + orderReturn.getId());
         PaymentProvider.RefundResult result = paymentProvider.createRefund(new PaymentProvider.RefundRequest(
             payment.getPaymentIntentReference(),
             payment.getProviderReference(),
             refundAmount,
             StoreCurrency.required(payment.getOrder()).toLowerCase(java.util.Locale.ROOT),
-            "commerce-refund-payment-" + payment.getId()
+            idempotencyKey
         ));
         if (result.status() != PaymentStatus.REFUND_PENDING
             && result.status() != PaymentStatus.REFUNDED
@@ -232,19 +237,34 @@ public class PaymentService {
             throw new PaymentProviderException("Payment provider returned a refund without a reference.");
         }
 
+        RefundStatus refundStatus = switch (result.status()) {
+            case REFUND_PENDING -> RefundStatus.PENDING;
+            case REFUNDED -> RefundStatus.SUCCEEDED;
+            case REFUND_FAILED -> RefundStatus.FAILED;
+            default -> throw new PaymentProviderException("Payment provider returned an invalid refund status.");
+        };
+        PaymentRefund refund = new PaymentRefund();
+        refund.setPayment(payment);
+        refund.setOrderReturn(orderReturn);
+        refund.setAmount(refundAmount);
+        refund.setStatus(refundStatus);
+        refund.setProviderReference(result.providerReference());
+        refundRepository.saveAndFlush(refund);
+
+        PaymentStatus previousStatus = payment.getStatus();
         payment.setRefundReference(result.providerReference());
         if (result.paymentIntentReference() != null) {
             payment.setPaymentIntentReference(result.paymentIntentReference());
         }
-        PaymentStatus finalStatus = result.status() == PaymentStatus.REFUNDED
-            && refundAmount.compareTo(payment.getAmount()) < 0
-                ? PaymentStatus.PARTIALLY_REFUNDED
-                : result.status();
-        payment.setStatus(finalStatus);
+        PaymentStatus aggregateStatus = aggregateRefundStatus(payment, refundsWith(refunds, refund));
+        payment.setStatus(aggregateStatus);
         paymentRepository.save(payment);
-        activity.record(payment.getOrder(), "PAYMENT", finalStatus.name(), InventoryMovementService.currentActor());
-        notificationOutboxService.enqueuePaymentStatus(payment);
-        return finalStatus;
+        if (previousStatus != aggregateStatus) {
+            activity.record(payment.getOrder(), "PAYMENT", aggregateStatus.name(),
+                InventoryMovementService.currentActor());
+        }
+        enqueueRefundNotification(payment, refund);
+        return result.status();
     }
 
     private void handleRefundWebhook(StripeWebhookService.VerifiedPaymentEvent event) {
@@ -254,75 +274,59 @@ public class PaymentService {
             throw new InvalidPaymentWebhookException("Stripe refund webhook is missing required payment details.");
         }
 
-        Payment payment = paymentRepository.findByPaymentIntentReference(event.paymentIntentReference())
+        PaymentRefund refund = refundRepository.findByProviderReference(event.refundReference())
             .orElse(null);
-        if (payment == null) return;
+        if (refund == null) return;
+        Payment payment = refund.getPayment();
+        if (!event.paymentIntentReference().equals(payment.getPaymentIntentReference())) return;
         orderRepository.findByIdForUpdate(payment.getOrder().getId())
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Order not found for Stripe PaymentIntent: " + event.paymentIntentReference()
             ));
         entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
 
-        if (payment.getRefundReference() != null
-            && !payment.getRefundReference().equals(event.refundReference())) {
-            return;
-        }
-
-        BigDecimal expectedRefundAmount = payment.getAmount();
-        if (payment.getOrder().getStatus() == OrderStatus.DELIVERED) {
-            expectedRefundAmount = returnRepository.findByOrderId(payment.getOrder().getId())
-                .map(OrderReturn::getRefundAmount)
-                .orElse(payment.getAmount());
-        }
-        long expectedAmountMinor = expectedRefundAmount.movePointRight(2).longValueExact();
+        long expectedAmountMinor = refund.getAmount().movePointRight(2).longValueExact();
         if (expectedAmountMinor != event.amountMinor() || payment.getOrder().getCurrency() == null
             || !payment.getOrder().getCurrency().equalsIgnoreCase(event.currency())) {
             throw new InvalidPaymentWebhookException("Stripe refund webhook does not match the stored payment.");
         }
-        if (payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
-            || payment.getStatus() == PaymentStatus.REFUNDED
-            || payment.getStatus() == PaymentStatus.REFUND_FAILED) {
+        RefundStatus refundStatus = switch (event.status()) {
+            case REFUND_PENDING -> RefundStatus.PENDING;
+            case REFUNDED -> RefundStatus.SUCCEEDED;
+            case REFUND_FAILED -> RefundStatus.FAILED;
+            default -> throw new InvalidPaymentWebhookException("Stripe refund webhook has an invalid status.");
+        };
+        if (refund.getStatus() == refundStatus) {
             return;
         }
-        if (payment.getStatus() != PaymentStatus.SUCCEEDED
-            && payment.getStatus() != PaymentStatus.REFUND_PENDING) {
-            throw new InvalidPaymentWebhookException("Stripe refund webhook does not match a refundable payment.");
-        }
-
-        PaymentStatus refundStatus = event.status() == PaymentStatus.REFUNDED
-            && expectedRefundAmount.compareTo(payment.getAmount()) < 0
-                ? PaymentStatus.PARTIALLY_REFUNDED
-                : event.status();
         PaymentStatus previousStatus = payment.getStatus();
+        refund.setStatus(refundStatus);
+        refundRepository.save(refund);
+        List<PaymentRefund> refunds = refundRepository.findByPaymentIdOrderByCreatedAtAscIdAsc(payment.getId());
+        PaymentStatus aggregateStatus = aggregateRefundStatus(payment, refunds);
         payment.setRefundReference(event.refundReference());
-        payment.setStatus(refundStatus);
-        paymentRepository.save(payment);
-        if (previousStatus != refundStatus) {
-            activity.record(payment.getOrder(), "PAYMENT", refundStatus.name(), null);
+        payment.setStatus(aggregateStatus);
+        paymentRepository.saveAndFlush(payment);
+        if (previousStatus != aggregateStatus) {
+            activity.record(payment.getOrder(), "PAYMENT", aggregateStatus.name(), null);
         }
-        notificationOutboxService.enqueuePaymentStatus(payment);
+        enqueueRefundNotification(payment, refund);
         Order order = payment.getOrder();
-        if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED) {
-            if (refundStatus == PaymentStatus.REFUNDED) {
-                cancellationFinalizer.cancelAndRestoreStock(order.getId(), null);
-            }
-        } else if (order.getStatus() == OrderStatus.DELIVERED) {
-            updateDeliveredReturnStatus(order.getId(), refundStatus);
+        if (refund.getOrderReturn() != null) {
+            updateReturnStatus(refund.getOrderReturn(), refundStatus);
+        } else if (refundStatus == RefundStatus.SUCCEEDED
+            && refund.getAmount().compareTo(payment.getAmount()) == 0
+            && (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.CONFIRMED)) {
+            cancellationFinalizer.cancelAndRestoreStock(order.getId(), null);
         }
     }
 
-    private void updateDeliveredReturnStatus(Long orderId, PaymentStatus paymentStatus) {
-        ReturnStatus returnStatus = switch (paymentStatus) {
-            case REFUND_PENDING -> ReturnStatus.REFUND_PENDING;
-            case PARTIALLY_REFUNDED -> ReturnStatus.REFUNDED;
-            case REFUNDED -> ReturnStatus.REFUNDED;
-            case REFUND_FAILED -> ReturnStatus.REFUND_FAILED;
-            default -> null;
+    private void updateReturnStatus(OrderReturn orderReturn, RefundStatus refundStatus) {
+        ReturnStatus returnStatus = switch (refundStatus) {
+            case PENDING -> ReturnStatus.REFUND_PENDING;
+            case SUCCEEDED -> ReturnStatus.REFUNDED;
+            case FAILED -> ReturnStatus.REFUND_FAILED;
         };
-        if (returnStatus == null) return;
-
-        OrderReturn orderReturn = returnRepository.findByOrderId(orderId).orElse(null);
-        if (orderReturn == null || orderReturn.getStatus() != ReturnStatus.REFUND_PENDING) return;
 
         if (orderReturn.getStatus() == returnStatus) return;
         orderReturn.setStatus(returnStatus);
@@ -330,7 +334,36 @@ public class PaymentService {
         if (returnStatus == ReturnStatus.REFUNDED || returnStatus == ReturnStatus.REFUND_FAILED) {
             orderReturn.setCompletedAt(Instant.now());
         }
-        returnRepository.save(orderReturn);
+    }
+
+    private PaymentStatus aggregateRefundStatus(Payment payment, List<PaymentRefund> refunds) {
+        BigDecimal succeeded = refunds.stream()
+            .filter(refund -> refund.getStatus() == RefundStatus.SUCCEEDED)
+            .map(PaymentRefund::getAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (succeeded.compareTo(payment.getAmount()) >= 0) return PaymentStatus.REFUNDED;
+        if (refunds.stream().anyMatch(refund -> refund.getStatus() == RefundStatus.PENDING)) {
+            return PaymentStatus.REFUND_PENDING;
+        }
+        if (succeeded.signum() > 0) return PaymentStatus.PARTIALLY_REFUNDED;
+        if (refunds.stream().anyMatch(refund -> refund.getStatus() == RefundStatus.FAILED)) {
+            return PaymentStatus.REFUND_FAILED;
+        }
+        return PaymentStatus.SUCCEEDED;
+    }
+
+    private List<PaymentRefund> refundsWith(List<PaymentRefund> refunds, PaymentRefund refund) {
+        java.util.ArrayList<PaymentRefund> result = new java.util.ArrayList<>(refunds);
+        result.add(refund);
+        return result;
+    }
+
+    private void enqueueRefundNotification(Payment payment, PaymentRefund refund) {
+        if (refund.getAmount().compareTo(payment.getAmount()) == 0) {
+            notificationOutboxService.enqueuePaymentStatus(payment);
+        } else {
+            notificationOutboxService.enqueuePaymentRefundStatus(refund);
+        }
     }
 
     private String returnUrl(String paymentState, Long orderId) {

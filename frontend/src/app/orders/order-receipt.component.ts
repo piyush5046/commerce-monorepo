@@ -24,7 +24,11 @@ export function receiptText(order: OrderResponse, generatedAt: Date): string {
     `Payment status: ${order.paymentStatus ?? 'NOT PAID'}`,
     `Currency: ${order.currency ?? 'unknown'}`,
   ];
-  if (order.returnRequest) lines.push(`Return status: ${order.returnRequest.status}`);
+  const returnRequests = order.returnRequests ?? (order.returnRequest ? [order.returnRequest] : []);
+  for (const returnRequest of returnRequests) {
+    const label = returnRequests.length === 1 ? 'Return status' : `Return #${returnRequest.id} status`;
+    lines.push(`${label}: ${returnRequest.status}`);
+  }
   lines.push('', 'ITEMS');
   for (const item of order.items) {
     const options = [

@@ -74,28 +74,34 @@ export class OrderService {
 
   reviewReturn(
     orderId: number,
+    returnId: number,
     decision: 'APPROVE' | 'REJECT',
     adminNote: string,
   ): Observable<ReturnRequestResponse> {
-    return this.http.patch<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, {
+    return this.http.patch<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns/${returnId}`, {
       decision,
       adminNote,
     });
   }
 
-  receiveAndInspectReturn(orderId: number): Observable<ReturnRequestResponse> {
-    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns/receive`, {});
+  receiveAndInspectReturn(orderId: number, returnId: number): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/receive`, {},
+    );
   }
 
   updateReturnTracking(
     orderId: number,
+    returnId: number,
     carrier: string,
     trackingNumber: string,
   ): Observable<ReturnRequestResponse> {
-    return this.http.patch<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns/tracking`, {
+    return this.http.patch<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/tracking`, {
       carrier,
       trackingNumber,
-    });
+      },
+    );
   }
 
   updateOrderStatus(
