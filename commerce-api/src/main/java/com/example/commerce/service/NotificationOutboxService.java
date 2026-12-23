@@ -99,10 +99,12 @@ public class NotificationOutboxService {
         String details;
         switch (status) {
             case OUT_FOR_DELIVERY -> {
+                if (order.getUser() != null && !order.getUser().isOutForDeliveryEmailEnabled()) return;
                 title = "Out for delivery";
                 details = "Your order " + order.getOrderNumber() + " is out for delivery.";
             }
             case DELIVERY_EXCEPTION -> {
+                if (order.getUser() != null && !order.getUser().isDeliveryExceptionEmailEnabled()) return;
                 title = "Delivery exception";
                 details = "The carrier reported a delivery exception for order " + order.getOrderNumber() + ".";
             }

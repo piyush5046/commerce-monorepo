@@ -34,6 +34,12 @@ public class User {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified;
 
+    @Column(name = "out_for_delivery_email_enabled", nullable = false)
+    private boolean outForDeliveryEmailEnabled = true;
+
+    @Column(name = "delivery_exception_email_enabled", nullable = false)
+    private boolean deliveryExceptionEmailEnabled = true;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private Role role = Role.CUSTOMER;
@@ -59,6 +65,10 @@ public class User {
     public void incrementTokenVersion() { tokenVersion++; }
     public boolean isEmailVerified() { return emailVerified; }
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
+    public boolean isOutForDeliveryEmailEnabled() { return outForDeliveryEmailEnabled; }
+    public void setOutForDeliveryEmailEnabled(boolean enabled) { this.outForDeliveryEmailEnabled = enabled; }
+    public boolean isDeliveryExceptionEmailEnabled() { return deliveryExceptionEmailEnabled; }
+    public void setDeliveryExceptionEmailEnabled(boolean enabled) { this.deliveryExceptionEmailEnabled = enabled; }
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
     public Instant getCreatedAt() { return createdAt; }

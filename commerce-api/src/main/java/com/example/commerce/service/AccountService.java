@@ -3,6 +3,8 @@ package com.example.commerce.service;
 import com.example.commerce.dto.AccountProfileResponseDTO;
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.ChangePasswordRequestDTO;
+import com.example.commerce.dto.ShipmentNotificationPreferencesRequestDTO;
+import com.example.commerce.dto.ShipmentNotificationPreferencesResponseDTO;
 import com.example.commerce.dto.UpdateAccountProfileRequestDTO;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.UserRepository;
@@ -38,6 +40,22 @@ public class AccountService {
         return toProfile(user);
     }
 
+    @Transactional(readOnly = true)
+    public ShipmentNotificationPreferencesResponseDTO getShipmentNotificationPreferences(String email) {
+        return toShipmentNotificationPreferences(findUser(email));
+    }
+
+    @Transactional
+    public ShipmentNotificationPreferencesResponseDTO updateShipmentNotificationPreferences(
+        String email,
+        ShipmentNotificationPreferencesRequestDTO request
+    ) {
+        User user = findUser(email);
+        user.setOutForDeliveryEmailEnabled(request.outForDeliveryEmails());
+        user.setDeliveryExceptionEmailEnabled(request.deliveryExceptionEmails());
+        return toShipmentNotificationPreferences(user);
+    }
+
     @Transactional
     public AuthResponseDTO changePassword(String email, ChangePasswordRequestDTO request) {
         User user = findUser(email);
@@ -58,5 +76,12 @@ public class AccountService {
     private AccountProfileResponseDTO toProfile(User user) {
         return new AccountProfileResponseDTO(user.getEmail(), user.getDisplayName(), user.getRole(),
             user.getCreatedAt(), user.isEmailVerified());
+    }
+
+    private ShipmentNotificationPreferencesResponseDTO toShipmentNotificationPreferences(User user) {
+        return new ShipmentNotificationPreferencesResponseDTO(
+            user.isOutForDeliveryEmailEnabled(),
+            user.isDeliveryExceptionEmailEnabled()
+        );
     }
 }

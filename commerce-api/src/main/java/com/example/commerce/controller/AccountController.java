@@ -4,6 +4,8 @@ import com.example.commerce.dto.AccountProfileResponseDTO;
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.ChangePasswordRequestDTO;
 import com.example.commerce.dto.GuestOrderClaimRequestDTO;
+import com.example.commerce.dto.ShipmentNotificationPreferencesRequestDTO;
+import com.example.commerce.dto.ShipmentNotificationPreferencesResponseDTO;
 import com.example.commerce.dto.UpdateAccountProfileRequestDTO;
 import com.example.commerce.service.AccountService;
 import com.example.commerce.service.GuestOrderClaimService;
@@ -43,6 +45,21 @@ public class AccountController {
         Authentication authentication
     ) {
         return accountService.updateProfile(authentication.getName(), request);
+    }
+
+    @GetMapping("/notification-preferences/shipment")
+    public ShipmentNotificationPreferencesResponseDTO getShipmentNotificationPreferences(
+        Authentication authentication
+    ) {
+        return accountService.getShipmentNotificationPreferences(authentication.getName());
+    }
+
+    @PutMapping("/notification-preferences/shipment")
+    public ShipmentNotificationPreferencesResponseDTO updateShipmentNotificationPreferences(
+        @Valid @RequestBody ShipmentNotificationPreferencesRequestDTO request,
+        Authentication authentication
+    ) {
+        return accountService.updateShipmentNotificationPreferences(authentication.getName(), request);
     }
 
     @PutMapping("/password")

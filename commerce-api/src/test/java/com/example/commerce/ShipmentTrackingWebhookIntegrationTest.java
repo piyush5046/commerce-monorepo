@@ -262,6 +262,67 @@ class ShipmentTrackingWebhookIntegrationTest {
     }
 
     @Test
+    void customerPreferencesOnlyControlOptionalShipmentMilestoneEmails() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        mockMvc.perform(get("/api/account/notification-preferences/shipment")
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.outForDeliveryEmails").value(true))
+            .andExpect(jsonPath("$.deliveryExceptionEmails").value(true));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/account/notification-preferences/shipment")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"outForDeliveryEmails":false,"deliveryExceptionEmails":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.outForDeliveryEmails").value(false))
+            .andExpect(jsonPath("$.deliveryExceptionEmails").value(true));
+
+        ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
+            "PREF-" + UUID.randomUUID(), "Preference item", new BigDecimal("25.00"), 5));
+        MvcResult orderResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CreateOrderRequestDTO(
+                    List.of(new OrderItemRequestDTO(product.id(), 1)), createAddress(customer)))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        JsonNode order = objectMapper.readTree(orderResult.getResponse().getContentAsString());
+        long orderId = order.path("id").asLong();
+        String orderNumber = order.path("orderNumber").asText();
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"STRIPE\"}"))
+            .andExpect(status().isOk());
+
+        String outForDeliveryEvent = detailedEvent(orderNumber, "OUT_FOR_DELIVERY", "preference-out-1",
+            "2026-12-22T11:00:00Z", "Oakland, CA");
+        mockMvc.perform(post("/api/shipment-tracking/webhook")
+                .header("X-Tracking-Signature", signature(outForDeliveryEvent))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(outForDeliveryEvent))
+            .andExpect(status().isOk());
+        assertThat(notifications.findByEventKey("order:" + orderId + ":SHIPPED")).isPresent();
+        assertThat(notifications.findAll().stream()
+            .noneMatch(entry -> entry.getSubject().equals("Out for delivery - " + orderNumber))).isTrue();
+
+        String exceptionEvent = detailedEvent(orderNumber, "DELIVERY_EXCEPTION", "preference-exception-1",
+            "2026-12-22T12:00:00Z", "Oakland, CA");
+        mockMvc.perform(post("/api/shipment-tracking/webhook")
+                .header("X-Tracking-Signature", signature(exceptionEvent))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(exceptionEvent))
+            .andExpect(status().isOk());
+        assertThat(notifications.findAll().stream()
+            .anyMatch(entry -> entry.getSubject().equals("Delivery exception - " + orderNumber))).isTrue();
+    }
+
+    @Test
     void guestCanReadTrackingEventsUsingTheGuestOrderToken() throws Exception {
         ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
             "GUEST-TRACK-" + UUID.randomUUID(), "Guest tracked item", new BigDecimal("25.00"), 5));
