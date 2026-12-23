@@ -16,15 +16,18 @@ import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentRefund;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.Role;
+import com.example.commerce.entity.RefundStatus;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.OrderReturnRepository;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
+import com.example.commerce.repository.PaymentRefundRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
@@ -62,10 +65,12 @@ import tools.jackson.databind.ObjectMapper;
 class ReturnRequestIntegrationTest {
 
     @Autowired MockMvc mockMvc;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired ObjectMapper objectMapper;
     @Autowired ProductRepository productRepository;
     @Autowired StockAlertSubscriptionRepository stockAlertSubscriptionRepository;
     @Autowired PaymentRepository paymentRepository;
+    @Autowired PaymentRefundRepository paymentRefundRepository;
     @Autowired OrderRepository orderRepository;
     @Autowired OrderReturnRepository returnRepository;
     @Autowired NotificationOutboxRepository notificationOutboxRepository;
@@ -88,7 +93,7 @@ class ReturnRequestIntegrationTest {
                     """))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("REQUESTED"));
-        OrderReturn orderReturn = returnRepository.findByOrderId(order.id()).orElseThrow();
+        OrderReturn orderReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).get(0);
         assertThat(notificationOutboxRepository.findByEventKey(
             "return:" + orderReturn.getId() + ":REQUESTED"
         )).isPresent();
@@ -263,7 +268,7 @@ class ReturnRequestIntegrationTest {
                     {"reason":"One item arrived damaged.","items":[null]}
                     """))
             .andExpect(status().isBadRequest());
-        assertThat(returnRepository.findByOrderId(order.id())).isEmpty();
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id())).isEmpty();
 
         mockMvc.perform(post("/api/orders/{id}/returns", order.id())
                 .header("Authorization", bearer(customer.token()))
@@ -272,7 +277,7 @@ class ReturnRequestIntegrationTest {
                     {"reason":"One item arrived damaged.","items":[{"orderItemId":%d,"quantity":3}]}
                     """.formatted(orderItemId)))
             .andExpect(status().isConflict());
-        assertThat(returnRepository.findByOrderId(order.id())).isEmpty();
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id())).isEmpty();
         assertStock(product.getId(), 0);
 
         BigDecimal expectedRefund = order.totalAmount().divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
@@ -303,8 +308,97 @@ class ReturnRequestIntegrationTest {
             .andExpect(jsonPath("$.refundAmount").value(expectedRefund.doubleValue()));
 
         assertStock(product.getId(), 1);
-        assertThat(returnRepository.findByOrderId(order.id()).orElseThrow().getRefundAmount())
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).get(0).getRefundAmount())
             .isEqualByComparingTo(expectedRefund);
+    }
+
+    @Test
+    void shouldAllowMultiplePartialReturnsWithoutExceedingPurchasedQuantityOrRefundTotal() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, product, 2);
+        Long orderItemId = order.items().getFirst().id();
+        String customerToken = bearer(customer.token());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                    .header("Authorization", customerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"reason":"One item arrived damaged.","items":[{"orderItemId":%d,"quantity":1}]}
+                        """.formatted(orderItemId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.items[0].quantity").value(1));
+        }
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"Another item arrived damaged.","items":[{"orderItemId":%d,"quantity":1}]}
+                    """.formatted(orderItemId)))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/orders/{id}", order.id())
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.returnRequests.length()").value(2));
+
+        String adminToken = bearer(createAdminToken());
+        List<OrderReturn> returns = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id());
+        assertThat(returns).hasSize(2);
+        for (OrderReturn orderReturn : returns) {
+            mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}", order.id(), orderReturn.getId())
+                    .header("Authorization", adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"decision":"APPROVE"}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+            mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/receive", order.id(), orderReturn.getId())
+                    .header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REFUNDED"));
+        }
+
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id()).orElseThrow();
+        List<PaymentRefund> refunds = paymentRefundRepository.findByPaymentIdOrderByCreatedAtAscIdAsc(payment.getId());
+        assertThat(refunds).hasSize(2);
+        assertThat(refunds.stream().map(PaymentRefund::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add))
+            .isEqualByComparingTo(payment.getAmount());
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertStock(product.getId(), 2);
+    }
+
+    @Test
+    void shouldReleaseReservedQuantitiesWhenReturnIsRejected() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, product);
+        Long orderItemId = order.items().getFirst().id();
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"Wrong item.","items":[{"orderItemId":%d,"quantity":1}]}
+                    """.formatted(orderItemId)))
+            .andExpect(status().isCreated());
+
+        OrderReturn orderReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).get(0);
+        mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}", order.id(), orderReturn.getId())
+                .header("Authorization", bearer(createAdminToken()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"REJECT"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REJECTED"));
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"Please reconsider.","items":[{"orderItemId":%d,"quantity":1}]}
+                    """.formatted(orderItemId)))
+            .andExpect(status().isCreated());
     }
 
     @Test
@@ -329,6 +423,13 @@ class ReturnRequestIntegrationTest {
             .divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
         orderReturn.setRefundAmount(partialRefund);
         returnRepository.saveAndFlush(orderReturn);
+        PaymentRefund refund = new PaymentRefund();
+        refund.setPayment(payment);
+        refund.setOrderReturn(orderReturn);
+        refund.setAmount(partialRefund);
+        refund.setStatus(RefundStatus.PENDING);
+        refund.setProviderReference(payment.getRefundReference());
+        paymentRefundRepository.saveAndFlush(refund);
 
         String payload = """
             {
@@ -383,8 +484,10 @@ class ReturnRequestIntegrationTest {
             .andExpect(jsonPath("$.events[5].status").value("REFUNDED"))
             .andExpect(jsonPath("$.events[5].actor").doesNotExist());
 
-        assertThat(returnRepository.findByOrderId(order.getId()).orElseThrow().getStatus())
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(order.getId()).get(0).getStatus())
             .isEqualTo(ReturnStatus.REFUNDED);
+        entityManager.flush();
+        entityManager.clear();
         assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.getId()).orElseThrow().getStatus())
             .isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
         assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())

@@ -47,6 +47,16 @@ public class ReturnRequestController {
         return returnRequestService.updateReturn(orderId, request, auth);
     }
 
+    @PatchMapping("/{returnId}")
+    public ReturnRequestResponseDTO updateReturn(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        @Valid @RequestBody UpdateReturnRequestDTO request,
+        Authentication auth
+    ) {
+        return returnRequestService.updateReturn(orderId, returnId, request, auth);
+    }
+
     @PatchMapping("/tracking")
     public ReturnRequestResponseDTO updateReturnTracking(
         @PathVariable Long orderId,
@@ -56,11 +66,30 @@ public class ReturnRequestController {
         return returnRequestService.updateTracking(orderId, request, auth);
     }
 
+    @PatchMapping("/{returnId}/tracking")
+    public ReturnRequestResponseDTO updateReturnTracking(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        @Valid @RequestBody UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        return returnRequestService.updateTracking(orderId, returnId, request, auth);
+    }
+
     @PostMapping("/receive")
     public ReturnRequestResponseDTO receiveAndInspect(
         @PathVariable Long orderId,
         Authentication auth
     ) {
         return returnRequestService.receiveAndInspect(orderId, auth);
+    }
+
+    @PostMapping("/{returnId}/receive")
+    public ReturnRequestResponseDTO receiveAndInspect(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        Authentication auth
+    ) {
+        return returnRequestService.receiveAndInspect(orderId, returnId, auth);
     }
 }

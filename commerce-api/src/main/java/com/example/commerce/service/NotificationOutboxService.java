@@ -7,6 +7,7 @@ import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentRefund;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ReturnStatus;
@@ -61,6 +62,24 @@ public class NotificationOutboxService {
             order,
             title + " - " + order.getOrderNumber(),
             body
+        );
+    }
+
+    public void enqueuePaymentRefundStatus(PaymentRefund refund) {
+        String title = switch (refund.getStatus()) {
+            case PENDING -> "Refund processing";
+            case SUCCEEDED -> "Refund complete";
+            case FAILED -> "Refund failed";
+        };
+        Payment payment = refund.getPayment();
+        Order order = payment.getOrder();
+        String currency = order.getCurrency() == null ? "currency unknown" : order.getCurrency();
+        enqueue(
+            "payment-refund:" + refund.getId() + ":" + refund.getStatus(),
+            order,
+            title + " - " + order.getOrderNumber(),
+            title + " for order " + order.getOrderNumber() + ".\n"
+                + "Amount: " + currency + " " + refund.getAmount().toPlainString() + "."
         );
     }
 

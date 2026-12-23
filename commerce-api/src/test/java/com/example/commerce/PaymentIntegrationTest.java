@@ -15,13 +15,16 @@ import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
+import com.example.commerce.entity.PaymentRefund;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.RefundStatus;
 import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.OrderRepository;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PaymentRepository;
+import com.example.commerce.repository.PaymentRefundRepository;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
@@ -62,6 +65,7 @@ class PaymentIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired ProductRepository productRepository;
     @Autowired PaymentRepository paymentRepository;
+    @Autowired PaymentRefundRepository paymentRefundRepository;
     @Autowired OrderRepository orderRepository;
     @Autowired NotificationOutboxRepository notificationOutboxRepository;
     @Autowired UserRepository userRepository;
@@ -401,6 +405,12 @@ class PaymentIntegrationTest {
         paymentAwaitingRefund.setStatus(PaymentStatus.REFUND_PENDING);
         paymentAwaitingRefund.setRefundReference("re_test_refund");
         paymentRepository.saveAndFlush(paymentAwaitingRefund);
+        PaymentRefund refund = new PaymentRefund();
+        refund.setPayment(paymentAwaitingRefund);
+        refund.setAmount(paymentAwaitingRefund.getAmount());
+        refund.setStatus(RefundStatus.PENDING);
+        refund.setProviderReference("re_test_refund");
+        paymentRefundRepository.saveAndFlush(refund);
 
         String refundPayload = """
             {

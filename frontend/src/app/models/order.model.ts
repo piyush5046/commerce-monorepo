@@ -103,6 +103,7 @@ export interface OrderResponse {
   items: OrderItemResponse[];
   shippingAddress: ShippingAddressSnapshot | null;
   returnRequest?: ReturnRequestResponse | null;
+  returnRequests?: ReturnRequestResponse[];
 }
 
 export interface OrderSearchFilters {

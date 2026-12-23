@@ -3,6 +3,7 @@ import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
+import { OrderResponse, ReturnRequestResponse } from '../models/order.model';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
 import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.component';
@@ -138,7 +139,7 @@ import { OrderSearchStore } from './order-search.store';
               }
             </td>
             <td>
-              @if (order.returnRequest; as returnRequest) {
+              @for (returnRequest of returnRequestsFor(order); track returnRequest.id) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 Reason: {{ returnRequest.reason }}
                 @if (returnRequest.status !== 'REJECTED') {
@@ -170,16 +171,21 @@ import { OrderSearchStore } from './order-search.store';
                 @if (returnRequest.completedAt) {
                   <br />Updated {{ returnRequest.completedAt | date:'short' }}
                 }
-              } @else if (order.status === 'DELIVERED' && order.paymentStatus === 'SUCCEEDED') {
+                <hr />
+              }
+              @if (canRequestReturn(order)) {
                 <p>Return eligibility is based on the configured window after delivery.</p>
                 @for (item of order.items; track item.id) {
-                  <label>
-                    {{ item.productNameSnapshot }} ({{ item.skuSnapshot }}) return quantity
-                    <input type="number" min="0" [max]="item.quantity"
-                      [value]="returnQuantity(order.id, item.id)"
-                      [attr.aria-label]="'Return quantity for ' + item.skuSnapshot"
-                      (input)="setReturnQuantity(order.id, item.id, $event)" />
-                  </label><br />
+                  @if (availableReturnQuantity(order, item.id) > 0) {
+                    <label>
+                      {{ item.productNameSnapshot }} ({{ item.skuSnapshot }}) return quantity
+                      <input type="number" min="0" [max]="availableReturnQuantity(order, item.id)"
+                        [value]="returnQuantity(order.id, item.id)"
+                        [attr.aria-label]="'Return quantity for ' + item.skuSnapshot"
+                        (input)="setReturnQuantity(order.id, item.id,
+                          availableReturnQuantity(order, item.id), $event)" />
+                    </label><br />
+                  }
                 }
                 <textarea #returnReason maxlength="1000" aria-label="Return reason"></textarea>
                 <button
@@ -189,8 +195,10 @@ import { OrderSearchStore } from './order-search.store';
                 >
                   Request selected items
                 </button>
-              } @else {
+              } @else if (!returnRequestsFor(order).length) {
                 No return requested
+              } @else {
+                No additional items remain eligible for return.
               }
             </td>
             <td>
@@ -261,10 +269,11 @@ export class OrdersHistoryComponent implements OnInit {
     return this.returnQuantities()[orderId]?.[orderItemId] ?? 0;
   }
 
-  setReturnQuantity(orderId: number, orderItemId: number, event: Event): void {
+  setReturnQuantity(orderId: number, orderItemId: number, maxQuantity: number, event: Event): void {
     if (!(event.currentTarget instanceof HTMLInputElement)) return;
     const parsed = Number(event.currentTarget.value);
-    const quantity = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+    const quantity = Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, maxQuantity) : 0;
+    event.currentTarget.value = String(quantity);
     this.returnQuantities.update(selections => ({
       ...selections,
       [orderId]: { ...selections[orderId], [orderItemId]: quantity },
@@ -273,6 +282,28 @@ export class OrdersHistoryComponent implements OnInit {
 
   hasSelectedReturnItems(orderId: number): boolean {
     return Object.values(this.returnQuantities()[orderId] ?? {}).some(quantity => quantity > 0);
+  }
+
+  returnRequestsFor(order: OrderResponse): ReturnRequestResponse[] {
+    return order.returnRequests ?? (order.returnRequest ? [order.returnRequest] : []);
+  }
+
+  availableReturnQuantity(order: OrderResponse, orderItemId: number): number {
+    const item = order.items.find(candidate => candidate.id === orderItemId);
+    if (!item) return 0;
+    const reserved = this.returnRequestsFor(order)
+      .filter(request => request.status !== 'REJECTED')
+      .flatMap(request => request.items)
+      .filter(returnItem => returnItem.orderItemId === orderItemId)
+      .reduce((total, returnItem) => total + returnItem.quantity, 0);
+    return Math.max(0, item.quantity - reserved);
+  }
+
+  canRequestReturn(order: OrderResponse): boolean {
+    return order.status === 'DELIVERED'
+      && ['SUCCEEDED', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED']
+        .includes(order.paymentStatus ?? '')
+      && order.items.some(item => this.availableReturnQuantity(order, item.id) > 0);
   }
 
   requestReturn(orderId: number, reason: string): void {

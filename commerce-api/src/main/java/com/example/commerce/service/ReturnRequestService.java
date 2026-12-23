@@ -110,26 +110,30 @@ public class ReturnRequestService {
             .orElseThrow(() -> new InvalidOrderStatusException(
                 "A successful payment is required before requesting a return."
             ));
-        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+        if (payment.getStatus() == PaymentStatus.PENDING || payment.getStatus() == PaymentStatus.FAILED) {
             throw new InvalidOrderStatusException(
                 "A successful payment is required before requesting a return."
             );
         }
 
-        var existing = returnRepository.findByOrderId(orderId);
-        if (existing.isPresent()) {
-            if (existing.get().getStatus() == ReturnStatus.REQUESTED) {
-                return toResponse(existing.get());
+        List<OrderReturn> existingReturns = returnRepository.findByOrderIdOrderByRequestedAtDesc(orderId);
+        Map<OrderItem, Integer> selectedItems = selectItems(order, request.items());
+        Map<Long, Integer> reservedQuantities = reservedQuantities(existingReturns);
+        for (var selectedItem : selectedItems.entrySet()) {
+            int remaining = selectedItem.getKey().getQuantity()
+                - reservedQuantities.getOrDefault(selectedItem.getKey().getId(), 0);
+            if (selectedItem.getValue() > remaining) {
+                throw new InvalidOrderStatusException(
+                    "Return quantity exceeds the quantity still available for this order item."
+                );
             }
-            throw new InvalidOrderStatusException("A return request already exists for this order.");
         }
 
         OrderReturn orderReturn = new OrderReturn();
         orderReturn.setOrder(order);
         orderReturn.setReason(request.reason().trim());
         orderReturn.setStatus(ReturnStatus.REQUESTED);
-        Map<OrderItem, Integer> selectedItems = selectItems(order, request.items());
-        orderReturn.setRefundAmount(calculateRefundAmount(order, selectedItems));
+        orderReturn.setRefundAmount(calculateRefundAmount(order, selectedItems, existingReturns, reservedQuantities));
         for (var selectedItem : selectedItems.entrySet()) {
             var returnItem = new OrderReturnItem();
             returnItem.setOrderItem(selectedItem.getKey());
@@ -148,6 +152,27 @@ public class ReturnRequestService {
         UpdateReturnRequestDTO request,
         Authentication auth
     ) {
+        requireAdmin(auth, "Only administrators can update return requests");
+        return updateReturn(orderId, resolveLegacyReturn(orderId), request, auth);
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO updateReturn(
+        Long orderId,
+        Long returnId,
+        UpdateReturnRequestDTO request,
+        Authentication auth
+    ) {
+        requireAdmin(auth, "Only administrators can update return requests");
+        return updateReturn(orderId, findReturn(orderId, returnId), request, auth);
+    }
+
+    private ReturnRequestResponseDTO updateReturn(
+        Long orderId,
+        OrderReturn orderReturn,
+        UpdateReturnRequestDTO request,
+        Authentication auth
+    ) {
         if (!isAdmin(auth)) {
             throw new AccessDeniedException("Only administrators can update return requests");
         }
@@ -157,9 +182,6 @@ public class ReturnRequestService {
         if (order.getStatus() != OrderStatus.DELIVERED) {
             throw new InvalidOrderStatusException("Only returns for delivered orders can be processed.");
         }
-        OrderReturn orderReturn = returnRepository.findByOrderId(orderId)
-            .orElseThrow(() -> new ResourceNotFoundException("Return request not found for order id: " + orderId));
-
         if (request.adminNote() != null) {
             orderReturn.setAdminNote(request.adminNote().isBlank() ? null : request.adminNote().trim());
         }
@@ -180,6 +202,17 @@ public class ReturnRequestService {
 
     @Transactional
     public ReturnRequestResponseDTO receiveAndInspect(Long orderId, Authentication auth) {
+        requireAdmin(auth, "Only administrators can inspect returned orders");
+        return receiveAndInspect(orderId, resolveLegacyReturn(orderId), auth);
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO receiveAndInspect(Long orderId, Long returnId, Authentication auth) {
+        requireAdmin(auth, "Only administrators can inspect returned orders");
+        return receiveAndInspect(orderId, findReturn(orderId, returnId), auth);
+    }
+
+    private ReturnRequestResponseDTO receiveAndInspect(Long orderId, OrderReturn orderReturn, Authentication auth) {
         if (!isAdmin(auth)) {
             throw new AccessDeniedException("Only administrators can inspect returned orders");
         }
@@ -189,8 +222,6 @@ public class ReturnRequestService {
         if (order.getStatus() != OrderStatus.DELIVERED) {
             throw new InvalidOrderStatusException("Only returns for delivered orders can be inspected.");
         }
-        OrderReturn orderReturn = returnRepository.findByOrderId(orderId)
-            .orElseThrow(() -> new ResourceNotFoundException("Return request not found for order id: " + orderId));
         if (orderReturn.getStatus() == ReturnStatus.REFUND_PENDING
             || orderReturn.getStatus() == ReturnStatus.REFUNDED
             || orderReturn.getStatus() == ReturnStatus.REFUND_FAILED) {
@@ -204,7 +235,8 @@ public class ReturnRequestService {
             .orElseThrow(() -> new InvalidOrderStatusException(
                 "A successful payment is required before refunding this return."
             ));
-        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+        if (payment.getStatus() == PaymentStatus.PENDING || payment.getStatus() == PaymentStatus.FAILED
+            || payment.getStatus() == PaymentStatus.REFUNDED && orderReturn.getRefundAmount().signum() > 0) {
             throw new InvalidOrderStatusException(
                 "A successful payment is required before refunding this return."
             );
@@ -228,7 +260,7 @@ public class ReturnRequestService {
 
         PaymentStatus refundStatus = orderReturn.getRefundAmount().signum() == 0
             ? PaymentStatus.REFUNDED
-            : paymentService.refundPayment(payment, orderReturn.getRefundAmount());
+            : paymentService.refundPayment(payment, orderReturn.getRefundAmount(), orderReturn);
         orderReturn.setStatus(toReturnStatus(refundStatus));
         activity.record(order, "RETURN", orderReturn.getStatus().name(), InventoryMovementService.actor(auth));
         if (refundStatus == PaymentStatus.PARTIALLY_REFUNDED
@@ -245,14 +277,33 @@ public class ReturnRequestService {
         UpdateReturnTrackingRequestDTO request,
         Authentication auth
     ) {
+        requireAdmin(auth, "Only administrators can update return tracking");
+        return updateTracking(orderId, resolveLegacyReturn(orderId), request, auth);
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO updateTracking(
+        Long orderId,
+        Long returnId,
+        UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        requireAdmin(auth, "Only administrators can update return tracking");
+        return updateTracking(orderId, findReturn(orderId, returnId), request, auth);
+    }
+
+    private ReturnRequestResponseDTO updateTracking(
+        Long orderId,
+        OrderReturn orderReturn,
+        UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
         if (!isAdmin(auth)) {
             throw new AccessDeniedException("Only administrators can update return tracking");
         }
 
         Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
-        OrderReturn orderReturn = returnRepository.findByOrderId(orderId)
-            .orElseThrow(() -> new ResourceNotFoundException("Return request not found for order id: " + orderId));
         if (order.getStatus() != OrderStatus.DELIVERED || orderReturn.getStatus() != ReturnStatus.APPROVED) {
             throw new InvalidOrderStatusException("Return tracking can only be updated for approved returns.");
         }
@@ -321,11 +372,33 @@ public class ReturnRequestService {
         return selectedItems;
     }
 
-    private BigDecimal calculateRefundAmount(Order order, Map<OrderItem, Integer> selectedItems) {
-        boolean fullReturn = selectedItems.size() == order.getItems().size()
-            && selectedItems.entrySet().stream()
-                .allMatch(entry -> entry.getValue() == entry.getKey().getQuantity());
-        if (fullReturn) return order.getTotalAmount();
+    private Map<Long, Integer> reservedQuantities(List<OrderReturn> existingReturns) {
+        Map<Long, Integer> reserved = new HashMap<>();
+        for (OrderReturn existing : existingReturns) {
+            if (existing.getStatus() == ReturnStatus.REJECTED) continue;
+            for (OrderReturnItem item : existing.getItems()) {
+                reserved.merge(item.getOrderItem().getId(), item.getQuantity(), Integer::sum);
+            }
+        }
+        return reserved;
+    }
+
+    private BigDecimal calculateRefundAmount(
+        Order order,
+        Map<OrderItem, Integer> selectedItems,
+        List<OrderReturn> existingReturns,
+        Map<Long, Integer> reservedQuantities
+    ) {
+        BigDecimal alreadyAllocated = existingReturns.stream()
+            .filter(existing -> existing.getStatus() != ReturnStatus.REJECTED)
+            .map(OrderReturn::getRefundAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal remainingRefund = order.getTotalAmount().subtract(alreadyAllocated).max(BigDecimal.ZERO);
+        boolean allRemainingItems = order.getItems().stream().allMatch(item ->
+            selectedItems.getOrDefault(item, 0)
+                == item.getQuantity() - reservedQuantities.getOrDefault(item.getId(), 0)
+        );
+        if (allRemainingItems) return remainingRefund;
 
         BigDecimal selectedSubtotal = selectedItems.entrySet().stream()
             .map(entry -> entry.getKey().getUnitPriceSnapshot()
@@ -335,12 +408,35 @@ public class ReturnRequestService {
         if (subtotal.signum() == 0) return BigDecimal.ZERO;
         return order.getTotalAmount()
             .multiply(selectedSubtotal)
-            .divide(subtotal, 2, RoundingMode.HALF_UP);
+            .divide(subtotal, 2, RoundingMode.HALF_UP)
+            .min(remainingRefund);
+    }
+
+    private OrderReturn resolveLegacyReturn(Long orderId) {
+        List<OrderReturn> returns = returnRepository.findByOrderIdOrderByRequestedAtDesc(orderId);
+        if (returns.isEmpty()) {
+            throw new ResourceNotFoundException("Return request not found for order id: " + orderId);
+        }
+        if (returns.size() != 1) {
+            throw new InvalidOrderStatusException(
+                "A return id is required when an order has multiple return requests."
+            );
+        }
+        return returns.get(0);
+    }
+
+    private OrderReturn findReturn(Long orderId, Long returnId) {
+        return returnRepository.findByIdAndOrderId(returnId, orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Return request not found for order id: " + orderId));
     }
 
     private boolean isAdmin(Authentication auth) {
         return auth != null && auth.getAuthorities().stream()
             .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+    }
+
+    private void requireAdmin(Authentication auth, String message) {
+        if (!isAdmin(auth)) throw new AccessDeniedException(message);
     }
 
     private ReturnRequestResponseDTO toResponse(OrderReturn orderReturn) {

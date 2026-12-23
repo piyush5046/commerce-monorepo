@@ -8,7 +8,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface OrderReturnRepository extends JpaRepository<OrderReturn, Long> {
     @EntityGraph(attributePaths = {"items", "items.orderItem"})
-    Optional<OrderReturn> findByOrderId(Long orderId);
+    List<OrderReturn> findByOrderIdOrderByRequestedAtDesc(Long orderId);
+
+    Optional<OrderReturn> findByIdAndOrderId(Long id, Long orderId);
 
     @EntityGraph(attributePaths = {"items", "items.orderItem"})
     List<OrderReturn> findByOrderIdInOrderByRequestedAtDesc(List<Long> orderIds);

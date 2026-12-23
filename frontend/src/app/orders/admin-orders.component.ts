@@ -4,6 +4,7 @@ import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
+import { OrderResponse, ReturnRequestResponse } from '../models/order.model';
 import { OrderService, OrderStatus } from '../services/order.service';
 import { RouterLink } from '@angular/router';
 import { OrderActivityComponent } from './order-activity.component';
@@ -149,7 +150,7 @@ import { OrderSearchStore } from './order-search.store';
               }
             </td>
             <td>
-              @if (order.returnRequest; as returnRequest) {
+              @for (returnRequest of returnRequestsFor(order); track returnRequest.id) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 {{ returnRequest.reason }}<br />
                 Refund amount: {{ returnRequest.refundAmount | money:order.currency }}<br />
@@ -172,10 +173,12 @@ import { OrderSearchStore } from './order-search.store';
                     Admin note
                     <textarea #returnNote maxlength="1000"></textarea>
                   </label>
-                  <button type="button" (click)="reviewReturn(order.id, 'APPROVE', returnNote.value)">
+                  <button type="button"
+                    (click)="reviewReturn(order.id, returnRequest.id, 'APPROVE', returnNote.value)">
                     Approve
                   </button>
-                  <button type="button" (click)="reviewReturn(order.id, 'REJECT', returnNote.value)">
+                  <button type="button"
+                    (click)="reviewReturn(order.id, returnRequest.id, 'REJECT', returnNote.value)">
                     Reject
                   </button>
                 } @else if (returnRequest.status === 'APPROVED') {
@@ -191,14 +194,18 @@ import { OrderSearchStore } from './order-search.store';
                   </label>
                   <button type="button"
                     [disabled]="!returnCarrier.value.trim() || !returnTrackingNumber.value.trim()"
-                    (click)="updateReturnTracking(order.id, returnCarrier.value, returnTrackingNumber.value)">
+                    (click)="updateReturnTracking(order.id, returnRequest.id,
+                      returnCarrier.value, returnTrackingNumber.value)">
                     Save return tracking
                   </button>
-                  <button type="button" (click)="receiveAndInspect(order.id)">Received &amp; inspected</button>
+                  <button type="button" (click)="receiveAndInspect(order.id, returnRequest.id)">
+                    Received &amp; inspected
+                  </button>
                 } @else if (returnRequest.adminNote) {
                   <br />Note: {{ returnRequest.adminNote }}
                 }
-              } @else {
+                <hr />
+              } @empty {
                 No return request
               }
             </td>
@@ -292,25 +299,29 @@ export class AdminOrdersComponent implements OnInit {
     });
   }
 
-  reviewReturn(id: number, decision: 'APPROVE' | 'REJECT', adminNote: string): void {
+  returnRequestsFor(order: OrderResponse): ReturnRequestResponse[] {
+    return order.returnRequests ?? (order.returnRequest ? [order.returnRequest] : []);
+  }
+
+  reviewReturn(id: number, returnId: number, decision: 'APPROVE' | 'REJECT', adminNote: string): void {
     this.error.set(null);
-    this.orderService.reviewReturn(id, decision, adminNote).subscribe({
+    this.orderService.reviewReturn(id, returnId, decision, adminNote).subscribe({
       next: () => this.reload(),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to review return'),
     });
   }
 
-  receiveAndInspect(id: number): void {
+  receiveAndInspect(id: number, returnId: number): void {
     this.error.set(null);
-    this.orderService.receiveAndInspectReturn(id).subscribe({
+    this.orderService.receiveAndInspectReturn(id, returnId).subscribe({
       next: () => this.reload(),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to inspect returned order'),
     });
   }
 
-  updateReturnTracking(id: number, carrier: string, trackingNumber: string): void {
+  updateReturnTracking(id: number, returnId: number, carrier: string, trackingNumber: string): void {
     this.error.set(null);
-    this.orderService.updateReturnTracking(id, carrier.trim(), trackingNumber.trim()).subscribe({
+    this.orderService.updateReturnTracking(id, returnId, carrier.trim(), trackingNumber.trim()).subscribe({
       next: () => this.reload(),
       error: err => this.error.set(err.error?.message ?? 'Unable to update return tracking.'),
     });
