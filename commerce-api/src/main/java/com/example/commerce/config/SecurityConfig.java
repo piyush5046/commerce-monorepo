@@ -42,7 +42,7 @@ public class SecurityConfig {
                     "/guest-orders", "/claim-guest-order",
                     "/addresses", "/orders", "/admin/orders",
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales",
-                    "/admin/notifications", "/wishlist"
+                    "/admin/notifications", "/admin/shipment-exceptions", "/wishlist"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/orders/*/receipt").permitAll()
@@ -67,6 +67,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/sales/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/orders/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/notifications/**").hasRole("ADMIN")
+                .requestMatchers("/api/admin/shipment-exceptions/**").hasRole("ADMIN")
                 .requestMatchers("/api/wishlist/**").authenticated()
                 .requestMatchers(HttpMethod.PATCH, "/api/orders/*/status").hasRole("ADMIN")
                 .requestMatchers("/api/orders/**").authenticated()

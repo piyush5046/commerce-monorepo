@@ -3,6 +3,7 @@ package com.example.commerce;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,10 +13,14 @@ import com.example.commerce.dto.OrderItemRequestDTO;
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.Role;
+import com.example.commerce.entity.User;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.OrderActivityRepository;
+import com.example.commerce.repository.UserRepository;
 import com.example.commerce.service.CarrierTrackingLinkService;
 import com.example.commerce.service.ProductService;
+import com.example.commerce.security.JwtService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
@@ -52,6 +57,8 @@ class ShipmentTrackingWebhookIntegrationTest {
     @Autowired private CarrierTrackingLinkService trackingLinks;
     @Autowired private NotificationOutboxRepository notifications;
     @Autowired private OrderActivityRepository activities;
+    @Autowired private UserRepository users;
+    @Autowired private JwtService jwtService;
 
     @Test
     void verifiesWebhookAndAdvancesPaidOrderMonotonicallyAndIdempotently() throws Exception {
@@ -323,6 +330,106 @@ class ShipmentTrackingWebhookIntegrationTest {
     }
 
     @Test
+    void adminsCanResolveDeliveryExceptionsAndResolutionAppearsInOrderActivity() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
+            "EXCEPTION-" + UUID.randomUUID(), "Exception item", new BigDecimal("25.00"), 5));
+        MvcResult orderResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CreateOrderRequestDTO(
+                    List.of(new OrderItemRequestDTO(product.id(), 1)), createAddress(customer)))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        JsonNode order = objectMapper.readTree(orderResult.getResponse().getContentAsString());
+        long orderId = order.path("id").asLong();
+        String orderNumber = order.path("orderNumber").asText();
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"STRIPE\"}"))
+            .andExpect(status().isOk());
+
+        String exceptionEvent = detailedEvent(orderNumber, "DELIVERY_EXCEPTION", "admin-exception-1",
+            "2026-12-22T12:00:00Z", "Oakland, CA");
+        mockMvc.perform(post("/api/shipment-tracking/webhook")
+                .header("X-Tracking-Signature", signature(exceptionEvent))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(exceptionEvent))
+            .andExpect(status().isOk());
+        long eventId = objectMapper.readTree(mockMvc.perform(get("/api/orders/{id}/shipment-events", orderId)
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).path("events").get(0).path("id").asLong();
+
+        String adminEmail = "shipment-admin-" + UUID.randomUUID() + "@example.com";
+        String adminToken = createAdminToken(adminEmail);
+        mockMvc.perform(get("/api/admin/shipment-exceptions"))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/shipment-exceptions")
+                .header("Authorization", "Bearer " + customer.token()))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/shipment-exceptions")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("status", "OPEN")
+                .param("size", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(eventId))
+            .andExpect(jsonPath("$.items[0].orderNumber").value(orderNumber))
+            .andExpect(jsonPath("$.items[0].location").value("Oakland, CA"))
+            .andExpect(jsonPath("$.items[0].trackingUrl")
+                .value("https://www.ups.com/track?tracknum=1Z999AA10123456784"));
+        mockMvc.perform(get("/api/admin/shipment-exceptions")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("status", "INVALID"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/admin/shipment-exceptions/{id}/resolve", eventId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resolutionNote\":\"  \"}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/admin/shipment-exceptions/{id}/resolve", eventId)
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resolutionNote\":\"Carrier confirmed a new delivery attempt.\"}"))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/admin/shipment-exceptions/{id}/resolve", eventId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resolutionNote\":\"Carrier confirmed a new delivery attempt.\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.resolutionNote").value("Carrier confirmed a new delivery attempt."))
+            .andExpect(jsonPath("$.resolvedBy").value(adminEmail))
+            .andExpect(jsonPath("$.resolvedAt").isNotEmpty());
+        mockMvc.perform(put("/api/admin/shipment-exceptions/{id}/resolve", eventId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resolutionNote\":\"Duplicate resolution.\"}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/admin/shipment-exceptions")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("status", "OPEN"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(0));
+        mockMvc.perform(get("/api/admin/shipment-exceptions")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("status", "RESOLVED"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].resolutionNote").value("Carrier confirmed a new delivery attempt."));
+
+        var timeline = activities.findByOrderIdOrderByIdAsc(orderId,
+            org.springframework.data.domain.PageRequest.of(0, 30));
+        assertThat(timeline.getContent().stream()
+            .filter(activity -> activity.getStatus().equals("DELIVERY_EXCEPTION_RESOLVED"))
+            .map(activity -> activity.getActor()))
+            .containsExactly(adminEmail);
+    }
+
+    @Test
     void guestCanReadTrackingEventsUsingTheGuestOrderToken() throws Exception {
         ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
             "GUEST-TRACK-" + UUID.randomUUID(), "Guest tracked item", new BigDecimal("25.00"), 5));
@@ -416,5 +523,13 @@ class ShipmentTrackingWebhookIntegrationTest {
             .andExpect(status().isCreated())
             .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString()).path("id").asLong();
+    }
+
+    private String createAdminToken(String email) {
+        User admin = new User();
+        admin.setEmail(email);
+        admin.setPasswordHash("unused");
+        admin.setRole(Role.ADMIN);
+        return jwtService.generateToken(users.saveAndFlush(admin));
     }
 }

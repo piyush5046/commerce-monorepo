@@ -49,6 +49,15 @@ public class ShipmentTrackingEvent {
     @Column(length = 120, updatable = false)
     private String location;
 
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
+    @Column(name = "resolution_note", length = 1000)
+    private String resolutionNote;
+
+    @Column(name = "resolved_by", length = 255)
+    private String resolvedBy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -82,4 +91,12 @@ public class ShipmentTrackingEvent {
     public ShipmentTrackingStatus getStatus() { return status; }
     public Instant getOccurredAt() { return occurredAt; }
     public String getLocation() { return location; }
+    public Instant getResolvedAt() { return resolvedAt; }
+    public String getResolutionNote() { return resolutionNote; }
+    public String getResolvedBy() { return resolvedBy; }
+    public void resolve(String note, String actor, Instant resolvedAt) {
+        this.resolutionNote = note;
+        this.resolvedBy = actor;
+        this.resolvedAt = resolvedAt;
+    }
 }
