@@ -3,7 +3,9 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AccountService } from '../services/account.service';
 import { AuthService } from '../auth/auth.service';
-import { AccountProfile, ShipmentNotificationPreferences } from '../models/account.model';
+import {
+  AbandonedCartPreferences, AccountProfile, ShipmentNotificationPreferences,
+} from '../models/account.model';
 
 @Component({
   selector: 'app-account',
@@ -65,6 +67,27 @@ import { AccountProfile, ShipmentNotificationPreferences } from '../models/accou
         <button type="button" (click)="loadShipmentNotificationPreferences()">Retry loading preferences</button>
       }
 
+      <h3>Abandoned-cart email reminders</h3>
+      <p>When enabled, we send one reminder after the configured delay. Reminders are sent only to verified email
+        addresses and stop when you change or check out your cart.</p>
+      @if (cartReminderError()) { <p role="alert" style="color:#b91c1c;">{{ cartReminderError() }}</p> }
+      @if (cartReminderMessage()) { <p role="status">{{ cartReminderMessage() }}</p> }
+      @if (cartReminderLoading()) {
+        <p>Loading abandoned-cart preferences...</p>
+      } @else if (cartReminderLoaded()) {
+        <form (ngSubmit)="saveAbandonedCartPreferences()"
+          style="display:flex; flex-direction:column; gap:10px; max-width:360px;">
+          <label>
+            <input type="checkbox" name="abandonedCartEmails" [(ngModel)]="abandonedCartEmails"
+              [disabled]="cartReminderSaving()" />
+            Send me abandoned-cart reminders
+          </label>
+          <button type="submit" [disabled]="cartReminderSaving()">Save reminder preference</button>
+        </form>
+      } @else {
+        <button type="button" (click)="loadAbandonedCartPreferences()">Retry loading preference</button>
+      }
+
       <h3>Change password</h3>
       <form (ngSubmit)="changePassword()" style="display:flex; flex-direction:column; gap:10px; max-width:360px;">
         <label>
@@ -97,16 +120,23 @@ export class AccountComponent implements OnInit {
   readonly preferencesSaving = signal(false);
   readonly preferencesError = signal<string | null>(null);
   readonly preferencesMessage = signal<string | null>(null);
+  readonly cartReminderLoading = signal(true);
+  readonly cartReminderLoaded = signal(false);
+  readonly cartReminderSaving = signal(false);
+  readonly cartReminderError = signal<string | null>(null);
+  readonly cartReminderMessage = signal<string | null>(null);
   outForDeliveryEmails = true;
   deliveryExceptionEmails = true;
   deliveryExceptionResolutionEmails = true;
   estimatedDeliveryEmails = true;
+  abandonedCartEmails = false;
   currentPassword = '';
   newPassword = '';
   confirmPassword = '';
   ngOnInit(): void {
     this.loadProfile();
     this.loadShipmentNotificationPreferences();
+    this.loadAbandonedCartPreferences();
   }
 
   saveShipmentNotificationPreferences(): void {
@@ -145,6 +175,23 @@ export class AccountComponent implements OnInit {
       error: error => {
         this.error.set(error.error?.message ?? 'Could not update your profile.');
         this.saving.set(false);
+      },
+    });
+  }
+
+  saveAbandonedCartPreferences(): void {
+    this.cartReminderSaving.set(true);
+    this.cartReminderError.set(null);
+    this.cartReminderMessage.set(null);
+    this.accountService.updateAbandonedCartPreferences(this.abandonedCartEmails).subscribe({
+      next: preferences => {
+        this.setAbandonedCartPreferences(preferences);
+        this.cartReminderMessage.set('Abandoned-cart reminder preference saved.');
+        this.cartReminderSaving.set(false);
+      },
+      error: error => {
+        this.cartReminderError.set(error.error?.message ?? 'Could not save this reminder preference.');
+        this.cartReminderSaving.set(false);
       },
     });
   }
@@ -198,11 +245,31 @@ export class AccountComponent implements OnInit {
     });
   }
 
+  loadAbandonedCartPreferences(): void {
+    this.cartReminderLoading.set(true);
+    this.cartReminderError.set(null);
+    this.accountService.getAbandonedCartPreferences().subscribe({
+      next: preferences => {
+        this.setAbandonedCartPreferences(preferences);
+        this.cartReminderLoaded.set(true);
+        this.cartReminderLoading.set(false);
+      },
+      error: error => {
+        this.cartReminderError.set(error.error?.message ?? 'Could not load this reminder preference.');
+        this.cartReminderLoading.set(false);
+      },
+    });
+  }
+
   private setShipmentNotificationPreferences(preferences: ShipmentNotificationPreferences): void {
     this.outForDeliveryEmails = preferences.outForDeliveryEmails;
     this.deliveryExceptionEmails = preferences.deliveryExceptionEmails;
     this.deliveryExceptionResolutionEmails = preferences.deliveryExceptionResolutionEmails;
     this.estimatedDeliveryEmails = preferences.estimatedDeliveryEmails;
+  }
+
+  private setAbandonedCartPreferences(preferences: AbandonedCartPreferences): void {
+    this.abandonedCartEmails = preferences.enabled;
   }
 
   private clearFeedback(): void {

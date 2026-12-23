@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
-import { AccountProfile, ShipmentNotificationPreferences } from '../models/account.model';
+import {
+  AbandonedCartPreferences, AccountProfile, ShipmentNotificationPreferences,
+} from '../models/account.model';
 import { AuthService } from '../auth/auth.service';
 import { AccountService } from '../services/account.service';
 import { AccountComponent } from './account.component';
@@ -19,12 +21,15 @@ describe('AccountComponent shipment preferences', () => {
     deliveryExceptionResolutionEmails: true,
     estimatedDeliveryEmails: true,
   };
+  const cartReminderDefaults: AbandonedCartPreferences = { enabled: false };
 
   it('loads preferences and saves shipment alert choices', async () => {
     const accountService = {
       getProfile: vi.fn().mockReturnValue(of(profile)),
       getShipmentNotificationPreferences: vi.fn().mockReturnValue(of(defaults)),
       updateShipmentNotificationPreferences: vi.fn().mockImplementation(value => of(value)),
+      getAbandonedCartPreferences: vi.fn().mockReturnValue(of(cartReminderDefaults)),
+      updateAbandonedCartPreferences: vi.fn().mockImplementation(enabled => of({ enabled })),
     };
     await TestBed.configureTestingModule({
       imports: [AccountComponent],
@@ -39,10 +44,12 @@ describe('AccountComponent shipment preferences', () => {
     fixture.detectChanges();
 
     expect(accountService.getShipmentNotificationPreferences).toHaveBeenCalledOnce();
+    expect(accountService.getAbandonedCartPreferences).toHaveBeenCalledOnce();
     expect(fixture.nativeElement.textContent).toContain('Essential order and payment updates are not affected.');
     expect(fixture.nativeElement.querySelector('input[name="outForDeliveryEmails"]').checked).toBe(true);
     expect(fixture.nativeElement.querySelector('input[name="deliveryExceptionResolutionEmails"]').checked).toBe(true);
     expect(fixture.nativeElement.querySelector('input[name="estimatedDeliveryEmails"]').checked).toBe(true);
+    expect(fixture.nativeElement.querySelector('input[name="abandonedCartEmails"]').checked).toBe(false);
 
     fixture.componentInstance.outForDeliveryEmails = false;
     fixture.componentInstance.deliveryExceptionEmails = true;
@@ -58,6 +65,12 @@ describe('AccountComponent shipment preferences', () => {
       estimatedDeliveryEmails: false,
     });
     expect(fixture.nativeElement.textContent).toContain('Shipment email preferences saved.');
+
+    fixture.componentInstance.abandonedCartEmails = true;
+    fixture.componentInstance.saveAbandonedCartPreferences();
+    fixture.detectChanges();
+    expect(accountService.updateAbandonedCartPreferences).toHaveBeenCalledWith(true);
+    expect(fixture.nativeElement.textContent).toContain('Abandoned-cart reminder preference saved.');
   });
 
   it('does not show editable defaults when loading preferences fails', async () => {
@@ -67,6 +80,8 @@ describe('AccountComponent shipment preferences', () => {
         throwError(() => ({ error: { message: 'Preferences unavailable' } })),
       ),
       updateShipmentNotificationPreferences: vi.fn(),
+      getAbandonedCartPreferences: vi.fn().mockReturnValue(of(cartReminderDefaults)),
+      updateAbandonedCartPreferences: vi.fn(),
     };
     await TestBed.configureTestingModule({
       imports: [AccountComponent],

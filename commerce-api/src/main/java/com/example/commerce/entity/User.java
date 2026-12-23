@@ -46,6 +46,18 @@ public class User {
     @Column(name = "estimated_delivery_email_enabled", nullable = false)
     private boolean estimatedDeliveryEmailEnabled = true;
 
+    @Column(name = "abandoned_cart_email_enabled", nullable = false)
+    private boolean abandonedCartEmailEnabled;
+
+    @Column(name = "cart_updated_at")
+    private Instant cartUpdatedAt;
+
+    @Column(name = "cart_version", nullable = false)
+    private long cartVersion;
+
+    @Column(name = "last_cart_reminder_version", nullable = false)
+    private long lastCartReminderVersion;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private Role role = Role.CUSTOMER;
@@ -81,6 +93,16 @@ public class User {
     }
     public boolean isEstimatedDeliveryEmailEnabled() { return estimatedDeliveryEmailEnabled; }
     public void setEstimatedDeliveryEmailEnabled(boolean enabled) { this.estimatedDeliveryEmailEnabled = enabled; }
+    public boolean isAbandonedCartEmailEnabled() { return abandonedCartEmailEnabled; }
+    public void setAbandonedCartEmailEnabled(boolean enabled) { this.abandonedCartEmailEnabled = enabled; }
+    public Instant getCartUpdatedAt() { return cartUpdatedAt; }
+    public void setCartUpdatedAt(Instant cartUpdatedAt) { this.cartUpdatedAt = cartUpdatedAt; }
+    public long getCartVersion() { return cartVersion; }
+    public void incrementCartVersion() { cartVersion = Math.addExact(cartVersion, 1); }
+    public long getLastCartReminderVersion() { return lastCartReminderVersion; }
+    public void setLastCartReminderVersion(long lastCartReminderVersion) {
+        this.lastCartReminderVersion = lastCartReminderVersion;
+    }
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
     public Instant getCreatedAt() { return createdAt; }

@@ -6,7 +6,7 @@ import {
   AdminNotification, AdminNotificationService, NotificationFilters, NotificationPage,
 } from '../services/admin-notification.service';
 
-const STATUSES = ['', 'PENDING', 'PROCESSING', 'SENT', 'FAILED'] as const;
+const STATUSES = ['', 'PENDING', 'PROCESSING', 'SENT', 'FAILED', 'CANCELLED'] as const;
 
 @Component({
   selector: 'app-admin-notifications',
@@ -23,6 +23,7 @@ const STATUSES = ['', 'PENDING', 'PROCESSING', 'SENT', 'FAILED'] as const;
           <option value="PROCESSING">Processing</option>
           <option value="SENT">Sent</option>
           <option value="FAILED">Failed</option>
+          <option value="CANCELLED">Cancelled</option>
         </select>
       </label>
       <label>Created from (UTC) <input #from type="date" min="0001-01-01" max="9998-12-31" /></label>

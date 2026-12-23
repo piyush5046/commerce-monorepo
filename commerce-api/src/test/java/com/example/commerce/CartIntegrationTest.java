@@ -13,8 +13,14 @@ import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.NotificationOutboxStatus;
+import com.example.commerce.repository.NotificationOutboxRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.service.AbandonedCartReminderService;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +50,15 @@ class CartIntegrationTest {
     @Autowired
     private ProductService productService;
 
+    @Autowired
+    private AbandonedCartReminderService abandonedCartReminders;
+
+    @Autowired
+    private NotificationOutboxRepository notificationOutboxRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
     @Test
     void shouldManageCartItemsAndKeepCartsIsolatedByUser() throws Exception {
         AuthResponseDTO userA = registerCustomer();
@@ -64,6 +79,7 @@ class CartIntegrationTest {
         mockMvc.perform(delete("/api/cart/items/{productId}", product.id())
                 .header("Authorization", "Bearer " + userB.token()))
             .andExpect(status().isNoContent());
+        assertThat(userRepository.findByEmailIgnoreCase(userB.email()).orElseThrow().getCartVersion()).isZero();
 
         mockMvc.perform(put("/api/cart/items/{productId}", product.id())
                 .header("Authorization", "Bearer " + userB.token())
@@ -88,8 +104,22 @@ class CartIntegrationTest {
     @Test
     void shouldCheckoutCartClearItAndReplayWithSameIdempotencyKey() throws Exception {
         AuthResponseDTO customer = registerCustomer();
+        var checkoutUser = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow();
+        checkoutUser.setEmailVerified(true);
+        userRepository.saveAndFlush(checkoutUser);
         ProductResponseDTO product = createProduct(8);
         addItem(customer, product.id(), 3).andExpect(status().isOk());
+        mockMvc.perform(put("/api/account/notification-preferences/abandoned-cart")
+                .header("Authorization", "Bearer " + customer.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true}"))
+            .andExpect(status().isOk());
+        assertThat(abandonedCartReminders.queueDueReminders(Instant.now().plus(Duration.ofHours(25)))).isEqualTo(1);
+        var reminder = notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getEventKey().startsWith("cart-reminder:"))
+            .findFirst().orElseThrow();
+        assertThat(reminder.getBodyText()).contains("http://localhost:4200/checkout");
+        assertThat(abandonedCartReminders.isCurrentReminder(reminder.getEventKey())).isTrue();
         long addressId = createAddress(customer);
         String idempotencyKey = UUID.randomUUID().toString();
 
@@ -105,6 +135,9 @@ class CartIntegrationTest {
             .andReturn();
         String orderNumber = objectMapper.readTree(checkout.getResponse().getContentAsString())
             .get("orderNumber").asString();
+        assertThat(notificationOutboxRepository.findById(reminder.getId()).orElseThrow().getStatus())
+            .isEqualTo(NotificationOutboxStatus.CANCELLED);
+        assertThat(abandonedCartReminders.isCurrentReminder(reminder.getEventKey())).isFalse();
 
         mockMvc.perform(get("/api/cart").header("Authorization", "Bearer " + customer.token()))
             .andExpect(status().isOk())
@@ -130,6 +163,57 @@ class CartIntegrationTest {
             .andExpect(status().isBadRequest());
 
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(5);
+    }
+
+    @Test
+    void shouldQueueOneOptInReminderPerCartRevisionAndCancelItWhenOptedOut() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        var reminderUser = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow();
+        reminderUser.setEmailVerified(true);
+        userRepository.saveAndFlush(reminderUser);
+        ProductResponseDTO product = createProduct(5);
+        addItem(customer, product.id(), 1).andExpect(status().isOk());
+        String customerToken = "Bearer " + customer.token();
+
+        mockMvc.perform(get("/api/account/notification-preferences/abandoned-cart")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.enabled").value(false));
+        mockMvc.perform(put("/api/account/notification-preferences/abandoned-cart")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.enabled").value(true));
+
+        Instant firstScan = Instant.now().plus(Duration.ofHours(25));
+        assertThat(abandonedCartReminders.queueDueReminders(Instant.now().plus(Duration.ofHours(23)))).isZero();
+        assertThat(abandonedCartReminders.queueDueReminders(firstScan)).isEqualTo(1);
+        assertThat(abandonedCartReminders.queueDueReminders(firstScan)).isZero();
+        var firstReminder = notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getEventKey().startsWith("cart-reminder:"))
+            .findFirst().orElseThrow();
+        assertThat(firstReminder.getBodyText()).contains(product.sku()).contains("/checkout");
+
+        addItem(customer, product.id(), 1).andExpect(status().isOk());
+        assertThat(abandonedCartReminders.isCurrentReminder(firstReminder.getEventKey())).isFalse();
+        assertThat(notificationOutboxRepository.findById(firstReminder.getId()).orElseThrow().getStatus())
+            .isEqualTo(NotificationOutboxStatus.CANCELLED);
+        assertThat(abandonedCartReminders.queueDueReminders(Instant.now().plus(Duration.ofHours(25))))
+            .isEqualTo(1);
+        var currentReminder = notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getEventKey().startsWith("cart-reminder:"))
+            .filter(entry -> entry.getStatus() == NotificationOutboxStatus.PENDING)
+            .findFirst().orElseThrow();
+
+        mockMvc.perform(put("/api/account/notification-preferences/abandoned-cart")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.enabled").value(false));
+        assertThat(notificationOutboxRepository.findById(currentReminder.getId()).orElseThrow().getStatus())
+            .isEqualTo(NotificationOutboxStatus.CANCELLED);
     }
 
     @Test

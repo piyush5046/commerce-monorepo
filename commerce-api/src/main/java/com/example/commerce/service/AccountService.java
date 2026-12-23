@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.AccountProfileResponseDTO;
+import com.example.commerce.dto.AbandonedCartPreferencesResponseDTO;
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.ChangePasswordRequestDTO;
 import com.example.commerce.dto.ShipmentNotificationPreferencesRequestDTO;
@@ -21,11 +22,18 @@ public class AccountService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AbandonedCartReminderService abandonedCartReminders;
 
-    public AccountService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
+    public AccountService(
+        UserRepository userRepository,
+        PasswordEncoder passwordEncoder,
+        JwtService jwtService,
+        AbandonedCartReminderService abandonedCartReminders
+    ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.abandonedCartReminders = abandonedCartReminders;
     }
 
     @Transactional(readOnly = true)
@@ -60,6 +68,14 @@ public class AccountService {
             user.setEstimatedDeliveryEmailEnabled(request.estimatedDeliveryEmails());
         }
         return toShipmentNotificationPreferences(user);
+    }
+
+    public AbandonedCartPreferencesResponseDTO getAbandonedCartPreferences(String email) {
+        return abandonedCartReminders.getPreferences(email);
+    }
+
+    public AbandonedCartPreferencesResponseDTO updateAbandonedCartPreferences(String email, boolean enabled) {
+        return abandonedCartReminders.updatePreferences(email, enabled);
     }
 
     @Transactional

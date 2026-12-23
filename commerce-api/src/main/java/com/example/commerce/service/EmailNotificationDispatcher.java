@@ -20,15 +20,18 @@ public class EmailNotificationDispatcher {
     private static final Logger logger = LoggerFactory.getLogger(EmailNotificationDispatcher.class);
 
     private final NotificationOutboxService outboxService;
+    private final AbandonedCartReminderService cartReminders;
     private final JavaMailSender mailSender;
     private final String fromAddress;
 
     public EmailNotificationDispatcher(
         NotificationOutboxService outboxService,
+        AbandonedCartReminderService cartReminders,
         JavaMailSender mailSender,
         @Value("${app.notifications.from:no-reply@example.com}") String fromAddress
     ) {
         this.outboxService = outboxService;
+        this.cartReminders = cartReminders;
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
     }
@@ -41,6 +44,11 @@ public class EmailNotificationDispatcher {
             NotificationOutboxEntry entry = outboxService.claim(id, now, now.plus(5, ChronoUnit.MINUTES))
                 .orElse(null);
             if (entry == null) continue;
+            if (AbandonedCartReminderService.isReminderEvent(entry.getEventKey())
+                && !cartReminders.isCurrentReminder(entry.getEventKey())) {
+                outboxService.cancelClaimedCartReminder(entry);
+                continue;
+            }
 
             try {
                 send(entry);
