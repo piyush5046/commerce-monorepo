@@ -50,6 +50,8 @@ When an administrator resolves a delivery exception, the customer receives an id
 
 Customers can request a full-order return within eight days after delivery. Administrators review the request and record receipt/inspection; inventory is restocked and a Stripe refund is requested only after inspection. Configure the eligibility window with `RETURN_WINDOW_DAYS` if needed.
 
+After approving a return, administrators can record or update the return carrier and tracking number in admin orders. Customers see the carrier link and return progress in their order history; adding or changing tracking queues a notification, and receipt/inspection queues a separate update. Tracking links are generated only for supported carriers.
+
 Customers can leave one product review for each delivered order item. Reviews are marked as verified purchases, require administrator approval before appearing publicly, and can be hidden later. Public product listings include the average rating and review count.
 
 Administrators can create and deactivate percentage or fixed-amount coupons with optional expiration dates and redemption limits from `/admin/coupons`. Customers can preview a coupon at checkout; the API recalculates and redeems it transactionally, and each order stores its subtotal, discount, coupon code, and final total as an immutable pricing snapshot.

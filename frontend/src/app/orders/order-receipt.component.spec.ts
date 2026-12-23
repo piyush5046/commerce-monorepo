@@ -24,7 +24,9 @@ describe('Order receipts', () => {
       addressLine1: '123 Main', addressLine2: null, city: 'Town', region: 'CA',
       postalCode: '90210', country: 'US' },
     returnRequest: { id: 1, orderId: 8, status: 'REFUNDED', reason: 'private reason',
-      adminNote: 'private note', requestedAt: '2026-01-03T00:00:00Z',
+      adminNote: 'private note', returnCarrier: 'UPS', returnTrackingNumber: '1ZRETURN123',
+      returnTrackingUrl: 'https://www.ups.com/track?tracknum=1ZRETURN123',
+      requestedAt: '2026-01-03T00:00:00Z',
       reviewedAt: null, receivedAt: null, completedAt: null },
   };
 
@@ -142,9 +144,15 @@ describe('Order receipts', () => {
     }).compileComponents();
     for (const fixture of [TestBed.createComponent(OrdersHistoryComponent), TestBed.createComponent(AdminOrdersComponent)]) {
       fixture.detectChanges();
-      const link = fixture.nativeElement.querySelector('a') as HTMLAnchorElement;
-      expect(link.textContent).toContain('Receipt');
-      expect(link.getAttribute('href')).toBe('/orders/8/receipt');
+      const link = Array.from(fixture.nativeElement.querySelectorAll('a') as NodeListOf<HTMLAnchorElement>)
+        .find(anchor => anchor.textContent?.includes('Receipt'));
+      expect(link).toBeTruthy();
+      expect(link!.textContent).toContain('Receipt');
+      expect(link!.getAttribute('href')).toBe('/orders/8/receipt');
+      expect(fixture.nativeElement.textContent).toContain('Return shipment: UPS · 1ZRETURN123');
+      const returnTracking = Array.from(fixture.nativeElement.querySelectorAll('a') as NodeListOf<HTMLAnchorElement>)
+        .find(anchor => anchor.textContent?.trim() === 'Track return');
+      expect(returnTracking?.href).toBe('https://www.ups.com/track?tracknum=1ZRETURN123');
       const activity = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
         .find(button => button.textContent?.trim() === 'Activity');
       expect(activity).toBeTruthy();
@@ -153,6 +161,38 @@ describe('Order receipts', () => {
       expect(fixture.nativeElement.textContent).toContain('No recorded activity');
     }
     expect(getActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets admins save return carrier tracking after approval', async () => {
+    const approved: OrderResponse = {
+      ...order,
+      returnRequest: { ...order.returnRequest!, status: 'APPROVED' },
+    };
+    const service = {
+      searchOrders: vi.fn(() => of({
+        orders: [approved], page: 0, size: 20, totalElements: 1, totalPages: 1,
+      })),
+      updateReturnTracking: vi.fn(() => of(approved.returnRequest!)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminOrdersComponent],
+      providers: [provideRouter([]),
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: AuthService, useValue: { isAdmin: () => true } },
+        { provide: OrderService, useValue: service },
+        { provide: ProductReviewService, useValue: {} }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminOrdersComponent);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('input[name="returnCarrier"]') as HTMLInputElement).value = ' FedEx ';
+    (fixture.nativeElement.querySelector('input[name="returnTrackingNumber"]') as HTMLInputElement).value =
+      ' 123456789 ';
+    const save = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.trim() === 'Save return tracking');
+    expect(save).toBeTruthy();
+    save!.click();
+
+    expect(service.updateReturnTracking).toHaveBeenCalledWith(8, 'FedEx', '123456789');
   });
 
   it('applies filters in both order lists and keeps them after an action', async () => {

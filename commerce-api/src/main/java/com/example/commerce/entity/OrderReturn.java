@@ -36,6 +36,12 @@ public class OrderReturn {
     @Column(name = "admin_note", length = 1000)
     private String adminNote;
 
+    @Column(name = "return_carrier", length = 80)
+    private String returnCarrier;
+
+    @Column(name = "return_tracking_number", length = 120)
+    private String returnTrackingNumber;
+
     @Column(name = "requested_at", nullable = false, updatable = false)
     private Instant requestedAt;
 
@@ -63,6 +69,10 @@ public class OrderReturn {
     public void setReason(String reason) { this.reason = reason; }
     public String getAdminNote() { return adminNote; }
     public void setAdminNote(String adminNote) { this.adminNote = adminNote; }
+    public String getReturnCarrier() { return returnCarrier; }
+    public void setReturnCarrier(String returnCarrier) { this.returnCarrier = returnCarrier; }
+    public String getReturnTrackingNumber() { return returnTrackingNumber; }
+    public void setReturnTrackingNumber(String returnTrackingNumber) { this.returnTrackingNumber = returnTrackingNumber; }
     public Instant getRequestedAt() { return requestedAt; }
     public Instant getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(Instant reviewedAt) { this.reviewedAt = reviewedAt; }

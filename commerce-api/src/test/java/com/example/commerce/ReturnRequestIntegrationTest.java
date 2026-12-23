@@ -97,6 +97,20 @@ class ReturnRequestIntegrationTest {
         mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
                 .header("Authorization", bearer(adminToken)))
             .andExpect(status().isConflict());
+        mockMvc.perform(patch("/api/orders/{id}/returns/tracking", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isConflict());
+        mockMvc.perform(patch("/api/orders/{id}/returns/tracking", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isForbidden());
         assertStock(product.getId(), 1);
 
         mockMvc.perform(patch("/api/orders/{id}/returns", order.id())
@@ -110,6 +124,32 @@ class ReturnRequestIntegrationTest {
         assertThat(notificationOutboxRepository.findByEventKey(
             "return:" + orderReturn.getId() + ":APPROVED"
         )).isPresent();
+        mockMvc.perform(patch("/api/orders/{id}/returns/tracking", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.returnCarrier").value("UPS"))
+            .andExpect(jsonPath("$.returnTrackingNumber").value("1ZRETURN123"))
+            .andExpect(jsonPath("$.returnTrackingUrl")
+                .value("https://www.ups.com/track?tracknum=1ZRETURN123"));
+        var trackingEmails = notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Return shipment tracking - " + order.orderNumber()))
+            .toList();
+        assertThat(trackingEmails).hasSize(1);
+        assertThat(trackingEmails.get(0).getBodyText()).contains("Track your return: https://www.ups.com/track");
+        mockMvc.perform(patch("/api/orders/{id}/returns/tracking", order.id())
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isOk());
+        assertThat(notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getSubject().equals("Return shipment tracking - " + order.orderNumber())))
+            .hasSize(1);
         assertStock(product.getId(), 1);
 
         mockMvc.perform(post("/api/orders/{id}/returns/receive", order.id())
@@ -125,6 +165,13 @@ class ReturnRequestIntegrationTest {
         assertThat(history.get(1).getNewStock()).isEqualTo(2);
         assertThat(history.get(1).getOrderId()).isEqualTo(order.id());
         assertThat(history.get(1).getActor()).isEqualTo(jwtService.parseClaims(adminToken).getSubject());
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "return:" + orderReturn.getId() + ":RECEIVED"
+        )).isPresent();
+        var receivedEmail = notificationOutboxRepository.findByEventKey(
+            "return:" + orderReturn.getId() + ":RECEIVED"
+        ).orElseThrow();
+        assertThat(receivedEmail.getBodyText()).contains("has been received and inspected");
         Payment refundedPayment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id())
             .orElseThrow();
         assertThat(refundedPayment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
@@ -138,14 +185,21 @@ class ReturnRequestIntegrationTest {
             .andExpect(jsonPath("$.status").value("REFUNDED"));
         assertStock(product.getId(), 2);
         assertThat(movements.findByProductId(product.getId(), PageRequest.of(0, 10)).getTotalElements()).isEqualTo(2);
+        assertThat(notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getEventKey().equals("return:" + orderReturn.getId() + ":RECEIVED")))
+            .hasSize(1);
         mockMvc.perform(get("/api/orders/{id}", order.id())
                 .header("Authorization", bearer(customer.token())))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.returnRequest.status").value("REFUNDED"));
+            .andExpect(jsonPath("$.returnRequest.status").value("REFUNDED"))
+            .andExpect(jsonPath("$.returnRequest.returnCarrier").value("UPS"))
+            .andExpect(jsonPath("$.returnRequest.returnTrackingNumber").value("1ZRETURN123"))
+            .andExpect(jsonPath("$.returnRequest.returnTrackingUrl")
+                .value("https://www.ups.com/track?tracknum=1ZRETURN123"));
         mockMvc.perform(get("/api/orders/{id}/activity", order.id())
                 .header("Authorization", bearer(adminToken)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.events.length()").value(9))
+            .andExpect(jsonPath("$.events.length()").value(10))
             .andExpect(jsonPath("$.events[0].status").value("CREATED"))
             .andExpect(jsonPath("$.events[1].status").value("SUCCEEDED"))
             .andExpect(jsonPath("$.events[2].status").value("SHIPPED"))
@@ -153,13 +207,14 @@ class ReturnRequestIntegrationTest {
             .andExpect(jsonPath("$.events[4].status").value("REQUESTED"))
             .andExpect(jsonPath("$.events[4].actor").value(customer.email()))
             .andExpect(jsonPath("$.events[5].status").value("APPROVED"))
-            .andExpect(jsonPath("$.events[6].status").value("RECEIVED"))
-            .andExpect(jsonPath("$.events[6].actor").value(jwtService.parseClaims(adminToken).getSubject()))
-            .andExpect(jsonPath("$.events[7].category").value("PAYMENT"))
-            .andExpect(jsonPath("$.events[7].status").value("REFUNDED"))
+            .andExpect(jsonPath("$.events[6].status").value("TRACKING_UPDATED"))
+            .andExpect(jsonPath("$.events[7].status").value("RECEIVED"))
             .andExpect(jsonPath("$.events[7].actor").value(jwtService.parseClaims(adminToken).getSubject()))
-            .andExpect(jsonPath("$.events[8].category").value("RETURN"))
-            .andExpect(jsonPath("$.events[8].status").value("REFUNDED"));
+            .andExpect(jsonPath("$.events[8].category").value("PAYMENT"))
+            .andExpect(jsonPath("$.events[8].status").value("REFUNDED"))
+            .andExpect(jsonPath("$.events[8].actor").value(jwtService.parseClaims(adminToken).getSubject()))
+            .andExpect(jsonPath("$.events[9].category").value("RETURN"))
+            .andExpect(jsonPath("$.events[9].status").value("REFUNDED"));
         mockMvc.perform(get("/api/orders/{id}/activity", order.id())
                 .header("Authorization", bearer(adminToken)).param("size", "2").param("page", "1"))
             .andExpect(status().isOk())

@@ -152,6 +152,15 @@ import { OrderSearchStore } from './order-search.store';
               @if (order.returnRequest; as returnRequest) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 {{ returnRequest.reason }}<br />
+                @if (returnRequest.returnCarrier && returnRequest.returnTrackingNumber) {
+                  Return shipment: {{ returnRequest.returnCarrier }} · {{ returnRequest.returnTrackingNumber }}
+                  @if (returnRequest.returnTrackingUrl) {
+                    · <a [href]="returnRequest.returnTrackingUrl" target="_blank" rel="noopener noreferrer">
+                      Track return
+                    </a>
+                  }
+                  <br />
+                }
                 @if (returnRequest.status === 'REQUESTED') {
                   <label>
                     Admin note
@@ -164,6 +173,21 @@ import { OrderSearchStore } from './order-search.store';
                     Reject
                   </button>
                 } @else if (returnRequest.status === 'APPROVED') {
+                  <label>
+                    Return carrier
+                    <input #returnCarrier name="returnCarrier" maxlength="80"
+                      [value]="returnRequest.returnCarrier ?? ''" />
+                  </label>
+                  <label>
+                    Return tracking number
+                    <input #returnTrackingNumber name="returnTrackingNumber" maxlength="120"
+                      [value]="returnRequest.returnTrackingNumber ?? ''" />
+                  </label>
+                  <button type="button"
+                    [disabled]="!returnCarrier.value.trim() || !returnTrackingNumber.value.trim()"
+                    (click)="updateReturnTracking(order.id, returnCarrier.value, returnTrackingNumber.value)">
+                    Save return tracking
+                  </button>
                   <button type="button" (click)="receiveAndInspect(order.id)">Received &amp; inspected</button>
                 } @else if (returnRequest.adminNote) {
                   <br />Note: {{ returnRequest.adminNote }}
@@ -275,6 +299,14 @@ export class AdminOrdersComponent implements OnInit {
     this.orderService.receiveAndInspectReturn(id).subscribe({
       next: () => this.reload(),
       error: (err) => this.error.set(err.error?.message ?? 'Unable to inspect returned order'),
+    });
+  }
+
+  updateReturnTracking(id: number, carrier: string, trackingNumber: string): void {
+    this.error.set(null);
+    this.orderService.updateReturnTracking(id, carrier.trim(), trackingNumber.trim()).subscribe({
+      next: () => this.reload(),
+      error: err => this.error.set(err.error?.message ?? 'Unable to update return tracking.'),
     });
   }
 }

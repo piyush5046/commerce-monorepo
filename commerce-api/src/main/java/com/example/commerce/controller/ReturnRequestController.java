@@ -3,6 +3,7 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.CreateReturnRequestDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.UpdateReturnRequestDTO;
+import com.example.commerce.dto.UpdateReturnTrackingRequestDTO;
 import com.example.commerce.service.ReturnRequestService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -44,6 +45,15 @@ public class ReturnRequestController {
         Authentication auth
     ) {
         return returnRequestService.updateReturn(orderId, request, auth);
+    }
+
+    @PatchMapping("/tracking")
+    public ReturnRequestResponseDTO updateReturnTracking(
+        @PathVariable Long orderId,
+        @Valid @RequestBody UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        return returnRequestService.updateTracking(orderId, request, auth);
     }
 
     @PostMapping("/receive")

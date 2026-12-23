@@ -141,6 +141,21 @@ import { OrderSearchStore } from './order-search.store';
               @if (order.returnRequest; as returnRequest) {
                 <strong>{{ returnRequest.status }}</strong><br />
                 Reason: {{ returnRequest.reason }}
+                @if (returnRequest.returnCarrier && returnRequest.returnTrackingNumber) {
+                  <br />Return shipment: {{ returnRequest.returnCarrier }} · {{ returnRequest.returnTrackingNumber }}
+                  @if (returnRequest.returnTrackingUrl) {
+                    · <a [href]="returnRequest.returnTrackingUrl" target="_blank" rel="noopener noreferrer">
+                      Track return
+                    </a>
+                  }
+                }
+                <br />Requested {{ returnRequest.requestedAt | date:'short' }}
+                @if (returnRequest.reviewedAt) {
+                  <br />Reviewed {{ returnRequest.reviewedAt | date:'short' }}
+                }
+                @if (returnRequest.receivedAt) {
+                  <br />Received {{ returnRequest.receivedAt | date:'short' }}
+                }
                 @if (returnRequest.adminNote) {
                   <br />Note: {{ returnRequest.adminNote }}
                 }

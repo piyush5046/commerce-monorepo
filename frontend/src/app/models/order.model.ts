@@ -58,6 +58,9 @@ export interface ReturnRequestResponse {
   status: ReturnStatus;
   reason: string;
   adminNote: string | null;
+  returnCarrier: string | null;
+  returnTrackingNumber: string | null;
+  returnTrackingUrl: string | null;
   requestedAt: string;
   reviewedAt: string | null;
   receivedAt: string | null;
