@@ -3,7 +3,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AccountService } from '../services/account.service';
 import { AuthService } from '../auth/auth.service';
-import { AccountProfile } from '../models/account.model';
+import { AccountProfile, ShipmentNotificationPreferences } from '../models/account.model';
 
 @Component({
   selector: 'app-account',
@@ -29,6 +29,31 @@ import { AccountProfile } from '../models/account.model';
         </label>
         <button type="submit" [disabled]="saving()">Save profile</button>
       </form>
+
+      <h3>Shipment email preferences</h3>
+      <p>These settings affect optional out-for-delivery and delivery-exception alerts only. Essential order and payment updates are not affected.</p>
+      @if (preferencesError()) { <p role="alert" style="color:#b91c1c;">{{ preferencesError() }}</p> }
+      @if (preferencesMessage()) { <p role="status">{{ preferencesMessage() }}</p> }
+      @if (preferencesLoading()) {
+        <p>Loading shipment email preferences...</p>
+      } @else if (preferencesLoaded()) {
+        <form (ngSubmit)="saveShipmentNotificationPreferences()"
+          style="display:flex; flex-direction:column; gap:10px; max-width:360px;">
+          <label>
+            <input type="checkbox" name="outForDeliveryEmails" [(ngModel)]="outForDeliveryEmails"
+              [disabled]="preferencesSaving()" />
+            Out-for-delivery alerts
+          </label>
+          <label>
+            <input type="checkbox" name="deliveryExceptionEmails" [(ngModel)]="deliveryExceptionEmails"
+              [disabled]="preferencesSaving()" />
+            Delivery-exception alerts
+          </label>
+          <button type="submit" [disabled]="preferencesSaving()">Save shipment email preferences</button>
+        </form>
+      } @else {
+        <button type="button" (click)="loadShipmentNotificationPreferences()">Retry loading preferences</button>
+      }
 
       <h3>Change password</h3>
       <form (ngSubmit)="changePassword()" style="display:flex; flex-direction:column; gap:10px; max-width:360px;">
@@ -57,11 +82,40 @@ export class AccountComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly message = signal<string | null>(null);
   readonly saving = signal(false);
+  readonly preferencesLoading = signal(true);
+  readonly preferencesLoaded = signal(false);
+  readonly preferencesSaving = signal(false);
+  readonly preferencesError = signal<string | null>(null);
+  readonly preferencesMessage = signal<string | null>(null);
+  outForDeliveryEmails = true;
+  deliveryExceptionEmails = true;
   currentPassword = '';
   newPassword = '';
   confirmPassword = '';
   ngOnInit(): void {
     this.loadProfile();
+    this.loadShipmentNotificationPreferences();
+  }
+
+  saveShipmentNotificationPreferences(): void {
+    this.preferencesSaving.set(true);
+    this.preferencesError.set(null);
+    this.preferencesMessage.set(null);
+    const request: ShipmentNotificationPreferences = {
+      outForDeliveryEmails: this.outForDeliveryEmails,
+      deliveryExceptionEmails: this.deliveryExceptionEmails,
+    };
+    this.accountService.updateShipmentNotificationPreferences(request).subscribe({
+      next: preferences => {
+        this.setShipmentNotificationPreferences(preferences);
+        this.preferencesMessage.set('Shipment email preferences saved.');
+        this.preferencesSaving.set(false);
+      },
+      error: error => {
+        this.preferencesError.set(error.error?.message ?? 'Could not save shipment email preferences.');
+        this.preferencesSaving.set(false);
+      },
+    });
   }
 
   saveProfile(): void {
@@ -112,6 +166,27 @@ export class AccountComponent implements OnInit {
       },
       error: error => this.error.set(error.error?.message ?? 'Could not load your account.'),
     });
+  }
+
+  loadShipmentNotificationPreferences(): void {
+    this.preferencesLoading.set(true);
+    this.preferencesError.set(null);
+    this.accountService.getShipmentNotificationPreferences().subscribe({
+      next: preferences => {
+        this.setShipmentNotificationPreferences(preferences);
+        this.preferencesLoaded.set(true);
+        this.preferencesLoading.set(false);
+      },
+      error: error => {
+        this.preferencesError.set(error.error?.message ?? 'Could not load shipment email preferences.');
+        this.preferencesLoading.set(false);
+      },
+    });
+  }
+
+  private setShipmentNotificationPreferences(preferences: ShipmentNotificationPreferences): void {
+    this.outForDeliveryEmails = preferences.outForDeliveryEmails;
+    this.deliveryExceptionEmails = preferences.deliveryExceptionEmails;
   }
 
   private clearFeedback(): void {

@@ -5,3 +5,8 @@ export interface AccountProfile {
   createdAt: string;
   emailVerified: boolean;
 }
+
+export interface ShipmentNotificationPreferences {
+  outForDeliveryEmails: boolean;
+  deliveryExceptionEmails: boolean;
+}
