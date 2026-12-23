@@ -11,13 +11,14 @@ import { OrderActivityComponent } from './order-activity.component';
 import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.component';
 import { OrderSearchControlsComponent } from './order-search-controls.component';
 import { OrderSearchStore } from './order-search.store';
+import { BuyAgainComponent } from './buy-again.component';
 
 @Component({
   selector: 'app-orders-history',
   standalone: true,
   imports: [
     MoneyPipe, DatePipe, RouterLink, OrderActivityComponent, ShipmentTrackingTimelineComponent,
-    OrderSearchControlsComponent,
+    OrderSearchControlsComponent, BuyAgainComponent,
   ],
   providers: [OrderSearchStore],
   template: `
@@ -272,6 +273,7 @@ import { OrderSearchStore } from './order-search.store';
               }
             </td>
             <td>
+              <app-buy-again [orderId]="order.id" />
               <a [routerLink]="['/orders', order.id, 'receipt']">Receipt</a>
               <button type="button" [attr.aria-expanded]="activityOrderId() === order.id"
                 (click)="toggleActivity(order.id)">Activity</button>

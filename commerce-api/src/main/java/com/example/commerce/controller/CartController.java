@@ -39,6 +39,17 @@ public class CartController {
         return cartService.getCart(auth);
     }
 
+    @GetMapping("/buy-again/{orderId}")
+    public CartService.BuyAgainPreview previewBuyAgain(@PathVariable Long orderId, Authentication auth) {
+        return cartService.previewBuyAgain(auth, orderId);
+    }
+
+    @PostMapping("/buy-again/{orderId}")
+    public CartResponseDTO buyAgain(@PathVariable Long orderId,
+        @Valid @RequestBody CartService.BuyAgainRequest request, Authentication auth) {
+        return cartService.buyAgain(auth, orderId, request);
+    }
+
     @PostMapping("/items/{productId}")
     public CartResponseDTO addItem(
         @PathVariable Long productId,

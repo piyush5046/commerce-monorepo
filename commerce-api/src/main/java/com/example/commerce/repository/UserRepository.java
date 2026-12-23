@@ -14,6 +14,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmailIgnoreCase(String email);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select user from User user where upper(user.email) = upper(:email)")
+    Optional<User> findByEmailForUpdate(@Param("email") String email);
     boolean existsByEmailIgnoreCase(String email);
     List<User> findAllByRole(Role role);
 
