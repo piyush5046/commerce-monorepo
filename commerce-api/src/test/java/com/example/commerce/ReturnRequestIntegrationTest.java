@@ -373,6 +373,175 @@ class ReturnRequestIntegrationTest {
     }
 
     @Test
+    void shouldValidateExchangeVariantsAndRequireOneReturnedProductLine() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product original = createProduct();
+        Product sameFamilyVariant = createVariant(original, "M", "Blue", 2, new BigDecimal("25.00"));
+        Product wrongPriceVariant = createVariant(original, "L", "Blue", 2, new BigDecimal("26.00"));
+        Product unrelatedProduct = createProduct();
+        OrderResponseDTO order = createPaidDeliveredOrderWithProducts(customer, List.of(original, unrelatedProduct));
+        String customerToken = bearer(customer.token());
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"Exchange two items.","items":[
+                      {"orderItemId":%d,"quantity":1},
+                      {"orderItemId":%d,"quantity":1}
+                    ],"exchangeProductId":%d}
+                    """.formatted(order.items().get(0).id(), order.items().get(1).id(), sameFamilyVariant.getId())))
+            .andExpect(status().isConflict());
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id())).isEmpty();
+
+        OrderResponseDTO singleItemOrder = createPaidDeliveredOrder(customer, original);
+        for (Product invalidReplacement : List.of(wrongPriceVariant, unrelatedProduct)) {
+            mockMvc.perform(post("/api/orders/{id}/returns", singleItemOrder.id())
+                    .header("Authorization", customerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"reason":"Exchange variant.","items":[{"orderItemId":%d,"quantity":1}],
+                         "exchangeProductId":%d}
+                        """.formatted(singleItemOrder.items().getFirst().id(), invalidReplacement.getId())))
+                .andExpect(status().isConflict());
+        }
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(singleItemOrder.id())).isEmpty();
+    }
+
+    @Test
+    void shouldAllowAdminToChooseAnAvailableVariantWhenTheRequestedVariantIsOutOfStock() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product original = createProduct();
+        Product unavailable = createVariant(original, "M", "Blue", 1, new BigDecimal("25.00"));
+        Product replacement = createVariant(original, "L", "Blue", 2, new BigDecimal("25.00"));
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, original);
+        Long orderItemId = order.items().getFirst().id();
+        String customerToken = bearer(customer.token());
+        String adminToken = bearer(createAdminToken());
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"The size does not fit.","items":[{"orderItemId":%d,"quantity":1}],
+                     "exchangeProductId":%d}
+                    """.formatted(orderItemId, unavailable.getId())))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.exchange.productId").value(unavailable.getId()))
+            .andExpect(jsonPath("$.exchange.productFamilyId").value(original.getId()));
+
+        OrderReturn orderReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).getFirst();
+        mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}", order.id(), orderReturn.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("APPROVED"));
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/confirm-receipt",
+                order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("RECEIVED"));
+
+        unavailable.setStockQuantity(0);
+        productRepository.saveAndFlush(unavailable);
+        assertStock(original.getId(), 1);
+
+        mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}/exchange",
+                order.id(), orderReturn.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"productId":%d}
+                    """.formatted(replacement.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.exchange.productId").value(replacement.getId()));
+
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/receive", order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("EXCHANGE_PENDING"));
+        assertStock(original.getId(), 2);
+        assertStock(unavailable.getId(), 0);
+        assertStock(replacement.getId(), 1);
+        Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id()).orElseThrow();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(paymentRefundRepository.findByPaymentIdOrderByCreatedAtAscIdAsc(payment.getId())).isEmpty();
+        assertThat(movements.findByProductId(replacement.getId(), PageRequest.of(0, 10)).getContent())
+            .anySatisfy(movement -> assertThat(movement.getReason()).isEqualTo(InventoryMovementReason.RETURN_EXCHANGE));
+
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/exchange/shipped",
+                order.id(), orderReturn.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZEXCHANGE123"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("EXCHANGED"))
+            .andExpect(jsonPath("$.exchange.carrier").value("UPS"))
+            .andExpect(jsonPath("$.exchange.trackingNumber").value("1ZEXCHANGE123"))
+            .andExpect(jsonPath("$.exchange.trackingUrl")
+                .value("https://www.ups.com/track?tracknum=1ZEXCHANGE123"));
+        assertThat(notificationOutboxRepository.findByEventKey(
+            "return:" + orderReturn.getId() + ":EXCHANGED"
+        )).isPresent();
+        mockMvc.perform(get("/api/orders/{id}", order.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.returnRequest.status").value("EXCHANGED"))
+            .andExpect(jsonPath("$.returnRequest.exchange.productId").value(replacement.getId()))
+            .andExpect(jsonPath("$.returnRequest.exchange.trackingNumber").value("1ZEXCHANGE123"));
+    }
+
+    @Test
+    void shouldAllowAdminToRefundAnExchangeWhenNoReplacementIsAvailableAtInspection() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product original = createProduct();
+        Product replacement = createVariant(original, "M", "Blue", 1, new BigDecimal("25.00"));
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, original);
+        String adminToken = bearer(createAdminToken());
+
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"Exchange requested.","items":[{"orderItemId":%d,"quantity":1}],
+                     "exchangeProductId":%d}
+                    """.formatted(order.items().getFirst().id(), replacement.getId())))
+            .andExpect(status().isCreated());
+        OrderReturn orderReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).getFirst();
+        mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}", order.id(), orderReturn.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE"}
+                    """))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/confirm-receipt",
+                order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk());
+
+        replacement.setStockQuantity(0);
+        productRepository.saveAndFlush(replacement);
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/exchange/refund",
+                order.id(), orderReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"))
+            .andExpect(jsonPath("$.exchange").doesNotExist())
+            .andExpect(jsonPath("$.adminNote").value(
+                "Exchange converted to a refund because no eligible replacement was available."
+            ));
+
+        assertStock(original.getId(), 2);
+        assertThat(paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id()).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.REFUNDED);
+    }
+
+    @Test
     void shouldRequireCustomerTrackingAndAdminReceiptBeforeInspectionAndRefund() throws Exception {
         AuthResponseDTO customer = registerUser();
         AuthResponseDTO anotherCustomer = registerUser();
@@ -832,6 +1001,24 @@ class ReturnRequestIntegrationTest {
         return productRepository.saveAndFlush(product);
     }
 
+    private Product createVariant(
+        Product parent,
+        String size,
+        String color,
+        int stock,
+        BigDecimal price
+    ) {
+        Product variant = new Product();
+        variant.setParentProduct(parent);
+        variant.setSku("RETURN-" + UUID.randomUUID());
+        variant.setName(parent.getName());
+        variant.setPrice(price);
+        variant.setStockQuantity(stock);
+        variant.setVariantSize(size);
+        variant.setVariantColor(color);
+        return productRepository.saveAndFlush(variant);
+    }
+
     private OrderResponseDTO createPaidDeliveredOrder(AuthResponseDTO customer, Product product) throws Exception {
         return createPaidDeliveredOrder(customer, product, 1);
     }
@@ -841,9 +1028,26 @@ class ReturnRequestIntegrationTest {
         Product product,
         int quantity
     ) throws Exception {
+        return createPaidDeliveredOrderWithItems(
+            customer,
+            List.of(new OrderItemRequestDTO(product.getId(), quantity))
+        );
+    }
+
+    private OrderResponseDTO createPaidDeliveredOrderWithProducts(AuthResponseDTO customer, List<Product> products)
+        throws Exception {
+        return createPaidDeliveredOrderWithItems(customer, products.stream()
+            .map(product -> new OrderItemRequestDTO(product.getId(), 1))
+            .toList());
+    }
+
+    private OrderResponseDTO createPaidDeliveredOrderWithItems(
+        AuthResponseDTO customer,
+        List<OrderItemRequestDTO> items
+    ) throws Exception {
         long addressId = createAddress(customer);
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-            List.of(new OrderItemRequestDTO(product.getId(), quantity)),
+            items,
             addressId
         );
         MvcResult result = mockMvc.perform(post("/api/orders")

@@ -70,8 +70,11 @@ export class OrderService {
     orderId: number,
     reason: string,
     items: { orderItemId: number; quantity: number }[],
+    exchangeProductId?: number,
   ): Observable<ReturnRequestResponse> {
-    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, { reason, items });
+    return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns`, {
+      reason, items, ...(exchangeProductId === undefined ? {} : { exchangeProductId }),
+    });
   }
 
   reviewReturn(
@@ -123,6 +126,29 @@ export class OrderService {
   confirmReturnReceived(orderId: number, returnId: number): Observable<ReturnRequestResponse> {
     return this.http.post<ReturnRequestResponse>(
       `${this.apiUrl}/${orderId}/returns/${returnId}/confirm-receipt`, {},
+    );
+  }
+
+  updateReturnExchange(orderId: number, returnId: number, productId: number): Observable<ReturnRequestResponse> {
+    return this.http.patch<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/exchange`, { productId },
+    );
+  }
+
+  refundReturnExchange(orderId: number, returnId: number): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/exchange/refund`, {},
+    );
+  }
+
+  shipReturnExchange(
+    orderId: number,
+    returnId: number,
+    carrier: string,
+    trackingNumber: string,
+  ): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(
+      `${this.apiUrl}/${orderId}/returns/${returnId}/exchange/shipped`, { carrier, trackingNumber },
     );
   }
 

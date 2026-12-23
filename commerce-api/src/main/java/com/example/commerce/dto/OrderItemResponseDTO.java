@@ -12,5 +12,6 @@ public record OrderItemResponseDTO(
     BigDecimal lineTotal,
     boolean reviewSubmitted,
     String variantSizeSnapshot,
-    String variantColorSnapshot
+    String variantColorSnapshot,
+    Long productFamilyId
 ) {}

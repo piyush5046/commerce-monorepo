@@ -43,6 +43,47 @@ describe('OrderService export', () => {
     http.verify();
   });
 
+  it('submits an exchange product id with the selected return item', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(OrderService);
+    const http = TestBed.inject(HttpTestingController);
+
+    service.requestReturn(12, 'Wrong size', [{ orderItemId: 34, quantity: 1 }], 56).subscribe();
+    const request = http.expectOne(`${environment.apiBaseUrl}/orders/12/returns`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      reason: 'Wrong size',
+      items: [{ orderItemId: 34, quantity: 1 }],
+      exchangeProductId: 56,
+    });
+    request.flush({});
+    http.verify();
+  });
+
+  it('uses the dedicated admin endpoints to update, refund, and ship exchanges', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(OrderService);
+    const http = TestBed.inject(HttpTestingController);
+
+    service.updateReturnExchange(12, 34, 56).subscribe();
+    const updateRequest = http.expectOne(`${environment.apiBaseUrl}/orders/12/returns/34/exchange`);
+    expect(updateRequest.request.method).toBe('PATCH');
+    expect(updateRequest.request.body).toEqual({ productId: 56 });
+    updateRequest.flush({});
+
+    service.refundReturnExchange(12, 34).subscribe();
+    const refundRequest = http.expectOne(`${environment.apiBaseUrl}/orders/12/returns/34/exchange/refund`);
+    expect(refundRequest.request.method).toBe('POST');
+    refundRequest.flush({});
+
+    service.shipReturnExchange(12, 34, 'UPS', '1ZEXCHANGE').subscribe();
+    const shipRequest = http.expectOne(`${environment.apiBaseUrl}/orders/12/returns/34/exchange/shipped`);
+    expect(shipRequest.request.method).toBe('POST');
+    expect(shipRequest.request.body).toEqual({ carrier: 'UPS', trackingNumber: '1ZEXCHANGE' });
+    shipRequest.flush({});
+    http.verify();
+  });
+
   it('lists the admin return queue with the selected status and page', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const service = TestBed.inject(OrderService);

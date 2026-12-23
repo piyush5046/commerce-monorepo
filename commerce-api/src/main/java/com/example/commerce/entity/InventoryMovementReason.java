@@ -5,5 +5,6 @@ public enum InventoryMovementReason {
     ADMIN_ADJUSTMENT,
     ORDER_PLACED,
     ORDER_CANCELLED,
-    RETURN_RECEIVED
+    RETURN_RECEIVED,
+    RETURN_EXCHANGE
 }

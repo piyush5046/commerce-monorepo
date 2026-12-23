@@ -3,6 +3,7 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.CreateReturnRequestDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.UpdateReturnRequestDTO;
+import com.example.commerce.dto.UpdateReturnExchangeRequestDTO;
 import com.example.commerce.dto.UpdateReturnTrackingRequestDTO;
 import com.example.commerce.service.ReturnRequestService;
 import jakarta.validation.Valid;
@@ -110,5 +111,34 @@ public class ReturnRequestController {
         Authentication auth
     ) {
         return returnRequestService.receiveAndInspect(orderId, returnId, auth);
+    }
+
+    @PatchMapping("/{returnId}/exchange")
+    public ReturnRequestResponseDTO updateExchangeProduct(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        @Valid @RequestBody UpdateReturnExchangeRequestDTO request,
+        Authentication auth
+    ) {
+        return returnRequestService.updateExchangeProduct(orderId, returnId, request, auth);
+    }
+
+    @PostMapping("/{returnId}/exchange/refund")
+    public ReturnRequestResponseDTO refundExchangeInstead(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        Authentication auth
+    ) {
+        return returnRequestService.refundExchangeInstead(orderId, returnId, auth);
+    }
+
+    @PostMapping("/{returnId}/exchange/shipped")
+    public ReturnRequestResponseDTO shipExchange(
+        @PathVariable Long orderId,
+        @PathVariable Long returnId,
+        @Valid @RequestBody UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        return returnRequestService.shipExchange(orderId, returnId, request, auth);
     }
 }

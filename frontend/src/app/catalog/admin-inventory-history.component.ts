@@ -110,6 +110,7 @@ export class AdminInventoryHistoryComponent implements OnInit, OnDestroy {
       ORDER_PLACED: 'Order placed',
       ORDER_CANCELLED: 'Order cancelled',
       RETURN_RECEIVED: 'Return received',
+      RETURN_EXCHANGE: 'Exchange reserved',
     }[reason];
   }
 }

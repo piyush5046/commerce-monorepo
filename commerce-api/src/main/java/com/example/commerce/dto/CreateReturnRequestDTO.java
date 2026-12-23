@@ -12,5 +12,6 @@ public record CreateReturnRequestDTO(
     String reason,
     @Valid
     @Size(min = 1, max = 100, message = "Select between 1 and 100 order items")
-    List<@NotNull @Valid CreateReturnItemRequestDTO> items
+    List<@NotNull @Valid CreateReturnItemRequestDTO> items,
+    Long exchangeProductId
 ) {}

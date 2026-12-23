@@ -8,5 +8,7 @@ public enum ReturnStatus {
     REJECTED,
     REFUND_PENDING,
     REFUNDED,
-    REFUND_FAILED
+    REFUND_FAILED,
+    EXCHANGE_PENDING,
+    EXCHANGED
 }
