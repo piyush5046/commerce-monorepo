@@ -440,6 +440,70 @@ class ReturnRequestIntegrationTest {
     }
 
     @Test
+    void shouldListReturnsOldestFirstWithGlobalStatusCountsAndStatusFiltering() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        Product product = createProduct();
+        OrderResponseDTO firstOrder = createPaidDeliveredOrder(customer, product);
+        OrderResponseDTO secondOrder = createPaidDeliveredOrder(customer, product);
+        String customerToken = bearer(customer.token());
+        String adminToken = bearer(createAdminToken());
+
+        for (OrderResponseDTO order : List.of(firstOrder, secondOrder)) {
+            mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                    .header("Authorization", customerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"reason":"The item arrived damaged."}
+                        """))
+                .andExpect(status().isCreated());
+        }
+        OrderReturn firstReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(firstOrder.id()).get(0);
+
+        mockMvc.perform(get("/api/admin/returns").header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(2))
+            .andExpect(jsonPath("$.counts.REQUESTED").value(2))
+            .andExpect(jsonPath("$.counts.APPROVED").value(0))
+            .andExpect(jsonPath("$.items[0].orderId").value(firstOrder.id()))
+            .andExpect(jsonPath("$.items[0].orderNumber").value(firstOrder.orderNumber()))
+            .andExpect(jsonPath("$.items[0].customerEmail").value(customer.email()))
+            .andExpect(jsonPath("$.items[0].returnRequest.status").value("REQUESTED"))
+            .andExpect(jsonPath("$.items[0].returnRequest.items[0].quantity").value(1));
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", adminToken)
+                .param("page", "1")
+                .param("size", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.page").value(1))
+            .andExpect(jsonPath("$.totalPages").value(2))
+            .andExpect(jsonPath("$.items[0].orderId").value(secondOrder.id()));
+
+        mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}",
+                firstOrder.id(), firstReturn.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"decision":"APPROVE"}
+                    """))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", adminToken)
+                .param("status", "APPROVED"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.counts.REQUESTED").value(1))
+            .andExpect(jsonPath("$.counts.APPROVED").value(1))
+            .andExpect(jsonPath("$.items[0].returnRequest.status").value("APPROVED"));
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", customerToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", adminToken)
+                .param("status", "UNKNOWN"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void shouldReleaseReservedQuantitiesWhenReturnIsRejected() throws Exception {
         AuthResponseDTO customer = registerUser();
         Product product = createProduct();

@@ -9,8 +9,10 @@ import {
   OrderSearchPage,
   OrderTimeline,
   ReturnRequestResponse,
+  ReturnStatus,
   ShipmentTrackingTimeline,
 } from '../models/order.model';
+import { AdminReturnQueuePage } from '../models/admin-return-queue.model';
 
 @Injectable({ providedIn: 'root' })
 export class OrderService {
@@ -122,6 +124,12 @@ export class OrderService {
     return this.http.post<ReturnRequestResponse>(
       `${this.apiUrl}/${orderId}/returns/${returnId}/confirm-receipt`, {},
     );
+  }
+
+  listAdminReturns(status: ReturnStatus | '', page: number): Observable<AdminReturnQueuePage> {
+    return this.http.get<AdminReturnQueuePage>(`${environment.apiBaseUrl}/admin/returns`, {
+      params: { status, page, size: 20 },
+    });
   }
 
   updateOrderStatus(

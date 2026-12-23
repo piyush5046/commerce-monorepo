@@ -42,4 +42,19 @@ describe('OrderService export', () => {
     receiptRequest.flush({});
     http.verify();
   });
+
+  it('lists the admin return queue with the selected status and page', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(OrderService);
+    const http = TestBed.inject(HttpTestingController);
+
+    service.listAdminReturns('IN_TRANSIT', 2).subscribe();
+    const request = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/returns`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('status')).toBe('IN_TRANSIT');
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('size')).toBe('20');
+    request.flush({ items: [], counts: {}, page: 2, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
 });
