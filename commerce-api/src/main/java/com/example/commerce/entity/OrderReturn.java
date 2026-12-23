@@ -59,6 +59,9 @@ public class OrderReturn {
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
 
+    @Column(name = "in_transit_at")
+    private Instant inTransitAt;
+
     @Column(name = "received_at")
     private Instant receivedAt;
 
@@ -94,6 +97,8 @@ public class OrderReturn {
     public Instant getRequestedAt() { return requestedAt; }
     public Instant getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(Instant reviewedAt) { this.reviewedAt = reviewedAt; }
+    public Instant getInTransitAt() { return inTransitAt; }
+    public void setInTransitAt(Instant inTransitAt) { this.inTransitAt = inTransitAt; }
     public Instant getReceivedAt() { return receivedAt; }
     public void setReceivedAt(Instant receivedAt) { this.receivedAt = receivedAt; }
     public Instant getCompletedAt() { return completedAt; }

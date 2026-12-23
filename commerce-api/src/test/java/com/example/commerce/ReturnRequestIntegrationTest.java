@@ -37,6 +37,7 @@ import com.example.commerce.security.JwtService;
 import com.stripe.Stripe;
 import com.stripe.net.Webhook;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -464,6 +465,8 @@ class ReturnRequestIntegrationTest {
             .andExpect(jsonPath("$.totalElements").value(2))
             .andExpect(jsonPath("$.counts.REQUESTED").value(2))
             .andExpect(jsonPath("$.counts.APPROVED").value(0))
+            .andExpect(jsonPath("$.overdueCount").value(0))
+            .andExpect(jsonPath("$.items[0].slaOverdue").value(false))
             .andExpect(jsonPath("$.items[0].orderId").value(firstOrder.id()))
             .andExpect(jsonPath("$.items[0].orderNumber").value(firstOrder.orderNumber()))
             .andExpect(jsonPath("$.items[0].customerEmail").value(customer.email()))
@@ -501,6 +504,89 @@ class ReturnRequestIntegrationTest {
                 .header("Authorization", adminToken)
                 .param("status", "UNKNOWN"))
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldFlagReturnsThatExceedReviewTransitAndInspectionSlaThresholds() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        String customerToken = bearer(customer.token());
+        String adminToken = bearer(createAdminToken());
+        OrderResponseDTO requestedOrder = createPaidDeliveredOrder(customer, createProduct());
+        OrderResponseDTO transitOrder = createPaidDeliveredOrder(customer, createProduct());
+        OrderResponseDTO receivedOrder = createPaidDeliveredOrder(customer, createProduct());
+        List<OrderResponseDTO> orders = List.of(requestedOrder, transitOrder, receivedOrder);
+        for (OrderResponseDTO order : orders) {
+            mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                    .header("Authorization", customerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"reason":"The item arrived damaged."}
+                        """))
+                .andExpect(status().isCreated());
+        }
+
+        OrderReturn requestedReturn = returnRepository
+            .findByOrderIdOrderByRequestedAtDesc(requestedOrder.id()).get(0);
+        OrderReturn transitReturn = returnRepository
+            .findByOrderIdOrderByRequestedAtDesc(transitOrder.id()).get(0);
+        OrderReturn receivedReturn = returnRepository
+            .findByOrderIdOrderByRequestedAtDesc(receivedOrder.id()).get(0);
+        for (OrderReturn orderReturn : List.of(transitReturn, receivedReturn)) {
+            mockMvc.perform(patch("/api/orders/{orderId}/returns/{returnId}",
+                    orderReturn.getOrder().getId(), orderReturn.getId())
+                    .header("Authorization", adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"decision":"APPROVE"}
+                        """))
+                .andExpect(status().isOk());
+        }
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/tracking",
+                transitOrder.id(), transitReturn.getId())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"carrier":"UPS","trackingNumber":"1ZRETURN123"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("IN_TRANSIT"));
+        assertThat(transitReturn.getInTransitAt()).isNotNull();
+        mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/confirm-receipt",
+                receivedOrder.id(), receivedReturn.getId())
+                .header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("RECEIVED"));
+
+        Instant now = Instant.now();
+        entityManager.createNativeQuery("UPDATE order_returns SET requested_at = :requestedAt WHERE id = :id")
+            .setParameter("requestedAt", Timestamp.from(now.minus(2, ChronoUnit.DAYS)))
+            .setParameter("id", requestedReturn.getId())
+            .executeUpdate();
+        transitReturn = returnRepository.findById(transitReturn.getId()).orElseThrow();
+        transitReturn.setInTransitAt(now.minus(8, ChronoUnit.DAYS));
+        returnRepository.save(transitReturn);
+        receivedReturn = returnRepository.findById(receivedReturn.getId()).orElseThrow();
+        receivedReturn.setReceivedAt(now.minus(3, ChronoUnit.DAYS));
+        returnRepository.saveAndFlush(receivedReturn);
+        entityManager.clear();
+
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", adminToken)
+                .param("status", "REQUESTED"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.overdueCount").value(3))
+            .andExpect(jsonPath("$.items[0].slaOverdue").value(true));
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", adminToken)
+                .param("status", "IN_TRANSIT"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].slaOverdue").value(true))
+            .andExpect(jsonPath("$.items[0].slaDueAt").isNotEmpty());
+        mockMvc.perform(get("/api/admin/returns")
+                .header("Authorization", adminToken)
+                .param("status", "RECEIVED"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].slaOverdue").value(true));
     }
 
     @Test

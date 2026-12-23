@@ -7,6 +7,7 @@ import java.util.Map;
 public record AdminReturnQueuePageDTO(
     List<AdminReturnQueueItemDTO> items,
     Map<ReturnStatus, Long> counts,
+    long overdueCount,
     int page,
     int size,
     long totalElements,
