@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface CartItemRepository extends JpaRepository<CartItem, Long> {
     List<CartItem> findAllByUserIdOrderById(Long userId);
+    boolean existsByUserId(Long userId);
     Optional<CartItem> findByUserIdAndProductId(Long userId, Long productId);
     long deleteByUserIdAndProductId(Long userId, Long productId);
 

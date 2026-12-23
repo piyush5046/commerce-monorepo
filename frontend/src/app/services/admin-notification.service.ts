@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
-export type NotificationStatus = 'PENDING' | 'PROCESSING' | 'SENT' | 'FAILED';
+export type NotificationStatus = 'PENDING' | 'PROCESSING' | 'SENT' | 'FAILED' | 'CANCELLED';
 
 export interface AdminNotification {
   id: number;

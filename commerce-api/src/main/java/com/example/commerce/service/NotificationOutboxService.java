@@ -321,6 +321,24 @@ public class NotificationOutboxService {
         enqueue(eventKey, recipientEmail, subject, body);
     }
 
+    public int cancelPendingCartReminders(Long userId) {
+        return repository.cancelPendingCartReminders(
+            "cart-reminder:" + userId + ":",
+            NotificationOutboxStatus.PENDING,
+            NotificationOutboxStatus.CANCELLED
+        );
+    }
+
+    public boolean cancelClaimedCartReminder(NotificationOutboxEntry claim) {
+        return repository.cancelClaimedCartReminder(
+            claim.getId(),
+            NotificationOutboxStatus.PROCESSING,
+            NotificationOutboxStatus.CANCELLED,
+            claim.getLeaseExpiresAt(),
+            claim.getRetryGeneration()
+        ) == 1;
+    }
+
     @Transactional(readOnly = true)
     public List<Long> findDueIds(Instant now) {
         return repository.findDueIds(

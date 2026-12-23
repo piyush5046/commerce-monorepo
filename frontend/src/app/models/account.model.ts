@@ -12,3 +12,7 @@ export interface ShipmentNotificationPreferences {
   deliveryExceptionResolutionEmails: boolean;
   estimatedDeliveryEmails: boolean;
 }
+
+export interface AbandonedCartPreferences {
+  enabled: boolean;
+}

@@ -115,4 +115,33 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     );
 
     Optional<NotificationOutboxEntry> findByEventKey(String eventKey);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :cancelled, entry.lastError = 'Cart no longer abandoned',
+            entry.leaseExpiresAt = null
+        where entry.status = :pending and entry.eventKey like concat(:eventPrefix, '%')
+        """)
+    int cancelPendingCartReminders(
+        @Param("eventPrefix") String eventPrefix,
+        @Param("pending") NotificationOutboxStatus pending,
+        @Param("cancelled") NotificationOutboxStatus cancelled
+    );
+
+    @Modifying
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :cancelled, entry.lastError = 'Cart no longer abandoned',
+            entry.leaseExpiresAt = null
+        where entry.id = :id and entry.status = :processing
+          and entry.leaseExpiresAt = :leaseExpiresAt and entry.retryGeneration = :generation
+        """)
+    int cancelClaimedCartReminder(
+        @Param("id") Long id,
+        @Param("processing") NotificationOutboxStatus processing,
+        @Param("cancelled") NotificationOutboxStatus cancelled,
+        @Param("leaseExpiresAt") Instant leaseExpiresAt,
+        @Param("generation") int generation
+    );
 }

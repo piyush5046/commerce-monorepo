@@ -2,7 +2,9 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AuthResponse } from '../models/auth.model';
-import { AccountProfile, ShipmentNotificationPreferences } from '../models/account.model';
+import {
+  AbandonedCartPreferences, AccountProfile, ShipmentNotificationPreferences,
+} from '../models/account.model';
 
 @Injectable({ providedIn: 'root' })
 export class AccountService {
@@ -26,6 +28,19 @@ export class AccountService {
     return this.http.put<ShipmentNotificationPreferences>(
       `${this.accountUrl}/notification-preferences/shipment`,
       preferences,
+    );
+  }
+
+  getAbandonedCartPreferences() {
+    return this.http.get<AbandonedCartPreferences>(
+      `${this.accountUrl}/notification-preferences/abandoned-cart`,
+    );
+  }
+
+  updateAbandonedCartPreferences(enabled: boolean) {
+    return this.http.put<AbandonedCartPreferences>(
+      `${this.accountUrl}/notification-preferences/abandoned-cart`,
+      { enabled },
     );
   }
 

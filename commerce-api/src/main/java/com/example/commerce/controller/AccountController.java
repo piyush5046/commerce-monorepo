@@ -1,6 +1,8 @@
 package com.example.commerce.controller;
 
 import com.example.commerce.dto.AccountProfileResponseDTO;
+import com.example.commerce.dto.AbandonedCartPreferencesRequestDTO;
+import com.example.commerce.dto.AbandonedCartPreferencesResponseDTO;
 import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.ChangePasswordRequestDTO;
 import com.example.commerce.dto.GuestOrderClaimRequestDTO;
@@ -60,6 +62,19 @@ public class AccountController {
         Authentication authentication
     ) {
         return accountService.updateShipmentNotificationPreferences(authentication.getName(), request);
+    }
+
+    @GetMapping("/notification-preferences/abandoned-cart")
+    public AbandonedCartPreferencesResponseDTO getAbandonedCartPreferences(Authentication authentication) {
+        return accountService.getAbandonedCartPreferences(authentication.getName());
+    }
+
+    @PutMapping("/notification-preferences/abandoned-cart")
+    public AbandonedCartPreferencesResponseDTO updateAbandonedCartPreferences(
+        @Valid @RequestBody AbandonedCartPreferencesRequestDTO request,
+        Authentication authentication
+    ) {
+        return accountService.updateAbandonedCartPreferences(authentication.getName(), request.enabled());
     }
 
     @PutMapping("/password")

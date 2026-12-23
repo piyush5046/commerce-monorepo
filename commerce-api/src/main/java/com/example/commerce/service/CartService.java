@@ -34,19 +34,22 @@ public class CartService {
     private final UserRepository userRepository;
     private final OrderService orderService;
     private final CouponService couponService;
+    private final AbandonedCartReminderService abandonedCartReminders;
 
     public CartService(
         CartItemRepository cartItemRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
         OrderService orderService,
-        CouponService couponService
+        CouponService couponService,
+        AbandonedCartReminderService abandonedCartReminders
     ) {
         this.cartItemRepository = cartItemRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.orderService = orderService;
         this.couponService = couponService;
+        this.abandonedCartReminders = abandonedCartReminders;
     }
 
     public CartResponseDTO getCart(Authentication auth) {
@@ -71,6 +74,7 @@ public class CartService {
         validateStock(product, newQuantity);
         item.setQuantity((int) newQuantity);
         cartItemRepository.save(item);
+        abandonedCartReminders.recordCartChange(user);
         return getCart(auth);
     }
 
@@ -81,19 +85,25 @@ public class CartService {
             .orElseThrow(() -> new ResourceNotFoundException("Cart item not found for product id: " + productId));
         validateStock(item.getProduct(), request.quantity());
         item.setQuantity(request.quantity());
+        abandonedCartReminders.recordCartChange(user);
         return getCart(auth);
     }
 
     @Transactional
     public void removeItem(Authentication auth, Long productId) {
         User user = resolveUser(auth);
-        cartItemRepository.deleteByUserIdAndProductId(user.getId(), productId);
+        if (cartItemRepository.deleteByUserIdAndProductId(user.getId(), productId) > 0) {
+            abandonedCartReminders.recordCartChange(user);
+        }
     }
 
     @Transactional
     public void clearCart(Authentication auth) {
         User user = resolveUser(auth);
-        cartItemRepository.deleteAllByUserId(user.getId());
+        if (cartItemRepository.existsByUserId(user.getId())) {
+            cartItemRepository.deleteAllByUserId(user.getId());
+            abandonedCartReminders.recordCartChange(user);
+        }
     }
 
     @Transactional
@@ -154,6 +164,7 @@ public class CartService {
                 quotedTotalAmount, quotedCurrency)
         );
         cartItemRepository.deleteAllByUserId(user.getId());
+        abandonedCartReminders.recordCartChange(user);
         return order;
     }
 
