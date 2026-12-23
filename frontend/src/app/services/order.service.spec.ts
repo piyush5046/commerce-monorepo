@@ -54,7 +54,9 @@ describe('OrderService export', () => {
     expect(request.request.params.get('status')).toBe('IN_TRANSIT');
     expect(request.request.params.get('page')).toBe('2');
     expect(request.request.params.get('size')).toBe('20');
-    request.flush({ items: [], counts: {}, page: 2, size: 20, totalElements: 0, totalPages: 0 });
+    request.flush({
+      items: [], counts: {}, overdueCount: 0, page: 2, size: 20, totalElements: 0, totalPages: 0,
+    });
     http.verify();
   });
 });

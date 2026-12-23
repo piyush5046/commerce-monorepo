@@ -29,10 +29,13 @@ describe('AdminReturnsComponent', () => {
       receivedAt: null,
       completedAt: null,
     },
+    slaDueAt: '2026-12-20T12:00:00Z',
+    slaOverdue: true,
   };
   const page: AdminReturnQueuePage = {
     items: [queueItem],
     counts: { REQUESTED: 2, IN_TRANSIT: 1, RECEIVED: 1 },
+    overdueCount: 1,
     page: 0,
     size: 20,
     totalElements: 1,
@@ -61,6 +64,8 @@ describe('AdminReturnsComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Awaiting review: 2');
     expect(fixture.nativeElement.textContent).toContain('In transit: 1');
     expect(fixture.nativeElement.textContent).toContain('Awaiting inspection: 1');
+    expect(fixture.nativeElement.textContent).toContain('Overdue returns: 1');
+    expect(fixture.nativeElement.textContent).toContain('Overdue');
     expect(fixture.nativeElement.textContent).toContain('ORD-RETURN-7');
     expect(fixture.nativeElement.textContent).toContain('1ZRETURN123');
 

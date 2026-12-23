@@ -337,7 +337,10 @@ public class ReturnRequestService {
         orderReturn.setReturnCarrier(carrier);
         orderReturn.setReturnTrackingNumber(trackingNumber);
         boolean firstSubmission = previousStatus == ReturnStatus.APPROVED;
-        if (firstSubmission) orderReturn.setStatus(ReturnStatus.IN_TRANSIT);
+        if (firstSubmission) {
+            orderReturn.setStatus(ReturnStatus.IN_TRANSIT);
+            orderReturn.setInTransitAt(Instant.now());
+        }
         OrderReturn savedReturn = returnRepository.save(orderReturn);
         activity.record(order, "RETURN", firstSubmission ? "IN_TRANSIT" : "TRACKING_UPDATED",
             InventoryMovementService.actor(auth));

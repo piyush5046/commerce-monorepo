@@ -33,6 +33,7 @@ const RETURN_STATUSES: ReturnStatus[] = [
         <button type="button" (click)="applyStatus('RECEIVED')">
           Awaiting inspection: {{ page.counts['RECEIVED'] ?? 0 }}
         </button>
+        <strong role="status">Overdue returns: {{ page.overdueCount }}</strong>
       </div>
     }
     <label>
@@ -56,6 +57,7 @@ const RETURN_STATUSES: ReturnStatus[] = [
             <th>Order</th>
             <th>Customer</th>
             <th>Status</th>
+            <th>SLA</th>
             <th>Return details</th>
             <th>Refund</th>
             <th>Action</th>
@@ -78,6 +80,20 @@ const RETURN_STATUSES: ReturnStatus[] = [
                 <strong>{{ item.returnRequest.status }}</strong>
                 @if (item.returnRequest.receivedAt) {
                   <br />Received {{ item.returnRequest.receivedAt | date:'short' }}
+                }
+              </td>
+              <td>
+                @if (item.slaOverdue) {
+                  <strong style="color:#b91c1c">Overdue</strong>
+                  @if (item.slaDueAt) {
+                    <br />Due {{ item.slaDueAt | date:'short' }}
+                  }
+                } @else if (item.slaDueAt) {
+                  Due {{ item.slaDueAt | date:'short' }}
+                } @else if (item.returnRequest.status === 'IN_TRANSIT') {
+                  Start time unavailable
+                } @else {
+                  —
                 }
               </td>
               <td>
@@ -128,7 +144,7 @@ const RETURN_STATUSES: ReturnStatus[] = [
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7">No returns match this filter.</td></tr>
+            <tr><td colspan="8">No returns match this filter.</td></tr>
           }
         </tbody>
       </table>
