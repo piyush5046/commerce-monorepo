@@ -80,7 +80,7 @@ public class ReturnRequestService {
             .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
         Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
-        if (!order.getUser().getId().equals(user.getId())) {
+        if (order.getUser() == null || !order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You do not have access to this order");
         }
         if (order.getStatus() != OrderStatus.DELIVERED || order.getDeliveredAt() == null) {

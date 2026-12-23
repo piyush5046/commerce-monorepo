@@ -16,6 +16,21 @@ export interface CreateOrderRequest {
   shippingAddressId: number;
 }
 
+export interface GuestCheckoutRequest {
+  email: string;
+  shippingAddress: import('./shipping-address.model').ShippingAddressInput;
+  items: { productId: number; quantity: number }[];
+  couponCode?: string | null;
+  shippingOptionCode: string;
+  quotedTotalAmount?: number;
+  quotedCurrency?: string;
+}
+
+export interface GuestCheckoutResponse {
+  order: OrderResponse;
+  accessToken: string;
+}
+
 export interface OrderItemResponse {
   id: number;
   productId: number;

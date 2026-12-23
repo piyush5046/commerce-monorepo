@@ -1,6 +1,7 @@
 package com.example.commerce.service;
 
 import com.example.commerce.dto.CreateOrderRequestDTO;
+import com.example.commerce.dto.GuestCheckoutRequestDTO;
 import com.example.commerce.config.StoreCurrency;
 import com.example.commerce.dto.CheckoutQuoteDTO;
 import com.example.commerce.dto.CouponQuoteDTO;
@@ -150,7 +151,7 @@ public class OrderService {
         User user = resolveUser(auth);
         Order order = orderRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
-        if (!isAdmin(auth) && !order.getUser().getId().equals(user.getId())) {
+        if (!isAdmin(auth) && (order.getUser() == null || !order.getUser().getId().equals(user.getId()))) {
             throw new AccessDeniedException("You do not have access to this order");
         }
         return toResponseDTO(order);
@@ -217,6 +218,40 @@ public class OrderService {
         return pricing.toDTO(selectedOption, options, currency.current());
     }
 
+    public CheckoutQuoteDTO quoteGuestCheckout(GuestCheckoutRequestDTO request) {
+        ShippingAddress address = ShippingAddress.fromRequest(request.shippingAddress());
+        Map<Long, Integer> requestedQtyByProduct = mergeRequestedQuantities(request.items());
+        if (requestedQtyByProduct.isEmpty()) {
+            throw new com.example.commerce.exception.CartEmptyException("Cannot quote an empty cart");
+        }
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (Map.Entry<Long, Integer> entry : requestedQtyByProduct.entrySet()) {
+            Product product = productRepository.findById(entry.getKey())
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + entry.getKey()));
+            if (entry.getValue() > product.getStockQuantity()) {
+                throw new InsufficientStockException("Insufficient stock for SKU " + product.getSku()
+                    + " (requested " + entry.getValue() + ", available " + product.getStockQuantity() + ")");
+            }
+            subtotal = subtotal.add(product.getPrice().multiply(BigDecimal.valueOf(entry.getValue())));
+        }
+        String selectedOption = shippingRateService.normalizeOptionCode(request.shippingOptionCode());
+        CheckoutPricing pricing = calculatePricing(subtotal, address, request.couponCode(), false, selectedOption);
+        BigDecimal quoteSubtotal = subtotal;
+        List<ShippingOptionQuoteDTO> options = shippingRateService
+            .options(address.getCountry(), address.getRegion(),
+                quoteSubtotal.subtract(pricing.discountAmount()).max(BigDecimal.ZERO))
+            .stream()
+            .map(option -> {
+                CheckoutPricing optionPricing = option.code().equals(selectedOption)
+                    ? pricing
+                    : calculatePricing(quoteSubtotal, address, request.couponCode(), false, option.code());
+                return new ShippingOptionQuoteDTO(option.code(), option.label(), optionPricing.shippingAmount(),
+                    optionPricing.taxAmount(), optionPricing.taxRate(), optionPricing.totalAmount());
+            })
+            .toList();
+        return pricing.toDTO(selectedOption, options, currency.current());
+    }
+
     @Transactional
     public OrderResponseDTO createOrder(
         Authentication auth,
@@ -224,16 +259,52 @@ public class OrderService {
         CreateOrderRequestDTO request
     ) {
         User user = resolveUser(auth);
+        ShippingAddress address = findShippingAddress(request.shippingAddressId(), user.getId());
+        return createOrderFor(user, null, null, address, auth, idempotencyKey, request);
+    }
+
+    @Transactional
+    public OrderResponseDTO createGuestOrder(
+        GuestCheckoutRequestDTO request,
+        String idempotencyKey,
+        String accessTokenHash
+    ) {
+        var existing = orderRepository.findByGuestIdempotencyKey(idempotencyKey);
+        if (existing.isPresent()) {
+            if (!existing.get().getGuestEmail().equalsIgnoreCase(request.email().trim())) {
+                throw new AccessDeniedException("This checkout key is already associated with another order.");
+            }
+            return toResponseDTO(existing.get());
+        }
+        return createOrderFor(null, request.email().trim().toLowerCase(java.util.Locale.ROOT),
+            accessTokenHash, ShippingAddress.fromRequest(request.shippingAddress()), null, idempotencyKey,
+            new CreateOrderRequestDTO(request.items(), null, request.couponCode(), request.shippingOptionCode(),
+                request.quotedTotalAmount(), request.quotedCurrency()));
+    }
+
+    public OrderResponseDTO getGuestOrder(String accessTokenHash) {
+        return orderRepository.findByGuestAccessTokenHash(accessTokenHash)
+            .map(this::toResponseDTO)
+            .orElseThrow(() -> new ResourceNotFoundException("Guest order not found."));
+    }
+
+    private OrderResponseDTO createOrderFor(
+        User user,
+        String guestEmail,
+        String guestAccessTokenHash,
+        ShippingAddress address,
+        Authentication auth,
+        String idempotencyKey,
+        CreateOrderRequestDTO request
+    ) {
         String normalizedKey = (idempotencyKey == null || idempotencyKey.isBlank())
             ? UUID.randomUUID().toString()
             : idempotencyKey.trim();
 
-        var existing = orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey);
-        if (existing.isPresent()) {
-            return toResponseDTO(existing.get());
+        if (user != null) {
+            var existing = orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey);
+            if (existing.isPresent()) return toResponseDTO(existing.get());
         }
-
-        ShippingAddress address = findShippingAddress(request.shippingAddressId(), user.getId());
 
         // Merge duplicate productIds in the same cart submission
         Map<Long, Integer> requestedQtyByProduct = mergeRequestedQuantities(request.items());
@@ -244,6 +315,9 @@ public class OrderService {
         order.setStatus(OrderStatus.CONFIRMED);
         order.setCurrency(currency.current());
         order.setUser(user);
+        order.setGuestEmail(guestEmail);
+        order.setGuestAccessTokenHash(guestAccessTokenHash);
+        order.setGuestIdempotencyKey(user == null ? normalizedKey : null);
         order.setShippingAddress(new ShippingAddressSnapshot(address));
 
         Map<Long, Product> productsById = new LinkedHashMap<>();
@@ -309,9 +383,16 @@ public class OrderService {
         try {
             saved = orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException ex) {
-            return orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey)
-                .map(this::toResponseDTO)
-                .orElseThrow(() -> ex);
+            if (user != null) {
+                return orderRepository.findByUserIdAndIdempotencyKey(user.getId(), normalizedKey)
+                    .map(this::toResponseDTO).orElseThrow(() -> ex);
+            }
+            var guestReplay = orderRepository.findByGuestIdempotencyKey(normalizedKey);
+            if (guestReplay.isPresent()
+                && guestReplay.get().getGuestEmail().equalsIgnoreCase(guestEmail)) {
+                return toResponseDTO(guestReplay.get());
+            }
+            throw ex;
         }
         activity.record(saved, "ORDER", "CREATED", InventoryMovementService.actor(auth));
         for (var entry : requestedQtyByProduct.entrySet()) {
@@ -458,7 +539,7 @@ public class OrderService {
         User user = resolveUser(auth);
         Order order = orderRepository.findByIdForUpdate(id)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
-        if (!isAdmin(auth) && !order.getUser().getId().equals(user.getId())) {
+        if (!isAdmin(auth) && (order.getUser() == null || !order.getUser().getId().equals(user.getId()))) {
             throw new AccessDeniedException("You cannot cancel another user's order");
         }
 
@@ -579,7 +660,7 @@ public class OrderService {
         return new OrderResponseDTO(
             order.getId(),
             order.getOrderNumber(),
-            order.getIdempotencyKey(),
+            order.getUser() == null ? null : order.getIdempotencyKey(),
             order.getStatus(),
             paymentStatus,
             order.getCurrency(),

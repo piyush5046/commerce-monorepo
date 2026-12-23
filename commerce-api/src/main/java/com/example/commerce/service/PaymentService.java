@@ -17,6 +17,8 @@ import com.example.commerce.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -68,8 +70,13 @@ public class PaymentService {
     }
 
     @Transactional
-    public PaymentResponseDTO payOrder(Long orderId, String idempotencyKey, String paymentMethod, Authentication auth) {
-        var user = resolveUser(auth);
+    public PaymentResponseDTO payOrder(
+        Long orderId,
+        String idempotencyKey,
+        String paymentMethod,
+        Authentication auth,
+        String guestAccessToken
+    ) {
 
         String key = idempotencyKey == null || idempotencyKey.isBlank()
             ? UUID.randomUUID().toString()
@@ -77,9 +84,7 @@ public class PaymentService {
 
         Order order = orderRepository.findByIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
-        if (!order.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("You do not have access to this order");
-        }
+        authorizeOrder(order, auth, guestAccessToken);
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new InvalidOrderStatusException("Cannot pay for a cancelled order.");
         }
@@ -87,9 +92,7 @@ public class PaymentService {
 
         var replay = paymentRepository.findByIdempotencyKey(key);
         if (replay.isPresent()) {
-            if (!replay.get().getOrder().getUser().getId().equals(user.getId())) {
-                throw new AccessDeniedException("You cannot access another user's payment");
-            }
+            authorizeOrder(replay.get().getOrder(), auth, guestAccessToken);
             if (!replay.get().getOrder().getId().equals(orderId)) {
                 throw new IllegalArgumentException("Idempotency key was already used for another order");
             }
@@ -140,13 +143,10 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public PaymentResponseDTO getPayment(Long orderId, Authentication auth) {
-        var user = resolveUser(auth);
+    public PaymentResponseDTO getPayment(Long orderId, Authentication auth, String guestAccessToken) {
         Order order = orderRepository.findById(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
-        if (!order.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("You do not have access to this order");
-        }
+        authorizeOrder(order, auth, guestAccessToken);
         StoreCurrency.required(order);
 
         Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(orderId)
@@ -330,10 +330,26 @@ public class PaymentService {
     }
 
     private com.example.commerce.entity.User resolveUser(Authentication auth) {
-        if (auth == null || auth.getName() == null) {
+        if (auth == null || auth.getName() == null
+            || auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) {
             throw new AccessDeniedException("Authentication required");
         }
         return userRepository.findByEmailIgnoreCase(auth.getName())
             .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+    }
+
+    private void authorizeOrder(Order order, Authentication auth, String guestAccessToken) {
+        if (order.getUser() != null && auth != null && auth.getName() != null
+            && !(auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken)) {
+            var user = resolveUser(auth);
+            if (order.getUser().getId().equals(user.getId())) return;
+        }
+        if (order.getUser() == null && order.getGuestAccessTokenHash() != null
+            && guestAccessToken != null && !guestAccessToken.isBlank()) {
+            byte[] expected = order.getGuestAccessTokenHash().getBytes(StandardCharsets.US_ASCII);
+            byte[] provided = GuestOrderService.hash(guestAccessToken).getBytes(StandardCharsets.US_ASCII);
+            if (MessageDigest.isEqual(expected, provided)) return;
+        }
+        throw new AccessDeniedException("You do not have access to this order");
     }
 }

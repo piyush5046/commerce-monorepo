@@ -40,7 +40,7 @@ public class OrderActivityService {
         var order = orders.findById(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
         boolean admin = auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-        if (!admin && !order.getUser().getId().equals(user.getId())) {
+        if (!admin && (order.getUser() == null || !order.getUser().getId().equals(user.getId()))) {
             throw new AccessDeniedException("You do not have access to this order");
         }
         var result = activities.findByOrderIdOrderByIdAsc(orderId, PageRequest.of(page, size));

@@ -8,8 +8,9 @@ import { PaymentRequest, PaymentResponse } from '../models/payment.model';
 export class PaymentService {
   private readonly http = inject(HttpClient);
 
-  payOrder(orderId: number, payload: PaymentRequest, idempotencyKey: string): Observable<PaymentResponse> {
-    const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
+  payOrder(orderId: number, payload: PaymentRequest, idempotencyKey: string, guestToken?: string): Observable<PaymentResponse> {
+    let headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
+    if (guestToken) headers = headers.set('X-Guest-Order-Token', guestToken);
     return this.http.post<PaymentResponse>(
       `${environment.apiBaseUrl}/orders/${orderId}/payments`,
       payload,
@@ -17,7 +18,8 @@ export class PaymentService {
     );
   }
 
-  getPayment(orderId: number): Observable<PaymentResponse> {
-    return this.http.get<PaymentResponse>(`${environment.apiBaseUrl}/orders/${orderId}/payments`);
+  getPayment(orderId: number, guestToken?: string): Observable<PaymentResponse> {
+    const headers = guestToken ? new HttpHeaders({ 'X-Guest-Order-Token': guestToken }) : undefined;
+    return this.http.get<PaymentResponse>(`${environment.apiBaseUrl}/orders/${orderId}/payments`, { headers });
   }
 }
