@@ -83,6 +83,17 @@ export class OrderService {
     return this.http.post<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns/receive`, {});
   }
 
+  updateReturnTracking(
+    orderId: number,
+    carrier: string,
+    trackingNumber: string,
+  ): Observable<ReturnRequestResponse> {
+    return this.http.patch<ReturnRequestResponse>(`${this.apiUrl}/${orderId}/returns/tracking`, {
+      carrier,
+      trackingNumber,
+    });
+  }
+
   updateOrderStatus(
     id: number,
     status: OrderStatus,

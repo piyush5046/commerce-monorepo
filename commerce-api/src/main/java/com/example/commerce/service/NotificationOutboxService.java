@@ -190,11 +190,48 @@ public class NotificationOutboxService {
             }
         }
         Order order = orderReturn.getOrder();
+        if (status == ReturnStatus.APPROVED && orderReturn.getReturnCarrier() != null
+            && orderReturn.getReturnTrackingNumber() != null) {
+            details += "\nReturn carrier: " + orderReturn.getReturnCarrier()
+                + "\nReturn tracking number: " + orderReturn.getReturnTrackingNumber() + ".";
+            String trackingUrl = trackingLinks.url(
+                orderReturn.getReturnCarrier(), orderReturn.getReturnTrackingNumber()
+            );
+            if (trackingUrl != null) details += "\nTrack your return: " + trackingUrl;
+        }
         enqueue(
             "return:" + orderReturn.getId() + ":" + status,
             order,
             title + " - " + order.getOrderNumber(),
             details + "\nOrder: " + order.getOrderNumber() + "."
+        );
+    }
+
+    public void enqueueReturnTrackingUpdate(OrderReturn orderReturn) {
+        Order order = orderReturn.getOrder();
+        String details = "Return shipment tracking is available for order " + order.getOrderNumber() + "."
+            + "\nReturn carrier: " + orderReturn.getReturnCarrier()
+            + "\nReturn tracking number: " + orderReturn.getReturnTrackingNumber() + ".";
+        String trackingUrl = trackingLinks.url(
+            orderReturn.getReturnCarrier(), orderReturn.getReturnTrackingNumber()
+        );
+        if (trackingUrl != null) details += "\nTrack your return: " + trackingUrl;
+        enqueue(
+            "return:" + orderReturn.getId() + ":tracking:" + UUID.randomUUID(),
+            order,
+            "Return shipment tracking - " + order.getOrderNumber(),
+            details
+        );
+    }
+
+    public void enqueueReturnReceived(OrderReturn orderReturn) {
+        Order order = orderReturn.getOrder();
+        enqueue(
+            "return:" + orderReturn.getId() + ":RECEIVED",
+            order,
+            "Return received - " + order.getOrderNumber(),
+            "Your returned item for order " + order.getOrderNumber()
+                + " has been received and inspected. We are updating your refund status."
         );
     }
 

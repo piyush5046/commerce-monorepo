@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.dto.CreateReturnRequestDTO;
 import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.dto.UpdateReturnRequestDTO;
+import com.example.commerce.dto.UpdateReturnTrackingRequestDTO;
 import com.example.commerce.entity.Order;
 import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.OrderStatus;
@@ -35,6 +36,7 @@ public class ReturnRequestService {
     private final UserRepository userRepository;
     private final PaymentService paymentService;
     private final NotificationOutboxService notificationOutboxService;
+    private final CarrierTrackingLinkService trackingLinks;
     private final StockAlertService stockAlertService;
     private final InventoryMovementService movements;
     private final OrderActivityService activity;
@@ -47,6 +49,7 @@ public class ReturnRequestService {
         UserRepository userRepository,
         PaymentService paymentService,
         NotificationOutboxService notificationOutboxService,
+        CarrierTrackingLinkService trackingLinks,
         StockAlertService stockAlertService,
         InventoryMovementService movements,
         OrderActivityService activity,
@@ -61,6 +64,7 @@ public class ReturnRequestService {
         this.userRepository = userRepository;
         this.paymentService = paymentService;
         this.notificationOutboxService = notificationOutboxService;
+        this.trackingLinks = trackingLinks;
         this.stockAlertService = stockAlertService;
         this.movements = movements;
         this.activity = activity;
@@ -188,6 +192,7 @@ public class ReturnRequestService {
 
         orderReturn.setReceivedAt(Instant.now());
         activity.record(order, "RETURN", "RECEIVED", InventoryMovementService.actor(auth));
+        notificationOutboxService.enqueueReturnReceived(orderReturn);
         stockAlertService.lockProductsForRestock(order.getItems());
         var items = order.getItems().stream()
             .map(item -> java.util.Map.entry(item.getProduct().getId(), item.getQuantity()))
@@ -205,6 +210,39 @@ public class ReturnRequestService {
             orderReturn.setCompletedAt(Instant.now());
         }
         return toResponse(returnRepository.save(orderReturn));
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO updateTracking(
+        Long orderId,
+        UpdateReturnTrackingRequestDTO request,
+        Authentication auth
+    ) {
+        if (!isAdmin(auth)) {
+            throw new AccessDeniedException("Only administrators can update return tracking");
+        }
+
+        Order order = orderRepository.findByIdForUpdate(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        OrderReturn orderReturn = returnRepository.findByOrderId(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Return request not found for order id: " + orderId));
+        if (order.getStatus() != OrderStatus.DELIVERED || orderReturn.getStatus() != ReturnStatus.APPROVED) {
+            throw new InvalidOrderStatusException("Return tracking can only be updated for approved returns.");
+        }
+
+        String carrier = request.carrier().trim();
+        String trackingNumber = request.trackingNumber().trim();
+        if (carrier.equalsIgnoreCase(orderReturn.getReturnCarrier())
+            && trackingNumber.equalsIgnoreCase(orderReturn.getReturnTrackingNumber())) {
+            return toResponse(orderReturn);
+        }
+
+        orderReturn.setReturnCarrier(carrier);
+        orderReturn.setReturnTrackingNumber(trackingNumber);
+        OrderReturn savedReturn = returnRepository.save(orderReturn);
+        activity.record(order, "RETURN", "TRACKING_UPDATED", InventoryMovementService.actor(auth));
+        notificationOutboxService.enqueueReturnTrackingUpdate(savedReturn);
+        return toResponse(savedReturn);
     }
 
     private void review(OrderReturn orderReturn, ReturnStatus decision) {
@@ -237,6 +275,9 @@ public class ReturnRequestService {
             orderReturn.getStatus(),
             orderReturn.getReason(),
             orderReturn.getAdminNote(),
+            orderReturn.getReturnCarrier(),
+            orderReturn.getReturnTrackingNumber(),
+            trackingLinks.url(orderReturn.getReturnCarrier(), orderReturn.getReturnTrackingNumber()),
             orderReturn.getRequestedAt(),
             orderReturn.getReviewedAt(),
             orderReturn.getReceivedAt(),
