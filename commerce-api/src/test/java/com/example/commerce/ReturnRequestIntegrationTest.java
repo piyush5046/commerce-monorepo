@@ -34,6 +34,7 @@ import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.InventoryMovementRepository;
 import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.security.JwtService;
+import com.example.commerce.service.ReturnSlaEscalationService;
 import com.stripe.Stripe;
 import com.stripe.net.Webhook;
 import java.math.BigDecimal;
@@ -78,6 +79,7 @@ class ReturnRequestIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired JwtService jwtService;
     @Autowired InventoryMovementRepository movements;
+    @Autowired ReturnSlaEscalationService returnSlaEscalationService;
 
     @Test
     void shouldRestockAndRefundOnlyAfterInspectionAndKeepInspectionIdempotent() throws Exception {
@@ -587,6 +589,49 @@ class ReturnRequestIntegrationTest {
                 .param("status", "RECEIVED"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].slaOverdue").value(true));
+    }
+
+    @Test
+    void shouldQueueOneInitialAndOneFollowUpAlertPerAdminForOverdueReturns() throws Exception {
+        AuthResponseDTO customer = registerUser();
+        OrderResponseDTO order = createPaidDeliveredOrder(customer, createProduct());
+        mockMvc.perform(post("/api/orders/{id}/returns", order.id())
+                .header("Authorization", bearer(customer.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"reason":"The item arrived damaged."}
+                    """))
+            .andExpect(status().isCreated());
+
+        OrderReturn orderReturn = returnRepository.findByOrderIdOrderByRequestedAtDesc(order.id()).get(0);
+        String adminToken = createAdminToken();
+        User admin = userRepository.findByEmailIgnoreCase(jwtService.parseClaims(adminToken).getSubject())
+            .orElseThrow();
+        List<User> admins = userRepository.findAllByRole(Role.ADMIN);
+        Instant now = Instant.now();
+        entityManager.createNativeQuery("UPDATE order_returns SET requested_at = :requestedAt WHERE id = :id")
+            .setParameter("requestedAt", Timestamp.from(now.minus(2, ChronoUnit.DAYS)))
+            .setParameter("id", orderReturn.getId())
+            .executeUpdate();
+        entityManager.clear();
+
+        String returnEventPrefix = "return-sla:" + orderReturn.getId() + ":";
+        String eventPrefix = returnEventPrefix + "REQUESTED:" + admin.getId() + ":";
+        assertThat(returnSlaEscalationService.scan(now)).isEqualTo(admins.size());
+        var initialAlert = notificationOutboxRepository.findByEventKey(eventPrefix + "OVERDUE").orElseThrow();
+        assertThat(initialAlert.getRecipientEmail()).isEqualTo(admin.getEmail());
+        assertThat(initialAlert.getSubject()).contains("Return SLA overdue");
+        assertThat(returnSlaEscalationService.scan(now)).isZero();
+        assertThat(notificationOutboxRepository.findByEventKey(eventPrefix + "FOLLOWUP")).isEmpty();
+
+        assertThat(returnSlaEscalationService.scan(now.plus(2, ChronoUnit.DAYS))).isEqualTo(admins.size());
+        var followUpAlert = notificationOutboxRepository.findByEventKey(eventPrefix + "FOLLOWUP").orElseThrow();
+        assertThat(followUpAlert.getRecipientEmail()).isEqualTo(admin.getEmail());
+        assertThat(followUpAlert.getSubject()).contains("Return still overdue");
+        assertThat(returnSlaEscalationService.scan(now.plus(2, ChronoUnit.DAYS))).isZero();
+        assertThat(notificationOutboxRepository.findAll().stream()
+            .filter(entry -> entry.getEventKey().startsWith(returnEventPrefix)))
+            .hasSize(2 * admins.size());
     }
 
     @Test

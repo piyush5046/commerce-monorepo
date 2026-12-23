@@ -23,6 +23,9 @@ public interface OrderReturnRepository extends JpaRepository<OrderReturn, Long> 
 
     Page<OrderReturn> findByStatus(ReturnStatus status, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"order", "order.user"})
+    Page<OrderReturn> findByStatusIn(List<ReturnStatus> statuses, Pageable pageable);
+
     @EntityGraph(attributePaths = {"order", "order.user", "items", "items.orderItem"})
     List<OrderReturn> findByIdIn(List<Long> ids);
 
