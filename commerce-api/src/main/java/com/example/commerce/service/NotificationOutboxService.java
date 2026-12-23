@@ -264,6 +264,26 @@ public class NotificationOutboxService {
         );
     }
 
+    public boolean enqueueReturnSlaAlert(
+        OrderReturn orderReturn,
+        Long adminId,
+        String recipientEmail,
+        Instant dueAt,
+        boolean followUp
+    ) {
+        Order order = orderReturn.getOrder();
+        String phase = followUp ? "FOLLOWUP" : "OVERDUE";
+        String subject = (followUp ? "Return still overdue: " : "Return SLA overdue: ")
+            + order.getOrderNumber();
+        String body = "Return #" + orderReturn.getId() + " for order " + order.getOrderNumber()
+            + (followUp ? " remains" : " is") + " overdue in status " + orderReturn.getStatus() + ".\n"
+            + "SLA deadline: " + DateTimeFormatter.ISO_INSTANT.format(dueAt) + ".\n"
+            + "Review this return in the admin returns queue.";
+        String eventKey = "return-sla:" + orderReturn.getId() + ":" + orderReturn.getStatus()
+            + ":" + adminId + ":" + phase;
+        return enqueue(eventKey, recipientEmail, subject, body);
+    }
+
     public void enqueueBackInStock(StockAlertSubscription subscription) {
         Product product = subscription.getProduct();
         String eventKey = "stock-alert:" + subscription.getId() + ":"
@@ -333,12 +353,17 @@ public class NotificationOutboxService {
             claim.getLeaseExpiresAt(), claim.getRetryGeneration()) == 1;
     }
 
-    private void enqueue(String eventKey, Order order, String subject, String body) {
-        enqueue(eventKey, order.getUser() == null ? order.getGuestEmail() : order.getUser().getEmail(), subject, body);
+    private boolean enqueue(String eventKey, Order order, String subject, String body) {
+        return enqueue(
+            eventKey,
+            order.getUser() == null ? order.getGuestEmail() : order.getUser().getEmail(),
+            subject,
+            body
+        );
     }
 
-    private void enqueue(String eventKey, String recipientEmail, String subject, String body) {
-        if (repository.existsByEventKey(eventKey)) return;
+    private boolean enqueue(String eventKey, String recipientEmail, String subject, String body) {
+        if (repository.existsByEventKey(eventKey)) return false;
 
         NotificationOutboxEntry entry = new NotificationOutboxEntry();
         entry.setEventKey(eventKey);
@@ -346,5 +371,6 @@ public class NotificationOutboxService {
         entry.setSubject(subject);
         entry.setBodyText(body);
         repository.save(entry);
+        return true;
     }
 }

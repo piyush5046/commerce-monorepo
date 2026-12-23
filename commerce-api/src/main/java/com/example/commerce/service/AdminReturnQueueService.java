@@ -7,13 +7,11 @@ import com.example.commerce.dto.ReturnRequestResponseDTO;
 import com.example.commerce.entity.OrderReturn;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.repository.OrderReturnRepository;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -25,27 +23,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminReturnQueueService {
     private final OrderReturnRepository returns;
     private final CarrierTrackingLinkService trackingLinks;
-    private final Duration reviewTimeout;
-    private final Duration transitTimeout;
-    private final Duration inspectionTimeout;
+    private final ReturnSlaPolicy slaPolicy;
 
     public AdminReturnQueueService(
         OrderReturnRepository returns,
         CarrierTrackingLinkService trackingLinks,
-        @Value("${app.returns.sla.review-timeout:PT24H}") Duration reviewTimeout,
-        @Value("${app.returns.sla.transit-timeout:P7D}") Duration transitTimeout,
-        @Value("${app.returns.sla.inspection-timeout:PT48H}") Duration inspectionTimeout
+        ReturnSlaPolicy slaPolicy
     ) {
-        if (reviewTimeout.isNegative() || reviewTimeout.isZero()
-            || transitTimeout.isNegative() || transitTimeout.isZero()
-            || inspectionTimeout.isNegative() || inspectionTimeout.isZero()) {
-            throw new IllegalArgumentException("Return SLA timeouts must be greater than zero.");
-        }
         this.returns = returns;
         this.trackingLinks = trackingLinks;
-        this.reviewTimeout = reviewTimeout;
-        this.transitTimeout = transitTimeout;
-        this.inspectionTimeout = inspectionTimeout;
+        this.slaPolicy = slaPolicy;
     }
 
     @Transactional(readOnly = true)
@@ -71,11 +58,11 @@ public class AdminReturnQueueService {
         Instant now = Instant.now();
         long overdueCount = returns.countOverdue(
             ReturnStatus.REQUESTED,
-            now.minus(reviewTimeout),
+            now.minus(slaPolicy.reviewTimeout()),
             ReturnStatus.IN_TRANSIT,
-            now.minus(transitTimeout),
+            now.minus(slaPolicy.transitTimeout()),
             ReturnStatus.RECEIVED,
-            now.minus(inspectionTimeout)
+            now.minus(slaPolicy.inspectionTimeout())
         );
 
         return new AdminReturnQueuePageDTO(
@@ -125,7 +112,7 @@ public class AdminReturnQueueService {
             orderReturn.getReceivedAt(),
             orderReturn.getCompletedAt()
         );
-        Instant slaDueAt = slaDueAt(orderReturn);
+        Instant slaDueAt = slaPolicy.dueAt(orderReturn);
         return new AdminReturnQueueItemDTO(
             order.getId(),
             order.getOrderNumber(),
@@ -134,20 +121,7 @@ public class AdminReturnQueueService {
             customerEmail,
             returnRequest,
             slaDueAt,
-            slaDueAt != null && !slaDueAt.isAfter(now)
+            slaDueAt != null && slaPolicy.isOverdue(orderReturn, now)
         );
-    }
-
-    private Instant slaDueAt(OrderReturn orderReturn) {
-        return switch (orderReturn.getStatus()) {
-            case REQUESTED -> orderReturn.getRequestedAt().plus(reviewTimeout);
-            case IN_TRANSIT -> orderReturn.getInTransitAt() == null
-                ? null
-                : orderReturn.getInTransitAt().plus(transitTimeout);
-            case RECEIVED -> orderReturn.getReceivedAt() == null
-                ? null
-                : orderReturn.getReceivedAt().plus(inspectionTimeout);
-            default -> null;
-        };
     }
 }
