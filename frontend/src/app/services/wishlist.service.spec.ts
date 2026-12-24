@@ -28,6 +28,7 @@ describe('WishlistService', () => {
     const wishlist = TestBed.inject(WishlistService);
     TestBed.flushEffects();
     http.expectOne(`${environment.apiBaseUrl}/wishlist`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share`).flush({ active: false });
 
     let savedName = '';
     wishlist.addProduct(12).subscribe((item) => (savedName = item.name));
@@ -78,6 +79,42 @@ describe('WishlistService', () => {
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isPriceDropSubscribed(12)).toBe(true);
+
+    let shareToken = '';
+    wishlist.createShareLink().subscribe((response) => (shareToken = response.token));
+    http.expectOne({
+      method: 'POST',
+      url: `${environment.apiBaseUrl}/wishlist/share`,
+    }).flush({ token: 'share-token' });
+    expect(shareToken).toBe('share-token');
+    expect(wishlist.shareActive()).toBe(true);
+    expect(wishlist.shareToken()).toBe('share-token');
+
+    let sharedItemName = '';
+    wishlist.getSharedWishlist(shareToken).subscribe((response) => {
+      sharedItemName = response.items[0].name;
+    });
+    http.expectOne(`${environment.apiBaseUrl}/shared-wishlists/share-token`).flush({
+      items: [{
+        productId: 12,
+        sku: 'RESTOCK-12',
+        name: 'Restock item',
+        price: 25,
+        stockQuantity: 0,
+        totalStock: 0,
+        hasVariants: false,
+        imageUrl: null,
+      }],
+    });
+    expect(sharedItemName).toBe('Restock item');
+
+    wishlist.revokeShareLink().subscribe();
+    http.expectOne({
+      method: 'DELETE',
+      url: `${environment.apiBaseUrl}/wishlist/share`,
+    }).flush(null);
+    expect(wishlist.shareActive()).toBe(false);
+    expect(wishlist.shareToken()).toBeNull();
 
     wishlist.removeProduct(12).subscribe();
     http.expectOne({

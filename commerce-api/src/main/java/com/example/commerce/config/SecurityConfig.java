@@ -42,7 +42,8 @@ public class SecurityConfig {
                     "/guest-orders", "/claim-guest-order",
                     "/addresses", "/orders", "/admin/orders",
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales",
-                    "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions", "/wishlist"
+                    "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions", "/wishlist",
+                    "/wishlist/shared/*"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/orders/*/receipt").permitAll()
@@ -51,6 +52,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/categories").hasRole("ADMIN")
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/guest-orders/**").permitAll()
+                .requestMatchers("/api/shared-wishlists/**").permitAll()
                 .requestMatchers("/api/guest-order-claims/complete").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/shipment-tracking/webhook").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/orders/*/payments").permitAll()

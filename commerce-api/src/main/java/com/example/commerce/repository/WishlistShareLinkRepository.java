@@ -1,0 +1,20 @@
+package com.example.commerce.repository;
+
+import com.example.commerce.entity.WishlistShareLink;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface WishlistShareLinkRepository extends JpaRepository<WishlistShareLink, Long> {
+
+    Optional<WishlistShareLink> findByUserId(Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select link from WishlistShareLink link where link.user.id = :userId")
+    Optional<WishlistShareLink> findByUserIdForUpdate(@Param("userId") Long userId);
+
+    Optional<WishlistShareLink> findByTokenHashAndActiveTrue(String tokenHash);
+}
