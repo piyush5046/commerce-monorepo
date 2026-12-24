@@ -1,0 +1,2 @@
+ALTER TABLE wishlist_share_links
+    ADD COLUMN closed BOOLEAN NOT NULL DEFAULT FALSE;

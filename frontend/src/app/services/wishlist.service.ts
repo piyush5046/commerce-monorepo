@@ -28,6 +28,7 @@ export class WishlistService {
   readonly shareStatusLoading = signal(false);
   readonly shareError = signal<string | null>(null);
   readonly shareToken = signal<string | null>(null);
+  readonly registryClosed = signal(false);
   readonly registryEventName = signal<string | null>(null);
   readonly registryEventDate = signal<string | null>(null);
   readonly registryEventNote = signal<string | null>(null);
@@ -210,6 +211,21 @@ export class WishlistService {
     );
   }
 
+  setRegistryClosed(closed: boolean): Observable<WishlistShareStatus> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
+    this.stopShareStatusLoad();
+    this.shareError.set(null);
+    return this.http.put<WishlistShareStatus>(`${this.apiUrl}/share/closed`, { closed }).pipe(
+      tap((status) => {
+        if (this.activeSession === session) this.applyShareStatus(status);
+      }),
+      catchError((error: unknown) =>
+        this.failShare(error, 'Could not update gift registry status.'),
+      ),
+    );
+  }
+
   getSharedWishlist(token: string): Observable<SharedWishlistResponse> {
     return this.http.get<SharedWishlistResponse>(
       `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`,
@@ -248,6 +264,7 @@ export class WishlistService {
     this.shareActive.set(false);
     this.shareError.set(null);
     this.shareToken.set(null);
+    this.registryClosed.set(false);
     this.registryEventName.set(null);
     this.registryEventDate.set(null);
     this.registryEventNote.set(null);
@@ -314,6 +331,7 @@ export class WishlistService {
 
   private applyShareStatus(status: WishlistShareStatus): void {
     this.shareActive.set(status.active);
+    this.registryClosed.set(status.closed);
     this.registryEventName.set(status.eventName);
     this.registryEventDate.set(status.eventDate);
     this.registryEventNote.set(status.eventNote);

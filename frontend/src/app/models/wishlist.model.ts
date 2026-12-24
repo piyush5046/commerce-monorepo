@@ -16,6 +16,7 @@ export interface WishlistItem {
 
 export interface WishlistShareStatus {
   active: boolean;
+  closed: boolean;
   eventName: string | null;
   eventDate: string | null;
   eventNote: string | null;
@@ -48,6 +49,7 @@ export interface SharedWishlistItem {
 
 export interface SharedWishlistResponse {
   items: SharedWishlistItem[];
+  closed: boolean;
   eventName: string | null;
   eventDate: string | null;
   eventNote: string | null;

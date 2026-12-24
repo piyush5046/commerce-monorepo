@@ -4,6 +4,7 @@ import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
+import com.example.commerce.dto.WishlistRegistryClosureRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
@@ -99,6 +100,14 @@ public class WishlistController {
         Authentication auth
     ) {
         return shareService.updateGiftRegistryEvent(auth, request);
+    }
+
+    @PutMapping("/share/closed")
+    public WishlistShareStatusDTO setRegistryClosed(
+        @Valid @RequestBody WishlistRegistryClosureRequestDTO request,
+        Authentication auth
+    ) {
+        return shareService.setRegistryClosed(auth, request);
     }
 
     @PostMapping("/share")

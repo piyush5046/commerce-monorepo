@@ -5,6 +5,7 @@ import com.example.commerce.dto.SharedWishlistResponseDTO;
 import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
 import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
+import com.example.commerce.dto.WishlistRegistryClosureRequestDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
 import com.example.commerce.entity.Product;
@@ -79,7 +80,7 @@ public class WishlistShareService {
         User user = resolveUser(auth);
         return shareRepository.findByUserId(user.getId())
             .map(this::toShareStatus)
-            .orElseGet(() -> new WishlistShareStatusDTO(false, null, null, null));
+            .orElseGet(() -> new WishlistShareStatusDTO(false, null, null, null, false));
     }
 
     @Transactional
@@ -98,6 +99,23 @@ public class WishlistShareService {
         link.setEventName(normalizeOptionalText(request.eventName()));
         link.setEventDate(request.eventDate());
         link.setEventNote(normalizeOptionalText(request.eventNote()));
+        return toShareStatus(shareRepository.save(link));
+    }
+
+    @Transactional
+    public WishlistShareStatusDTO setRegistryClosed(
+        Authentication auth,
+        WishlistRegistryClosureRequestDTO request
+    ) {
+        User user = resolveUserForUpdate(auth);
+        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
+        if (link == null) {
+            link = new WishlistShareLink();
+            link.setUser(user);
+            link.setTokenHash(GuestOrderService.hash(newShareToken()));
+            link.setActive(false);
+        }
+        link.setClosed(request.closed());
         return toShareStatus(shareRepository.save(link));
     }
 
@@ -121,7 +139,8 @@ public class WishlistShareService {
                 List.of(),
                 link.getEventName(),
                 link.getEventDate(),
-                link.getEventNote()
+                link.getEventNote(),
+                link.isClosed()
             );
         }
         Map<Long, int[]> giftQuantities = giftReservationRepository
@@ -164,7 +183,7 @@ public class WishlistShareService {
                 purchasedQuantity,
                 Math.max(0, desiredQuantity - reservedQuantity - purchasedQuantity)
             );
-        }).toList(), link.getEventName(), link.getEventDate(), link.getEventNote());
+        }).toList(), link.getEventName(), link.getEventDate(), link.getEventNote(), link.isClosed());
     }
 
     @Transactional
@@ -176,6 +195,9 @@ public class WishlistShareService {
         WishlistShareLink link = shareRepository
             .findActiveByTokenHashForUpdate(GuestOrderService.hash(token))
             .orElseThrow(() -> new ResourceNotFoundException("Shared wishlist not found."));
+        if (link.isClosed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gift registry is closed.");
+        }
         WishlistItem item = wishlistRepository
             .findByUserIdAndProductIdForUpdate(link.getUser().getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
@@ -246,7 +268,8 @@ public class WishlistShareService {
             link.isActive(),
             link.getEventName(),
             link.getEventDate(),
-            link.getEventNote()
+            link.getEventNote(),
+            link.isClosed()
         );
     }
 
