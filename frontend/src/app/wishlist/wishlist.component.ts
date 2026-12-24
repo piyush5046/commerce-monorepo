@@ -129,6 +129,27 @@ import { WishlistService } from '../services/wishlist.service';
                       : 'Save gift preference'
                   }}
                 </button>
+                <label>
+                  Registry category
+                  <input
+                    #giftCategory
+                    type="text"
+                    maxlength="80"
+                    [value]="item.giftCategory ?? ''"
+                    [attr.aria-label]="'Registry category for ' + item.name"
+                  />
+                </label>
+                <button
+                  type="button"
+                  [disabled]="pendingProductId() === item.productId"
+                  (click)="setGiftCategory(item.productId, giftCategory.value)"
+                >
+                  {{
+                    pendingProductId() === item.productId
+                      ? 'Saving...'
+                      : 'Save category'
+                  }}
+                </button>
                 Reserved {{ item.giftReservedQuantity }} · Purchased {{ item.giftPurchasedQuantity }}
                 of {{ item.giftDesiredQuantity }}
                 <label>
@@ -371,6 +392,14 @@ export class WishlistComponent {
   setGiftNote(productId: number, giftNote: string): void {
     this.pendingProductId.set(productId);
     this.wishlist.setGiftNote(productId, giftNote).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  setGiftCategory(productId: number, giftCategory: string): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.setGiftCategory(productId, giftCategory).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
     });

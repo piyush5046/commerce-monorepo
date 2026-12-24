@@ -71,6 +71,22 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
             />
             Show only gifts still needed
           </label>
+          @if (categoryOptions().length > 0) {
+            <label>
+              Filter by category
+              <select
+                #giftCategoryFilter
+                aria-label="Filter registry by category"
+                [value]="categoryFilter()"
+                (change)="categoryFilter.set(giftCategoryFilter.value)"
+              >
+                <option value="">All categories</option>
+                @for (category of categoryOptions(); track category) {
+                  <option [value]="category">{{ category }}</option>
+                }
+              </select>
+            </label>
+          }
         </section>
       }
       <ul>
@@ -81,6 +97,9 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
             }
             <h3><a [routerLink]="['/products', item.productId]">{{ item.name }}</a></h3>
             <p>SKU: {{ item.sku }}</p>
+            @if (item.giftCategory) {
+              <p><strong>Category:</strong> {{ item.giftCategory }}</p>
+            }
             <p>
               <strong [style.color]="item.priority === 'HIGH' ? '#b91c1c' : null">
                 Priority: {{ priorityLabel(item.priority) }}
@@ -195,10 +214,28 @@ export class SharedWishlistComponent implements OnInit {
   readonly items = signal<SharedWishlistItem[]>([]);
   readonly sortMode = signal<'default' | 'priority'>('default');
   readonly remainingOnly = signal(false);
+  readonly categoryFilter = signal('');
+  readonly categoryOptions = computed(() => {
+    const categories = new Map<string, string>();
+    for (const item of this.items()) {
+      const category = item.giftCategory?.trim();
+      if (category) {
+        const key = category.toLowerCase();
+        if (!categories.has(key)) categories.set(key, category);
+      }
+    }
+    return [...categories.values()].sort((first, second) => first.localeCompare(second));
+  });
   readonly displayedItems = computed(() => {
     let displayed = this.items();
     if (this.remainingOnly()) {
       displayed = displayed.filter((item) => item.giftRemainingQuantity > 0);
+    }
+    const categoryFilter = this.categoryFilter().toLowerCase();
+    if (categoryFilter) {
+      displayed = displayed.filter(
+        (item) => item.giftCategory?.trim().toLowerCase() === categoryFilter,
+      );
     }
     if (this.sortMode() === 'priority') {
       const priorityOrder: Record<SharedWishlistItem['priority'], number> = {
@@ -235,7 +272,10 @@ export class SharedWishlistComponent implements OnInit {
 
   loadWishlist(token = this.route.snapshot.paramMap.get('token')): void {
     const generation = ++this.loadGeneration;
-    if (token !== this.currentShareToken) this.expiredReservationCounts.set({});
+    if (token !== this.currentShareToken) {
+      this.expiredReservationCounts.set({});
+      this.categoryFilter.set('');
+    }
     this.currentShareToken = token;
     this.pendingProductId.set(null);
     this.reservationClaims.set({});

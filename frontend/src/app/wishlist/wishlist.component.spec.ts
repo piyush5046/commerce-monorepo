@@ -25,11 +25,15 @@ describe('WishlistComponent', () => {
         giftRemainingQuantity: 0,
         priority: 'NORMAL',
         giftNote: null,
+        giftCategory: null,
         addedAt: '2026-12-24T00:00:00Z',
       },
     ]);
     const setGiftNote = vi.fn((_productId: number, giftNote: string) =>
       of({ ...items()[0], giftNote }),
+    );
+    const setGiftCategory = vi.fn((_productId: number, giftCategory: string) =>
+      of({ ...items()[0], giftCategory }),
     );
     TestBed.configureTestingModule({
       imports: [WishlistComponent],
@@ -49,6 +53,7 @@ describe('WishlistComponent', () => {
             registryEventDate: signal(null),
             registryEventNote: signal(null),
             setGiftNote,
+            setGiftCategory,
           },
         },
         {
@@ -83,6 +88,15 @@ describe('WishlistComponent', () => {
       .find((button: HTMLButtonElement) => button.textContent?.includes('Save gift preference'));
     saveButton?.click();
     expect(setGiftNote).toHaveBeenCalledWith(1, 'Blue, size M');
+
+    const categoryInput = fixture.nativeElement.querySelector(
+      '[aria-label="Registry category for Gift"]',
+    ) as HTMLInputElement;
+    categoryInput.value = 'Kitchen';
+    const categoryButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) => button.textContent?.includes('Save category'));
+    categoryButton?.click();
+    expect(setGiftCategory).toHaveBeenCalledWith(1, 'Kitchen');
     fixture.destroy();
   });
 });

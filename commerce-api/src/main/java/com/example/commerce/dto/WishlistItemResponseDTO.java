@@ -21,7 +21,8 @@ public record WishlistItemResponseDTO(
     int giftRemainingQuantity,
     Instant addedAt,
     WishlistPriority priority,
-    String giftNote
+    String giftNote,
+    String giftCategory
 ) {
     public WishlistItemResponseDTO(
         WishlistItem item,
@@ -41,7 +42,8 @@ public record WishlistItemResponseDTO(
             item.getCreatedAt(),
             totalStock,
             item.getPriority(),
-            item.getGiftNote()
+            item.getGiftNote(),
+            item.getGiftCategory()
         );
     }
 
@@ -55,7 +57,8 @@ public record WishlistItemResponseDTO(
         Instant addedAt,
         int totalStock,
         WishlistPriority priority,
-        String giftNote
+        String giftNote,
+        String giftCategory
     ) {
         this(
             product.getId(),
@@ -72,7 +75,8 @@ public record WishlistItemResponseDTO(
             Math.max(0, giftDesiredQuantity - giftReservedQuantity - giftPurchasedQuantity),
             addedAt,
             priority,
-            giftNote
+            giftNote,
+            giftCategory
         );
     }
 }

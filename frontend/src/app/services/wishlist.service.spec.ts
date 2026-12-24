@@ -55,6 +55,7 @@ describe('WishlistService', () => {
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 1,
       giftNote: null,
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(savedName).toBe('Restock item');
@@ -78,6 +79,7 @@ describe('WishlistService', () => {
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 1,
       giftNote: null,
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isSubscribed(12)).toBe(true);
@@ -100,6 +102,7 @@ describe('WishlistService', () => {
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 1,
       giftNote: null,
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isPriceDropSubscribed(12)).toBe(true);
@@ -122,6 +125,7 @@ describe('WishlistService', () => {
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 3,
       giftNote: null,
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.items()[0].giftDesiredQuantity).toBe(3);
@@ -147,6 +151,7 @@ describe('WishlistService', () => {
       giftRemainingQuantity: 3,
       priority: 'HIGH',
       giftNote: null,
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.items()[0].priority).toBe('HIGH');
@@ -172,9 +177,36 @@ describe('WishlistService', () => {
       giftRemainingQuantity: 3,
       priority: 'HIGH',
       giftNote: 'Blue, size M',
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.items()[0].giftNote).toBe('Blue, size M');
+
+    wishlist.setGiftCategory(12, 'Kitchen').subscribe();
+    const categoryRequest = http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-category`,
+    });
+    expect(categoryRequest.request.body).toEqual({ giftCategory: 'Kitchen' });
+    categoryRequest.flush({
+      productId: 12,
+      sku: 'RESTOCK-12',
+      name: 'Restock item',
+      price: 25,
+      stockQuantity: 0,
+      notifyWhenAvailable: true,
+      notifyOnPriceDrop: true,
+      giftReserved: false,
+      giftDesiredQuantity: 3,
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
+      giftRemainingQuantity: 3,
+      priority: 'HIGH',
+      giftNote: 'Blue, size M',
+      giftCategory: 'Kitchen',
+      addedAt: '2026-12-21T00:00:00Z',
+    });
+    expect(wishlist.items()[0].giftCategory).toBe('Kitchen');
 
     wishlist.updateRegistryEvent('Wedding', '2027-06-05', 'Please celebrate with us.').subscribe();
     const eventRequest = http.expectOne({
@@ -227,11 +259,13 @@ describe('WishlistService', () => {
 
     let sharedItemName = '';
     let sharedItemGiftNote: string | null = null;
+    let sharedItemGiftCategory: string | null = null;
     let sharedEventName: string | null = null;
     let sharedRegistryClosed = false;
     wishlist.getSharedWishlist(shareToken).subscribe((response) => {
       sharedItemName = response.items[0].name;
       sharedItemGiftNote = response.items[0].giftNote;
+      sharedItemGiftCategory = response.items[0].giftCategory;
       sharedEventName = response.eventName;
       sharedRegistryClosed = response.closed;
     });
@@ -252,6 +286,7 @@ describe('WishlistService', () => {
         giftRemainingQuantity: 3,
         priority: 'HIGH',
         giftNote: 'Blue, size M',
+        giftCategory: 'Kitchen',
       }],
       closed: true,
       eventName: 'Wedding',
@@ -260,6 +295,7 @@ describe('WishlistService', () => {
     });
     expect(sharedItemName).toBe('Restock item');
     expect(sharedItemGiftNote).toBe('Blue, size M');
+    expect(sharedItemGiftCategory).toBe('Kitchen');
     expect(sharedEventName).toBe('Wedding');
     expect(sharedRegistryClosed).toBe(true);
 
@@ -317,6 +353,7 @@ describe('WishlistService', () => {
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 3,
       giftNote: null,
+      giftCategory: null,
       addedAt: '2026-12-21T00:00:00Z',
     });
 
