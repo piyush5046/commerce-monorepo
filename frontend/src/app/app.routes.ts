@@ -11,6 +11,7 @@ import { OrdersHistoryComponent } from './orders/orders-history.component';
 import { AdminOrdersComponent } from './orders/admin-orders.component';
 import { ShippingAddressesComponent } from './addresses/shipping-addresses.component';
 import { AdminReviewsComponent } from './catalog/admin-reviews.component';
+import { AdminProductQuestionsComponent } from './catalog/admin-product-questions.component';
 import { AdminCouponsComponent } from './catalog/admin-coupons.component';
 import { WishlistComponent } from './wishlist/wishlist.component';
 import { AdminInventoryComponent } from './catalog/admin-inventory.component';
@@ -47,6 +48,7 @@ export const routes: Routes = [
   { path: 'admin/orders', component: AdminOrdersComponent, canActivate: [adminGuard] },
   { path: 'admin/returns', component: AdminReturnsComponent, canActivate: [adminGuard] },
   { path: 'admin/reviews', component: AdminReviewsComponent, canActivate: [adminGuard] },
+  { path: 'admin/questions', component: AdminProductQuestionsComponent, canActivate: [adminGuard] },
   { path: 'admin/coupons', component: AdminCouponsComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory', component: AdminInventoryComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory/history', component: AdminInventoryHistoryComponent, canActivate: [adminGuard] },

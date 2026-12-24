@@ -11,6 +11,8 @@ import { WishlistService } from '../services/wishlist.service';
 import { Product } from '../models/product.model';
 import { ProductReviewsResponse } from '../models/product-review.model';
 import { ProductComparisonService } from './product-comparison.service';
+import { ProductQuestion } from '../models/product-question.model';
+import { ProductQuestionService } from '../services/product-question.service';
 
 @Component({
   selector: 'app-product-detail',
@@ -127,6 +129,41 @@ import { ProductComparisonService } from './product-comparison.service';
           }
         }
       </section>
+      <section aria-label="Product questions and answers">
+        <h3>Questions &amp; answers</h3>
+        @if (questionsLoading()) {
+          <p>Loading questions...</p>
+        } @else if (questionsError()) {
+          <p role="alert">{{ questionsError() }}</p>
+          <button type="button" (click)="loadQuestions(item.id)">Retry questions</button>
+        } @else {
+          @for (question of questions(); track question.id) {
+            <article>
+              <p><strong>Q:</strong> {{ question.questionText }}</p>
+              <p><strong>A:</strong> {{ question.answerText }}</p>
+              <small>Answered {{ question.answeredAt | date:'mediumDate' }}</small>
+            </article>
+          } @empty {
+            <p>No published questions yet.</p>
+          }
+        }
+        @if (auth.isAuthenticated()) {
+          <form (submit)="$event.preventDefault(); submitQuestion(questionText)">
+            <label>
+              Ask a question
+              <textarea #questionText maxlength="1000" rows="4" required
+                [disabled]="questionSubmitting()"></textarea>
+            </label>
+            <button type="submit" [disabled]="questionSubmitting()">
+              {{ questionSubmitting() ? 'Submitting...' : 'Submit question' }}
+            </button>
+          </form>
+        } @else {
+          <p><a routerLink="/login">Sign in to ask a question</a></p>
+        }
+        @if (questionSubmitMessage()) { <p role="status">{{ questionSubmitMessage() }}</p> }
+        @if (questionSubmitError()) { <p role="alert">{{ questionSubmitError() }}</p> }
+      </section>
       @if (item.category) {
         <section aria-label="Related products">
           <h3>You may also like</h3>
@@ -167,6 +204,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly wishlist = inject(WishlistService);
   readonly auth = inject(AuthService);
   readonly comparison = inject(ProductComparisonService);
+  private readonly questionService = inject(ProductQuestionService);
 
   readonly product = signal<Product | null>(null);
   readonly loading = signal(false);
@@ -180,6 +218,12 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly relatedProducts = signal<Product[]>([]);
   readonly relatedLoading = signal(false);
   readonly relatedError = signal<string | null>(null);
+  readonly questions = signal<ProductQuestion[]>([]);
+  readonly questionsLoading = signal(false);
+  readonly questionsError = signal<string | null>(null);
+  readonly questionSubmitting = signal(false);
+  readonly questionSubmitMessage = signal<string | null>(null);
+  readonly questionSubmitError = signal<string | null>(null);
   readonly selectedVariant = signal<Product | null>(null);
   readonly variantsLoading = signal(false);
   readonly variantsError = signal<string | null>(null);
@@ -192,6 +236,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   private reviewSubscription: Subscription | null = null;
   private variantsSubscription: Subscription | null = null;
   private relatedSubscription: Subscription | null = null;
+  private questionSubscription: Subscription | null = null;
+  private questionSubmitSubscription: Subscription | null = null;
   private variantSaveSubscription: Subscription | null = null;
   private preferredVariantId: number | null = null;
 
@@ -204,6 +250,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.reviewSubscription?.unsubscribe();
         this.variantsSubscription?.unsubscribe();
         this.relatedSubscription?.unsubscribe();
+        this.questionSubscription?.unsubscribe();
+        this.questionSubmitSubscription?.unsubscribe();
         this.variantSaveSubscription?.unsubscribe();
         this.productId = null;
         this.product.set(null);
@@ -221,6 +269,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.reviewSubscription?.unsubscribe();
     this.variantsSubscription?.unsubscribe();
     this.relatedSubscription?.unsubscribe();
+    this.questionSubscription?.unsubscribe();
+    this.questionSubmitSubscription?.unsubscribe();
     this.variantSaveSubscription?.unsubscribe();
   }
 
@@ -229,6 +279,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.reviewSubscription?.unsubscribe();
     this.variantsSubscription?.unsubscribe();
     this.relatedSubscription?.unsubscribe();
+    this.questionSubscription?.unsubscribe();
+    this.questionSubmitSubscription?.unsubscribe();
     this.variantSaveSubscription?.unsubscribe();
     this.productId = id;
     this.preferredVariantId = id;
@@ -237,6 +289,12 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.relatedProducts.set([]);
     this.relatedLoading.set(false);
     this.relatedError.set(null);
+    this.questions.set([]);
+    this.questionsLoading.set(false);
+    this.questionsError.set(null);
+    this.questionSubmitting.set(false);
+    this.questionSubmitMessage.set(null);
+    this.questionSubmitError.set(null);
     this.selectedVariant.set(null);
     this.editingVariant.set(null);
     this.variantSaving.set(false);
@@ -259,12 +317,49 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.variants.set([product]);
         this.loading.set(false);
         this.loadReviews(product.id);
+        this.loadQuestions(product.id);
         if (product.category) this.loadRelatedProducts(product.category.id);
         if (product.hasVariants || this.auth.isAdmin()) this.loadVariants(product.id);
       },
       error: (error) => {
         this.loading.set(false);
         this.errorMessage.set(error.status === 404 ? 'Product not found.' : 'Could not load product.');
+      },
+    });
+  }
+
+  loadQuestions(productId: number): void {
+    this.questionSubscription?.unsubscribe();
+    this.questionsLoading.set(true);
+    this.questionsError.set(null);
+    this.questionSubscription = this.questionService.getProductQuestions(productId).subscribe({
+      next: questions => {
+        this.questions.set(questions);
+        this.questionsLoading.set(false);
+      },
+      error: () => {
+        this.questionsLoading.set(false);
+        this.questionsError.set('Could not load product questions.');
+      },
+    });
+  }
+
+  submitQuestion(input: HTMLTextAreaElement): void {
+    const productId = this.product()?.id;
+    const questionText = input.value.trim();
+    if (productId === undefined || !questionText || this.questionSubmitting()) return;
+    this.questionSubmitting.set(true);
+    this.questionSubmitError.set(null);
+    this.questionSubmitMessage.set(null);
+    this.questionSubmitSubscription = this.questionService.submitQuestion(productId, questionText).subscribe({
+      next: () => {
+        input.value = '';
+        this.questionSubmitting.set(false);
+        this.questionSubmitMessage.set('Your question was submitted for review. It will appear after an admin publishes an answer.');
+      },
+      error: () => {
+        this.questionSubmitting.set(false);
+        this.questionSubmitError.set('Could not submit your question. Please try again.');
       },
     });
   }

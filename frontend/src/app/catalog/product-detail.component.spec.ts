@@ -9,12 +9,21 @@ import { CartService } from '../services/cart.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { ProductService } from '../services/product.service';
 import { WishlistService } from '../services/wishlist.service';
+import { ProductQuestionService } from '../services/product-question.service';
 import { ProductDetailComponent } from './product-detail.component';
 
 describe('ProductDetailComponent', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [{ provide: StoreCurrencyService, useValue: { currency: signal('USD') } }],
+      providers: [
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: ProductQuestionService, useValue: {
+          getProductQuestions: () => of([]),
+          submitQuestion: () => of({
+            id: 8, productId: 1, status: 'PENDING', createdAt: '2026-12-24T00:00:00Z',
+          }),
+        } },
+      ],
     });
   });
   const product: Product = {
@@ -46,6 +55,12 @@ describe('ProductDetailComponent', () => {
         { ...product, id: 4, sku: 'OUT-OF-STOCK', name: 'Unavailable Lamp', stockQuantity: 0, totalStock: 0 },
       ],
     }));
+    const questionService = {
+      getProductQuestions: vi.fn(() => of([])),
+      submitQuestion: vi.fn(() => of({
+        id: 8, productId: product.id, status: 'PENDING', createdAt: '2026-12-24T00:00:00Z',
+      })),
+    };
     await TestBed.configureTestingModule({
       imports: [ProductDetailComponent],
       providers: [
@@ -55,6 +70,7 @@ describe('ProductDetailComponent', () => {
           getProduct: () => of(product),
           searchProducts,
         } },
+        { provide: ProductQuestionService, useValue: questionService },
         { provide: CartService, useValue: cart },
         { provide: WishlistService, useValue: wishlist },
         { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
@@ -75,6 +91,7 @@ describe('ProductDetailComponent', () => {
     expect(element.textContent).toContain('Category: Furniture');
     expect(element.textContent).toContain('Excellent');
     expect(element.textContent).toContain('Verified purchase');
+    expect(questionService.getProductQuestions).toHaveBeenCalledWith(product.id);
     expect(searchProducts).toHaveBeenCalledWith({
       q: '', inStock: true, categoryId: 8, sort: 'name_asc', page: 0, size: 20,
     });
@@ -87,6 +104,15 @@ describe('ProductDetailComponent', () => {
     ).map((name) => name.textContent);
     expect(recommendationNames).toEqual(['Lamp', 'Side Table']);
     expect(element.querySelector('img')?.getAttribute('src')).toBe(product.imageUrl);
+    const questionArea = element.querySelector<HTMLElement>(
+      'section[aria-label="Product questions and answers"]',
+    )!;
+    const questionInput = questionArea.querySelector<HTMLTextAreaElement>('textarea')!;
+    questionInput.value = 'Does this chair require assembly?';
+    questionArea.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(questionService.submitQuestion).toHaveBeenCalledWith(product.id, 'Does this chair require assembly?');
+    expect(questionArea.textContent).toContain('submitted for review');
     const buttons = element.querySelectorAll<HTMLButtonElement>('article button');
     buttons[0].click();
     buttons[1].click();
