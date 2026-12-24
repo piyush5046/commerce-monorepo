@@ -21,11 +21,13 @@ import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.PriceDropAlertSubscription;
 import com.example.commerce.entity.User;
+import com.example.commerce.entity.WishlistGiftReservation;
 import com.example.commerce.entity.WishlistShareLink;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PriceDropAlertSubscriptionRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
+import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import com.example.commerce.security.JwtService;
 import com.example.commerce.service.ProductService;
@@ -60,6 +62,7 @@ class WishlistIntegrationTest {
     @Autowired private StockAlertSubscriptionRepository alertRepository;
     @Autowired private PriceDropAlertSubscriptionRepository priceDropAlertRepository;
     @Autowired private WishlistShareLinkRepository wishlistShareLinkRepository;
+    @Autowired private WishlistGiftReservationRepository wishlistGiftReservationRepository;
     @Autowired private NotificationOutboxRepository outboxRepository;
 
     @Test
@@ -314,6 +317,7 @@ class WishlistIntegrationTest {
         MvcResult firstResult = mockMvc.perform(post("/api/wishlist/share")
                 .header("Authorization", customerToken))
             .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", containsString("no-store")))
             .andReturn();
         String firstToken = objectMapper.readTree(firstResult.getResponse().getContentAsString())
             .get("token").asText();
@@ -333,7 +337,36 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.owner").doesNotExist())
             .andExpect(jsonPath("$.email").doesNotExist())
             .andExpect(jsonPath("$.items[0].notifyWhenAvailable").doesNotExist())
+            .andExpect(jsonPath("$.items[0].giftReserved").value(false))
             .andExpect(header().string("Cache-Control", containsString("no-store")));
+
+        MvcResult reservationResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                firstToken,
+                product.id()
+            ))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", containsString("no-store")))
+            .andReturn();
+        String reservationToken = objectMapper.readTree(
+            reservationResult.getResponse().getContentAsString()
+        ).get("token").asText();
+        WishlistGiftReservation reservation = wishlistGiftReservationRepository.findAll().get(0);
+        assertThat(reservation.getTokenHash()).hasSize(64).isNotEqualTo(reservationToken);
+        assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(3);
+        mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReserved").value(true))
+            .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                firstToken,
+                product.id()
+            ))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/wishlist").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].giftReserved").value(true));
 
         MvcResult replacementResult = mockMvc.perform(post("/api/wishlist/share")
                 .header("Authorization", customerToken))
@@ -347,11 +380,48 @@ class WishlistIntegrationTest {
             .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
             .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/shared-wishlists/reservations/{token}", reservationToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReserved").value(false));
+
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                replacementToken,
+                product.id()
+            ))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", containsString("no-store")));
+
+        mockMvc.perform(delete("/api/wishlist/{id}/gift-reservation", product.id())
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftReserved").value(false));
+        mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReserved").value(false));
+
+        MvcResult thirdReservationResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                replacementToken,
+                product.id()
+            ))
+            .andExpect(status().isOk())
+            .andReturn();
+        String thirdReservationToken = objectMapper.readTree(
+            thirdReservationResult.getResponse().getContentAsString()
+        ).get("token").asText();
 
         mockMvc.perform(delete("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
             .andExpect(status().isNotFound());
+        mockMvc.perform(delete(
+                "/api/shared-wishlists/reservations/{token}",
+                thirdReservationToken
+            ))
+            .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(false));

@@ -12,6 +12,7 @@ import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.WishlistItemRepository;
+import com.example.commerce.repository.WishlistGiftReservationRepository;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
@@ -30,19 +31,22 @@ public class WishlistService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final PriceDropAlertService priceDropAlertService;
+    private final WishlistGiftReservationRepository giftReservationRepository;
 
     public WishlistService(
         WishlistItemRepository wishlistRepository,
         StockAlertSubscriptionRepository alertRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
-        PriceDropAlertService priceDropAlertService
+        PriceDropAlertService priceDropAlertService,
+        WishlistGiftReservationRepository giftReservationRepository
     ) {
         this.wishlistRepository = wishlistRepository;
         this.alertRepository = alertRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.priceDropAlertService = priceDropAlertService;
+        this.giftReservationRepository = giftReservationRepository;
     }
 
     public List<WishlistItemResponseDTO> getWishlist(Authentication auth) {
@@ -50,6 +54,9 @@ public class WishlistService {
         List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
         Set<Long> activeAlerts = Set.copyOf(alertRepository.findActiveProductIdsByUserId(user.getId()));
         Set<Long> activePriceAlerts = Set.copyOf(priceDropAlertService.activeProductIds(user.getId()));
+        Set<Long> giftReserved = Set.copyOf(
+            giftReservationRepository.findActiveProductIdsByUserId(user.getId())
+        );
         Map<Long, Long> variantStock = items.isEmpty() ? Map.of() : productRepository.summarizeVariants(
             items.stream().map(item -> item.getProduct().getId()).toList()
         ).stream().collect(Collectors.toMap(row -> (Long) row[0], row -> ((Number) row[2]).longValue()));
@@ -58,6 +65,7 @@ public class WishlistService {
                 item,
                 activeAlerts.contains(item.getProduct().getId()),
                 activePriceAlerts.contains(item.getProduct().getId()),
+                giftReserved.contains(item.getProduct().getId()),
                 stockTotal(item.getProduct(), variantStock.getOrDefault(item.getProduct().getId(), 0L))))
             .toList();
     }
@@ -76,18 +84,52 @@ public class WishlistService {
         boolean notify = alertRepository.findByUserIdAndProductId(user.getId(), productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
-        return toResponse(item, notify, priceDropAlertService.isActive(user.getId(), productId));
+        return toResponse(
+            item,
+            notify,
+            priceDropAlertService.isActive(user.getId(), productId),
+            isGiftReserved(user.getId(), productId)
+        );
     }
 
     @Transactional
     public void removeProduct(Authentication auth, Long productId) {
         User user = resolveUser(auth);
+        wishlistRepository.findByUserIdAndProductIdForUpdate(user.getId(), productId);
+        giftReservationRepository.deleteAll(
+            giftReservationRepository.findAllByUserIdAndProductId(user.getId(), productId)
+        );
+        giftReservationRepository.flush();
         alertRepository.findByUserIdAndProductId(user.getId(), productId).ifPresent(subscription -> {
             subscription.setActive(false);
             alertRepository.save(subscription);
         });
         priceDropAlertService.cancelAlert(user.getId(), productId);
         wishlistRepository.deleteByUserIdAndProductId(user.getId(), productId);
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO clearGiftReservation(Authentication auth, Long productId) {
+        User user = resolveUser(auth);
+        WishlistItem item = wishlistRepository
+            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Wishlist item not found for product id: " + productId
+            ));
+        giftReservationRepository.findActiveByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .ifPresent(reservation -> {
+                reservation.setActive(false);
+                giftReservationRepository.save(reservation);
+            });
+        boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        return toResponse(
+            item,
+            notifyStock,
+            priceDropAlertService.isActive(user.getId(), productId),
+            false
+        );
     }
 
     @Transactional
@@ -136,7 +178,12 @@ public class WishlistService {
         if (subscription != null) alertRepository.save(subscription);
 
         boolean notify = subscription != null && subscription.isActive();
-        return toResponse(item, notify, priceDropAlertService.isActive(user.getId(), productId));
+        return toResponse(
+            item,
+            notify,
+            priceDropAlertService.isActive(user.getId(), productId),
+            isGiftReserved(user.getId(), productId)
+        );
     }
 
     @Transactional
@@ -166,7 +213,7 @@ public class WishlistService {
             .map(StockAlertSubscription::isActive)
             .orElse(false);
         boolean notifyPrice = priceDropAlertService.setAlert(user, product, request.notifyOnPriceDrop());
-        return toResponse(item, notifyStock, notifyPrice);
+        return toResponse(item, notifyStock, notifyPrice, isGiftReserved(user.getId(), productId));
     }
 
     private Product findProductOrThrow(Long productId) {
@@ -179,13 +226,19 @@ public class WishlistService {
     private WishlistItemResponseDTO toResponse(
         WishlistItem item,
         boolean notifyWhenAvailable,
-        boolean notifyOnPriceDrop
+        boolean notifyOnPriceDrop,
+        boolean giftReserved
     ) {
         List<Object[]> stats = productRepository.summarizeVariants(List.of(item.getProduct().getId()));
         long stock = stats.isEmpty() ? 0 : ((Number) stats.get(0)[2]).longValue();
         return new WishlistItemResponseDTO(
-            item, notifyWhenAvailable, notifyOnPriceDrop, stockTotal(item.getProduct(), stock)
+            item, notifyWhenAvailable, notifyOnPriceDrop, giftReserved,
+            stockTotal(item.getProduct(), stock)
         );
+    }
+
+    private boolean isGiftReserved(Long userId, Long productId) {
+        return giftReservationRepository.existsActiveByUserIdAndProductId(userId, productId);
     }
 
     private int stockTotal(Product product, long variantStock) {

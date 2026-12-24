@@ -9,6 +9,7 @@ import com.example.commerce.service.WishlistService;
 import com.example.commerce.service.WishlistShareService;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -50,6 +51,14 @@ public class WishlistController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/{productId}/gift-reservation")
+    public WishlistItemResponseDTO clearGiftReservation(
+        @PathVariable Long productId,
+        Authentication auth
+    ) {
+        return wishlistService.clearGiftReservation(auth, productId);
+    }
+
     @PutMapping("/{productId}/stock-alert")
     public WishlistItemResponseDTO setStockAlert(
         @PathVariable Long productId,
@@ -74,8 +83,10 @@ public class WishlistController {
     }
 
     @PostMapping("/share")
-    public WishlistShareTokenDTO createShareLink(Authentication auth) {
-        return shareService.createShareLink(auth);
+    public ResponseEntity<WishlistShareTokenDTO> createShareLink(Authentication auth) {
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(shareService.createShareLink(auth));
     }
 
     @DeleteMapping("/share")

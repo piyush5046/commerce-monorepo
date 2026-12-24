@@ -2,16 +2,19 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.SharedWishlistItemDTO;
 import com.example.commerce.dto.SharedWishlistResponseDTO;
+import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.User;
 import com.example.commerce.entity.WishlistItem;
+import com.example.commerce.entity.WishlistGiftReservation;
 import com.example.commerce.entity.WishlistShareLink;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.WishlistItemRepository;
+import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -33,17 +36,20 @@ public class WishlistShareService {
 
     private final WishlistShareLinkRepository shareRepository;
     private final WishlistItemRepository wishlistRepository;
+    private final WishlistGiftReservationRepository giftReservationRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
 
     public WishlistShareService(
         WishlistShareLinkRepository shareRepository,
         WishlistItemRepository wishlistRepository,
+        WishlistGiftReservationRepository giftReservationRepository,
         ProductRepository productRepository,
         UserRepository userRepository
     ) {
         this.shareRepository = shareRepository;
         this.wishlistRepository = wishlistRepository;
+        this.giftReservationRepository = giftReservationRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
     }
@@ -93,6 +99,9 @@ public class WishlistShareService {
             link.getUser().getId()
         );
         if (items.isEmpty()) return new SharedWishlistResponseDTO(List.of());
+        var reservedItems = java.util.Set.copyOf(
+            giftReservationRepository.findActiveWishlistItemIdsByShareLinkId(link.getId())
+        );
 
         Map<Long, long[]> variantStats = productRepository.summarizeVariants(
             items.stream().map(item -> item.getProduct().getId()).toList()
@@ -113,9 +122,52 @@ public class WishlistShareService {
                 product.getStockQuantity(),
                 totalStock,
                 stats[0] > 0,
-                product.getImageUrl()
+                product.getImageUrl(),
+                reservedItems.contains(item.getId())
             );
         }).toList());
+    }
+
+    @Transactional
+    public WishlistGiftReservationTokenDTO reserveGift(String token, Long productId) {
+        WishlistShareLink link = shareRepository
+            .findActiveByTokenHashForUpdate(GuestOrderService.hash(token))
+            .orElseThrow(() -> new ResourceNotFoundException("Shared wishlist not found."));
+        WishlistItem item = wishlistRepository
+            .findByUserIdAndProductIdForUpdate(link.getUser().getId(), productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
+        WishlistGiftReservation reservation = giftReservationRepository
+            .findByShareLinkIdAndWishlistItemIdForUpdate(link.getId(), item.getId())
+            .orElse(null);
+        if (reservation != null && reservation.isActive()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gift has already been reserved.");
+        }
+        if (reservation == null) {
+            reservation = new WishlistGiftReservation();
+            reservation.setShareLink(link);
+            reservation.setWishlistItem(item);
+        }
+
+        String reservationToken = newReservationToken();
+        reservation.setTokenHash(GuestOrderService.hash(reservationToken));
+        reservation.setActive(true);
+        giftReservationRepository.save(reservation);
+        return new WishlistGiftReservationTokenDTO(reservationToken);
+    }
+
+    @Transactional
+    public void cancelGiftReservation(String reservationToken) {
+        WishlistGiftReservation reservation = giftReservationRepository
+            .findActiveByTokenHashForUpdate(GuestOrderService.hash(reservationToken))
+            .orElseThrow(() -> new ResourceNotFoundException("Gift reservation not found."));
+        reservation.setActive(false);
+        giftReservationRepository.save(reservation);
+    }
+
+    private String newReservationToken() {
+        byte[] random = new byte[32];
+        SECURE_RANDOM.nextBytes(random);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(random);
     }
 
     private User resolveUser(Authentication auth) {
