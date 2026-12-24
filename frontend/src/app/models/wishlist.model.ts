@@ -14,6 +14,7 @@ export interface WishlistItem {
   giftPurchasedQuantity: number;
   giftRemainingQuantity: number;
   priority: WishlistPriority;
+  giftNote: string | null;
   addedAt: string;
 }
 
@@ -56,6 +57,7 @@ export interface SharedWishlistItem {
   giftPurchasedQuantity: number;
   giftRemainingQuantity: number;
   priority: WishlistPriority;
+  giftNote: string | null;
 }
 
 export interface SharedWishlistResponse {

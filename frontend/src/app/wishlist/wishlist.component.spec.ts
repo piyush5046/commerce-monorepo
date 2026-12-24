@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -7,7 +8,7 @@ import { WishlistService } from '../services/wishlist.service';
 import { WishlistComponent } from './wishlist.component';
 
 describe('WishlistComponent', () => {
-  it('counts purchased quantities, not reservations, toward registry completion', () => {
+  it('counts purchased gifts and saves owner gift preferences', () => {
     const items = signal<WishlistItem[]>([
       {
         productId: 1,
@@ -23,9 +24,13 @@ describe('WishlistComponent', () => {
         giftPurchasedQuantity: 1,
         giftRemainingQuantity: 0,
         priority: 'NORMAL',
+        giftNote: null,
         addedAt: '2026-12-24T00:00:00Z',
       },
     ]);
+    const setGiftNote = vi.fn((_productId: number, giftNote: string) =>
+      of({ ...items()[0], giftNote }),
+    );
     TestBed.configureTestingModule({
       imports: [WishlistComponent],
       providers: [
@@ -43,6 +48,7 @@ describe('WishlistComponent', () => {
             registryEventName: signal(null),
             registryEventDate: signal(null),
             registryEventNote: signal(null),
+            setGiftNote,
           },
         },
         {
@@ -53,6 +59,7 @@ describe('WishlistComponent', () => {
     });
 
     const fixture = TestBed.createComponent(WishlistComponent);
+    fixture.detectChanges();
     expect(fixture.componentInstance.registryProgress()).toEqual({
       desired: 2,
       purchased: 1,
@@ -67,5 +74,15 @@ describe('WishlistComponent', () => {
       giftPurchasedQuantity: 2,
     }]);
     expect(fixture.componentInstance.registryProgress().complete).toBe(true);
+
+    const noteInput = fixture.nativeElement.querySelector(
+      '[aria-label="Gift preference for Gift"]',
+    ) as HTMLTextAreaElement;
+    noteInput.value = 'Blue, size M';
+    const saveButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) => button.textContent?.includes('Save gift preference'));
+    saveButton?.click();
+    expect(setGiftNote).toHaveBeenCalledWith(1, 'Blue, size M');
+    fixture.destroy();
   });
 });
