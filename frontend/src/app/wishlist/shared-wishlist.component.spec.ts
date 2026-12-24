@@ -118,6 +118,51 @@ describe('SharedWishlistComponent reservation expiry', () => {
     expect(fixture.nativeElement.textContent).toContain('Category: Kitchen');
     fixture.destroy();
   });
+
+  it('shows privacy-safe progress grouped by category regardless of category casing', () => {
+    const fixture = createFixture();
+    fixture.detectChanges();
+
+    fixture.componentInstance.items.update((items) => items.map((item) => {
+      if (item.productId === 12) {
+        return { ...item, giftCategory: ' ' };
+      }
+      if (item.productId === 14) {
+        return {
+          ...item,
+          giftCategory: 'kitchen',
+          giftPurchasedQuantity: 1,
+          giftRemainingQuantity: 0,
+        };
+      }
+      return item;
+    }));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.categoryProgress()).toEqual([
+      {
+        key: 'category:kitchen',
+        name: 'Kitchen',
+        desired: 2,
+        purchased: 1,
+        reserved: 0,
+        remaining: 1,
+      },
+      {
+        key: 'uncategorized',
+        name: 'Uncategorized',
+        desired: 1,
+        purchased: 0,
+        reserved: 1,
+        remaining: 0,
+      },
+    ]);
+    expect(fixture.nativeElement.textContent).toContain(
+      'Purchased 1, reserved 0, and 1 still needed of 2 desired gifts.',
+    );
+    expect(fixture.nativeElement.textContent).not.toContain('Buyer:');
+    fixture.destroy();
+  });
 });
 
 function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) {
