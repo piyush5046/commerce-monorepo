@@ -91,11 +91,47 @@ import { WishlistService } from '../services/wishlist.service';
         </tbody>
       </table>
     }
+    <section aria-label="Share wishlist">
+      <h3>Share your wishlist</h3>
+      <p>Anyone with the link can view the current products and prices. Your account details stay private.</p>
+      @if (wishlist.shareError()) {
+        <p role="alert">{{ wishlist.shareError() }}</p>
+      }
+      @if (wishlist.shareActive() && !shareUrl()) {
+        <p>An active link exists, but it cannot be recovered here. Create a new link to replace it.</p>
+      }
+      @if (shareUrl(); as url) {
+        <label>
+          Share link
+          <input type="url" readonly [value]="url" aria-label="Wishlist share link" />
+        </label>
+      }
+      <button
+        type="button"
+        [disabled]="sharePending() || wishlist.loading() || wishlist.items().length === 0"
+        (click)="createShareLink()"
+      >
+        {{
+          sharePending()
+            ? 'Creating link...'
+            : wishlist.shareActive()
+              ? 'Create a new link'
+              : 'Create share link'
+        }}
+      </button>
+      @if (wishlist.shareActive()) {
+        <button type="button" [disabled]="sharePending()" (click)="revokeShareLink()">
+          Revoke link
+        </button>
+      }
+    </section>
   `,
 })
 export class WishlistComponent {
   readonly wishlist = inject(WishlistService);
   readonly pendingProductId = signal<number | null>(null);
+  readonly sharePending = signal(false);
+  readonly shareUrl = signal<string | null>(null);
 
   toggleAlert(productId: number, currentlyEnabled: boolean): void {
     this.pendingProductId.set(productId);
@@ -118,6 +154,30 @@ export class WishlistComponent {
     this.wishlist.removeProduct(productId).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  createShareLink(): void {
+    this.sharePending.set(true);
+    this.wishlist.createShareLink().subscribe({
+      next: ({ token }) => {
+        this.shareUrl.set(
+          `${window.location.origin}/wishlist/shared/${encodeURIComponent(token)}`,
+        );
+        this.sharePending.set(false);
+      },
+      error: () => this.sharePending.set(false),
+    });
+  }
+
+  revokeShareLink(): void {
+    this.sharePending.set(true);
+    this.wishlist.revokeShareLink().subscribe({
+      next: () => {
+        this.shareUrl.set(null);
+        this.sharePending.set(false);
+      },
+      error: () => this.sharePending.set(false),
     });
   }
 }

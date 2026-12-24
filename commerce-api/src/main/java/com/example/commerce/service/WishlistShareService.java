@@ -1,0 +1,136 @@
+package com.example.commerce.service;
+
+import com.example.commerce.dto.SharedWishlistItemDTO;
+import com.example.commerce.dto.SharedWishlistResponseDTO;
+import com.example.commerce.dto.WishlistShareStatusDTO;
+import com.example.commerce.dto.WishlistShareTokenDTO;
+import com.example.commerce.entity.Product;
+import com.example.commerce.entity.User;
+import com.example.commerce.entity.WishlistItem;
+import com.example.commerce.entity.WishlistShareLink;
+import com.example.commerce.exception.ResourceNotFoundException;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.repository.WishlistItemRepository;
+import com.example.commerce.repository.WishlistShareLinkRepository;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@Transactional(readOnly = true)
+public class WishlistShareService {
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private final WishlistShareLinkRepository shareRepository;
+    private final WishlistItemRepository wishlistRepository;
+    private final ProductRepository productRepository;
+    private final UserRepository userRepository;
+
+    public WishlistShareService(
+        WishlistShareLinkRepository shareRepository,
+        WishlistItemRepository wishlistRepository,
+        ProductRepository productRepository,
+        UserRepository userRepository
+    ) {
+        this.shareRepository = shareRepository;
+        this.wishlistRepository = wishlistRepository;
+        this.productRepository = productRepository;
+        this.userRepository = userRepository;
+    }
+
+    @Transactional
+    public WishlistShareTokenDTO createShareLink(Authentication auth) {
+        User user = resolveUserForUpdate(auth);
+        if (wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId()).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add a product before sharing your wishlist.");
+        }
+
+        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
+        if (link == null) {
+            link = new WishlistShareLink();
+            link.setUser(user);
+        }
+        byte[] random = new byte[32];
+        SECURE_RANDOM.nextBytes(random);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        link.setTokenHash(GuestOrderService.hash(token));
+        link.setActive(true);
+        shareRepository.save(link);
+        return new WishlistShareTokenDTO(token);
+    }
+
+    public WishlistShareStatusDTO getShareStatus(Authentication auth) {
+        User user = resolveUser(auth);
+        boolean active = shareRepository.findByUserId(user.getId())
+            .map(WishlistShareLink::isActive)
+            .orElse(false);
+        return new WishlistShareStatusDTO(active);
+    }
+
+    @Transactional
+    public void revokeShareLink(Authentication auth) {
+        User user = resolveUserForUpdate(auth);
+        shareRepository.findByUserIdForUpdate(user.getId()).ifPresent(link -> {
+            link.setActive(false);
+            shareRepository.save(link);
+        });
+    }
+
+    public SharedWishlistResponseDTO getSharedWishlist(String token) {
+        WishlistShareLink link = shareRepository.findByTokenHashAndActiveTrue(GuestOrderService.hash(token))
+            .orElseThrow(() -> new ResourceNotFoundException("Shared wishlist not found."));
+        List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(
+            link.getUser().getId()
+        );
+        if (items.isEmpty()) return new SharedWishlistResponseDTO(List.of());
+
+        Map<Long, long[]> variantStats = productRepository.summarizeVariants(
+            items.stream().map(item -> item.getProduct().getId()).toList()
+        ).stream().collect(Collectors.toMap(
+            row -> (Long) row[0],
+            row -> new long[] {((Number) row[1]).longValue(), ((Number) row[2]).longValue()}
+        ));
+
+        return new SharedWishlistResponseDTO(items.stream().map(item -> {
+            Product product = item.getProduct();
+            long[] stats = variantStats.getOrDefault(product.getId(), new long[] {0, 0});
+            int totalStock = (int) Math.min(Integer.MAX_VALUE, product.getStockQuantity() + stats[1]);
+            return new SharedWishlistItemDTO(
+                product.getId(),
+                product.getSku(),
+                product.getName(),
+                product.getPrice(),
+                product.getStockQuantity(),
+                totalStock,
+                stats[0] > 0,
+                product.getImageUrl()
+            );
+        }).toList());
+    }
+
+    private User resolveUser(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return userRepository.findByEmailIgnoreCase(auth.getName())
+            .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+    }
+
+    private User resolveUserForUpdate(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return userRepository.findByEmailForUpdate(auth.getName())
+            .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+    }
+}

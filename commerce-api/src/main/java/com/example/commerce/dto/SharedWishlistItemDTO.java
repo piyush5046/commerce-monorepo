@@ -1,0 +1,14 @@
+package com.example.commerce.dto;
+
+import java.math.BigDecimal;
+
+public record SharedWishlistItemDTO(
+    Long productId,
+    String sku,
+    String name,
+    BigDecimal price,
+    int stockQuantity,
+    int totalStock,
+    boolean hasVariants,
+    String imageUrl
+) {}

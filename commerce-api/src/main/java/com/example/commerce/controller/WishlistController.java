@@ -3,7 +3,10 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
+import com.example.commerce.dto.WishlistShareStatusDTO;
+import com.example.commerce.dto.WishlistShareTokenDTO;
 import com.example.commerce.service.WishlistService;
+import com.example.commerce.service.WishlistShareService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class WishlistController {
 
     private final WishlistService wishlistService;
+    private final WishlistShareService shareService;
 
-    public WishlistController(WishlistService wishlistService) {
+    public WishlistController(WishlistService wishlistService, WishlistShareService shareService) {
         this.wishlistService = wishlistService;
+        this.shareService = shareService;
     }
 
     @GetMapping
@@ -61,5 +66,21 @@ public class WishlistController {
         Authentication auth
     ) {
         return wishlistService.setPriceDropAlert(auth, productId, request);
+    }
+
+    @GetMapping("/share")
+    public WishlistShareStatusDTO getShareStatus(Authentication auth) {
+        return shareService.getShareStatus(auth);
+    }
+
+    @PostMapping("/share")
+    public WishlistShareTokenDTO createShareLink(Authentication auth) {
+        return shareService.createShareLink(auth);
+    }
+
+    @DeleteMapping("/share")
+    public ResponseEntity<Void> revokeShareLink(Authentication auth) {
+        shareService.revokeShareLink(auth);
+        return ResponseEntity.noContent().build();
     }
 }

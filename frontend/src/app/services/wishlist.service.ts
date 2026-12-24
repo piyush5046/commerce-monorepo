@@ -3,7 +3,12 @@ import { effect, inject, Injectable, signal } from '@angular/core';
 import { catchError, Observable, Subscription, tap, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AuthService } from '../auth/auth.service';
-import { WishlistItem } from '../models/wishlist.model';
+import {
+  SharedWishlistResponse,
+  WishlistItem,
+  WishlistShareStatus,
+  WishlistShareToken,
+} from '../models/wishlist.model';
 
 @Injectable({ providedIn: 'root' })
 export class WishlistService {
@@ -13,10 +18,15 @@ export class WishlistService {
   private activeSession: string | null = null;
   private requestGeneration = 0;
   private loadSubscription: Subscription | null = null;
+  private shareStatusSubscription: Subscription | null = null;
 
   readonly items = signal<WishlistItem[]>([]);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly shareActive = signal(false);
+  readonly shareStatusLoading = signal(false);
+  readonly shareError = signal<string | null>(null);
+  readonly shareToken = signal<string | null>(null);
 
   constructor() {
     effect(() => this.activateSession(this.auth.token(), this.auth.email()));
@@ -107,6 +117,44 @@ export class WishlistService {
     );
   }
 
+  createShareLink(): Observable<WishlistShareToken> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to share your wishlist.'));
+    this.stopShareStatusLoad();
+    this.shareError.set(null);
+    return this.http.post<WishlistShareToken>(`${this.apiUrl}/share`, {}).pipe(
+      tap(({ token }) => {
+        if (this.activeSession === session) {
+          this.shareActive.set(true);
+          this.shareToken.set(token);
+        }
+      }),
+      catchError((error: unknown) => this.failShare(error, 'Could not create a wishlist share link.')),
+    );
+  }
+
+  revokeShareLink(): Observable<void> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist link.'));
+    this.stopShareStatusLoad();
+    this.shareError.set(null);
+    return this.http.delete<void>(`${this.apiUrl}/share`).pipe(
+      tap(() => {
+        if (this.activeSession === session) {
+          this.shareActive.set(false);
+          this.shareToken.set(null);
+        }
+      }),
+      catchError((error: unknown) => this.failShare(error, 'Could not revoke the wishlist share link.')),
+    );
+  }
+
+  getSharedWishlist(token: string): Observable<SharedWishlistResponse> {
+    return this.http.get<SharedWishlistResponse>(
+      `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`,
+    );
+  }
+
   private activateSession(token: string | null, email: string | null): void {
     const session = token && email ? `${email}:${token}` : null;
     if (session === this.activeSession) return;
@@ -115,8 +163,12 @@ export class WishlistService {
     this.requestGeneration += 1;
     this.loadSubscription?.unsubscribe();
     this.loadSubscription = null;
+    this.stopShareStatusLoad();
     this.items.set([]);
     this.errorMessage.set(null);
+    this.shareActive.set(false);
+    this.shareError.set(null);
+    this.shareToken.set(null);
     if (session) {
       this.loadForSession(session);
     } else {
@@ -135,6 +187,7 @@ export class WishlistService {
         if (generation !== this.requestGeneration || this.activeSession !== session) return;
         this.items.set(items);
         this.loading.set(false);
+        this.loadShareStatus(session);
       },
       error: (error: unknown) => {
         if (generation !== this.requestGeneration || this.activeSession !== session) return;
@@ -149,6 +202,32 @@ export class WishlistService {
     this.loadSubscription?.unsubscribe();
     this.loadSubscription = null;
     this.loading.set(false);
+  }
+
+  private loadShareStatus(session: string): void {
+    this.stopShareStatusLoad();
+    this.shareError.set(null);
+    this.shareStatusLoading.set(true);
+    this.shareStatusSubscription = this.http
+      .get<WishlistShareStatus>(`${this.apiUrl}/share`)
+      .subscribe({
+        next: ({ active }) => {
+          if (this.activeSession !== session) return;
+          this.shareActive.set(active);
+          this.shareStatusLoading.set(false);
+        },
+        error: (error: unknown) => {
+          if (this.activeSession !== session) return;
+          this.shareError.set(this.getErrorMessage(error, 'Could not load wishlist share status.'));
+          this.shareStatusLoading.set(false);
+        },
+      });
+  }
+
+  private stopShareStatusLoad(): void {
+    this.shareStatusSubscription?.unsubscribe();
+    this.shareStatusSubscription = null;
+    this.shareStatusLoading.set(false);
   }
 
   private upsert(item: WishlistItem): void {
@@ -167,6 +246,11 @@ export class WishlistService {
 
   private fail(error: unknown, fallback: string): Observable<never> {
     this.errorMessage.set(this.getErrorMessage(error, fallback));
+    return throwError(() => error);
+  }
+
+  private failShare(error: unknown, fallback: string): Observable<never> {
+    this.shareError.set(this.getErrorMessage(error, fallback));
     return throwError(() => error);
   }
 

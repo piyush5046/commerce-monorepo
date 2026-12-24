@@ -14,6 +14,7 @@ import { AdminReviewsComponent } from './catalog/admin-reviews.component';
 import { AdminProductQuestionsComponent } from './catalog/admin-product-questions.component';
 import { AdminCouponsComponent } from './catalog/admin-coupons.component';
 import { WishlistComponent } from './wishlist/wishlist.component';
+import { SharedWishlistComponent } from './wishlist/shared-wishlist.component';
 import { AdminInventoryComponent } from './catalog/admin-inventory.component';
 import { AdminSalesComponent } from './orders/admin-sales.component';
 import { AdminInventoryHistoryComponent } from './catalog/admin-inventory-history.component';
@@ -41,6 +42,7 @@ export const routes: Routes = [
   { path: 'guest-orders', component: GuestOrderComponent },
   { path: 'track-order', component: OrderTrackingComponent },
   { path: 'claim-guest-order', component: ClaimGuestOrderComponent },
+  { path: 'wishlist/shared/:token', component: SharedWishlistComponent },
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'wishlist', component: WishlistComponent, canActivate: [authGuard] },
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },

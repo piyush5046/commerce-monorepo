@@ -74,6 +74,8 @@ Signed-in customers can save products to `/wishlist` and request a one-shot back
 
 Customers can also opt in to a one-shot email when a wishlisted product's default price drops below the price recorded at opt-in. The alert follows the product's default price, not individual variants; price increases do not trigger it. After an alert is queued or cancelled, customers can re-arm it to capture the current default price as a new baseline. Notifications use the transactional outbox and the existing email configuration.
 
+Customers can generate a read-only wishlist link to share current product details and prices. Each account has one active link; creating a replacement invalidates the previous link, and the customer can revoke it at any time. The link uses a random bearer token stored only as a hash, and the shared view does not reveal the owner's account information. Visitors can add an available default product to their cart or open the product page to choose an option.
+
 ## Customer email notifications
 
 The API writes payment, shipping, delivery, cancellation, return, and abandoned-cart updates to a transactional email outbox. A background worker sends queued messages and retries transient SMTP failures up to five times. Cart reminders invalidated by cart changes or checkout are marked `CANCELLED` and are not dispatched. Email sending is disabled by default; enable it with `EMAIL_NOTIFICATIONS_ENABLED=true` and configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM`. STARTTLS and SMTP authentication are enabled by default and can be configured with `MAIL_SMTP_STARTTLS` and `MAIL_SMTP_AUTH`. Outbox messages are retained in the database with delivery status and attempt information.

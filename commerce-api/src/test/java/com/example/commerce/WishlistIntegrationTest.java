@@ -1,10 +1,12 @@
 package com.example.commerce;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -19,10 +21,12 @@ import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.PriceDropAlertSubscription;
 import com.example.commerce.entity.User;
+import com.example.commerce.entity.WishlistShareLink;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.PriceDropAlertSubscriptionRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
+import com.example.commerce.repository.WishlistShareLinkRepository;
 import com.example.commerce.security.JwtService;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
@@ -55,6 +59,7 @@ class WishlistIntegrationTest {
     @Autowired private JwtService jwtService;
     @Autowired private StockAlertSubscriptionRepository alertRepository;
     @Autowired private PriceDropAlertSubscriptionRepository priceDropAlertRepository;
+    @Autowired private WishlistShareLinkRepository wishlistShareLinkRepository;
     @Autowired private NotificationOutboxRepository outboxRepository;
 
     @Test
@@ -296,6 +301,64 @@ class WishlistIntegrationTest {
         updatePrice(product, "8.00");
         assertThat(outboxRepository.findByEventKey(priceDropAlertKey(subscription))).isPresent();
         assertThat(subscription.isActive()).isFalse();
+    }
+
+    @Test
+    void sharedWishlistLinksExposeOnlyProductsAndCanBeReplacedOrRevoked() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(3);
+        String customerToken = bearer(customer.token());
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+
+        MvcResult firstResult = mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String firstToken = objectMapper.readTree(firstResult.getResponse().getContentAsString())
+            .get("token").asText();
+        assertThat(firstToken).hasSizeGreaterThan(40);
+        WishlistShareLink storedLink = wishlistShareLinkRepository.findByUserId(userId(customer))
+            .orElseThrow();
+        assertThat(storedLink.getTokenHash()).hasSize(64).isNotEqualTo(firstToken);
+
+        mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(true));
+        mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].productId").value(product.id()))
+            .andExpect(jsonPath("$.items[0].name").value(product.name()))
+            .andExpect(jsonPath("$.owner").doesNotExist())
+            .andExpect(jsonPath("$.email").doesNotExist())
+            .andExpect(jsonPath("$.items[0].notifyWhenAvailable").doesNotExist())
+            .andExpect(header().string("Cache-Control", containsString("no-store")));
+
+        MvcResult replacementResult = mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String replacementToken = objectMapper.readTree(
+            replacementResult.getResponse().getContentAsString()
+        ).get("token").asText();
+        assertThat(replacementToken).isNotEqualTo(firstToken);
+        mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(false));
+        mockMvc.perform(delete("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isBadRequest());
     }
 
     private ProductResponseDTO createProduct(int stock) {

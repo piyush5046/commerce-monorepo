@@ -31,6 +31,8 @@ import { Product } from '../models/product.model';
 
 const STORAGE_KEY = 'commerce_cart_v1';
 const MERGE_STORAGE_KEY = 'commerce_cart_merge_v1_';
+type CartProduct = Pick<Product, 'id' | 'sku' | 'name' | 'price' | 'stockQuantity'> &
+  Partial<Omit<Product, 'id' | 'sku' | 'name' | 'price' | 'stockQuantity'>>;
 
 interface CartMergeTarget {
   productId: number;
@@ -70,7 +72,7 @@ export class CartService {
     effect(() => this.activateSession(this.auth.token(), this.auth.email()));
   }
 
-  addProduct(product: Product): void {
+  addProduct(product: CartProduct): void {
     if (this.blockMutationWhileSyncing()) return;
 
     if (this.auth.token()) {
