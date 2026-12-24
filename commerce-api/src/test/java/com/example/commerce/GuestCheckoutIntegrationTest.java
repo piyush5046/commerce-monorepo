@@ -12,6 +12,7 @@ import com.example.commerce.dto.AuthResponseDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.WishlistGiftReservation;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
+import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -39,6 +40,7 @@ class GuestCheckoutIntegrationTest {
     @Autowired private JsonMapper objectMapper;
     @Autowired private ProductService productService;
     @Autowired private WishlistGiftReservationRepository giftReservationRepository;
+    @Autowired private NotificationOutboxRepository notificationOutboxRepository;
 
     @Test
     void guestCanCheckoutTrackAndPayWithEmailLinkToken() throws Exception {
@@ -191,5 +193,13 @@ class GuestCheckoutIntegrationTest {
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(2))
             .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
+        var registryOwner = giftReservationRepository.findAll().get(0).getShareLink().getUser();
+        var notification = notificationOutboxRepository.findByEventKey(
+            "gift-registry-purchase:" + orderId + ":" + registryOwner.getId()
+        ).orElseThrow();
+        assertThat(notification.getRecipientEmail()).isEqualTo(registryOwner.getEmail());
+        assertThat(notification.getBodyText())
+            .contains("Registry progress: 2 of 2 desired gifts purchased; 0 reserved; 0 remaining.")
+            .doesNotContain("guest-buyer@example.com");
     }
 }

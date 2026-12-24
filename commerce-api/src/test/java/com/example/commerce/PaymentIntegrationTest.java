@@ -246,15 +246,37 @@ class PaymentIntegrationTest {
             .andReturn();
         long orderId = objectMapper.readTree(orderResult.getResponse().getContentAsString()).get("id").asLong();
 
+        long ownerId = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow().getId();
+        String giftNotificationKey = "gift-registry-purchase:" + orderId + ":" + ownerId;
+        assertThat(notificationOutboxRepository.findByEventKey(giftNotificationKey)).isEmpty();
+        var reservation = wishlistGiftReservationRepository.findAll().get(0);
+        assertThat(reservation.getOrderId()).isEqualTo(orderId);
+        assertThat(reservation.isPurchased()).isFalse();
         mockMvc.perform(post("/api/orders/{id}/payments", orderId)
                 .header("Authorization", "Bearer " + customer.token())
                 .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"MOCK_FAILURE\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("FAILED"));
+        assertThat(notificationOutboxRepository.findByEventKey(giftNotificationKey)).isEmpty();
+        assertThat(reservation.isPurchased()).isFalse();
+        String paymentKey = UUID.randomUUID().toString();
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", paymentKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"MOCK_SUCCESS\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("Authorization", "Bearer " + customer.token())
+                .header("Idempotency-Key", paymentKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"paymentMethod\":\"MOCK_SUCCESS\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
 
-        var reservation = wishlistGiftReservationRepository.findAll().get(0);
         assertThat(reservation.getOrderId()).isEqualTo(orderId);
         assertThat(reservation.isActive()).isTrue();
         assertThat(reservation.isPurchased()).isTrue();
@@ -268,6 +290,13 @@ class PaymentIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].giftPurchasedQuantity").value(2))
             .andExpect(jsonPath("$[0].giftRemainingQuantity").value(0));
+        var notification = notificationOutboxRepository.findByEventKey(giftNotificationKey).orElseThrow();
+        assertThat(notification.getRecipientEmail()).isEqualTo(customer.email());
+        assertThat(notification.getBodyText())
+            .contains("Someone purchased 2 gift(s) from your registry.")
+            .contains("Registry progress: 2 of 2 desired gifts purchased; 0 reserved; 0 remaining.")
+            .contains("The buyer's identity remains private.")
+            .doesNotContain(customer.email());
     }
 
     @Test

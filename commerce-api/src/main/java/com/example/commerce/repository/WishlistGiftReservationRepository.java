@@ -80,6 +80,24 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         @Param("productId") Long productId
     );
 
+    @Query("""
+        select coalesce(sum(reservation.quantity), 0)
+        from WishlistGiftReservation reservation
+        where reservation.shareLink.user.id = :userId
+          and reservation.active = true
+          and reservation.purchased = false
+        """)
+    Long sumReservedQuantityByUserId(@Param("userId") Long userId);
+
+    @Query("""
+        select coalesce(sum(reservation.quantity), 0)
+        from WishlistGiftReservation reservation
+        where reservation.shareLink.user.id = :userId
+          and reservation.active = true
+          and reservation.purchased = true
+        """)
+    Long sumPurchasedQuantityByUserId(@Param("userId") Long userId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select reservation from WishlistGiftReservation reservation
