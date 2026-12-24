@@ -44,10 +44,14 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             if ./mvnw --version; then
+              echo "MAVEN_COMMAND=./mvnw" >> "$GITHUB_ENV"
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then
-              exit 1
+              echo "::warning::Maven wrapper bootstrap failed; using the runner's Maven installation"
+              mvn --version
+              echo "MAVEN_COMMAND=mvn" >> "$GITHUB_ENV"
+              exit 0
             fi
             sleep $((attempt * 5))
           done
@@ -60,7 +64,8 @@ jobs:
           DB_PASSWORD: root
           JWT_SECRET: ci-only-jwt-secret-never-use-in-production-32bytes-minimum
           JWT_EXPIRATION_HOURS: "24"
-        run: ./mvnw -Dmysql.integration=true test
+        run: |
+          "$MAVEN_COMMAND" -Dmysql.integration=true test
 
   frontend:
     runs-on: ubuntu-latest
