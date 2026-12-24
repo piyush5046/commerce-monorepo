@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ProductPriceHistory } from '../models/product.model';
 import { environment } from '../../environments/environment';
 import { ProductService } from './product.service';
 
@@ -23,6 +24,33 @@ describe('ProductService search', () => {
     expect(request.request.params.get('page')).toBe('1');
     expect(request.request.params.get('size')).toBe('20');
     request.flush({ products: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
+
+  it('loads public price history for the selected SKU', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(ProductService);
+    let history: ProductPriceHistory | undefined;
+    service.getPriceHistory(13).subscribe((response) => (history = response));
+    http.expectOne({
+      method: 'GET',
+      url: `${environment.apiBaseUrl}/products/13/price-history`,
+    }).flush({
+      productId: 13,
+      sku: 'CHAIR-BLUE',
+      currentPrice: 18,
+      lowestRecordedPrice: 18,
+      trackingStartedAt: '2026-12-24T00:00:00Z',
+      totalRecords: 2,
+      truncated: false,
+      points: [
+        { id: 1, price: 20, recordedAt: '2026-12-20T00:00:00Z' },
+        { id: 2, price: 18, recordedAt: '2026-12-24T00:00:00Z' },
+      ],
+    });
+    expect(history?.sku).toBe('CHAIR-BLUE');
+    expect(history?.points).toHaveLength(2);
     http.verify();
   });
 

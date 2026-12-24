@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.CategoryResponseDTO;
+import com.example.commerce.dto.ProductPriceHistoryResponseDTO;
 import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.InventoryMovementReason;
@@ -37,6 +38,7 @@ public class ProductService {
     private final CategoryRepository categoryRepository;
     private final InventoryMovementService movements;
     private final PriceDropAlertService priceDropAlertService;
+    private final ProductPriceHistoryService priceHistoryService;
 
     public ProductService(
         ProductRepository productRepository,
@@ -44,7 +46,8 @@ public class ProductService {
         StockAlertService stockAlertService,
         CategoryRepository categoryRepository,
         InventoryMovementService movements,
-        PriceDropAlertService priceDropAlertService
+        PriceDropAlertService priceDropAlertService,
+        ProductPriceHistoryService priceHistoryService
     ) {
         this.productRepository = productRepository;
         this.reviewRepository = reviewRepository;
@@ -52,6 +55,7 @@ public class ProductService {
         this.categoryRepository = categoryRepository;
         this.movements = movements;
         this.priceDropAlertService = priceDropAlertService;
+        this.priceHistoryService = priceHistoryService;
     }
 
     public List<ProductResponseDTO> getAllProducts() {
@@ -131,6 +135,10 @@ public class ProductService {
         return toResponseDTO(product, ratingSummaries(List.of(root)).get(root.getId()), variantStats(List.of(product)).get(product.getId()));
     }
 
+    public ProductPriceHistoryResponseDTO getPriceHistory(Long id) {
+        return priceHistoryService.getPriceHistory(findProductOrThrow(id));
+    }
+
     @Transactional
     public ProductResponseDTO createProduct(ProductRequestDTO request) {
         String normalizedSku = request.sku().trim();
@@ -148,6 +156,7 @@ public class ProductService {
         applyCategory(product, request);
 
         Product saved = productRepository.save(product);
+        priceHistoryService.recordInitialPrice(saved);
         movements.record(saved, 0, InventoryMovementReason.INITIAL_STOCK, null, InventoryMovementService.currentActor());
         return toResponseDTO(saved, null, null);
     }
@@ -174,6 +183,7 @@ public class ProductService {
         if (request.description() != null) existing.setDescription(normalizeOptional(request.description()));
         if (request.imageUrl() != null) existing.setImageUrl(normalizeOptional(request.imageUrl()));
         applyCategory(existing, request);
+        priceHistoryService.recordPriceChange(existing, previousPrice, request.price());
         movements.record(existing, previousStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
             InventoryMovementService.currentActor());
         priceDropAlertService.notifyPriceDrop(id, previousPrice, request.price());
@@ -201,6 +211,7 @@ public class ProductService {
         variant.setParentProduct(root);
         applyVariant(variant, root, request);
         Product saved = productRepository.saveAndFlush(variant);
+        priceHistoryService.recordInitialPrice(saved);
         movements.record(saved, 0, InventoryMovementReason.INITIAL_STOCK, null, InventoryMovementService.currentActor());
         if (saved.getStockQuantity() > 0) stockAlertService.notifyBackInStock(saved.getId());
         return toResponseDTO(saved, ratingSummaries(List.of(root)).get(productId), null);
@@ -218,6 +229,7 @@ public class ProductService {
         movements.record(variant, previousStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
             InventoryMovementService.currentActor());
         productRepository.flush();
+        priceHistoryService.recordPriceChange(variant, previousPrice, variant.getPrice());
         priceDropAlertService.notifyPriceDrop(variantId, previousPrice, variant.getPrice());
         if (previousStock == 0 && variant.getStockQuantity() > 0) stockAlertService.notifyBackInStock(variantId);
         return toResponseDTO(variant, ratingSummaries(List.of(root)).get(productId), null);

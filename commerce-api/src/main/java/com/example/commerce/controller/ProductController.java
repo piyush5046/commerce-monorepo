@@ -2,6 +2,7 @@ package com.example.commerce.controller;
 
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.ProductPriceHistoryResponseDTO;
 import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.service.ProductService;
 import jakarta.validation.Valid;
@@ -85,6 +86,11 @@ public class ProductController {
     @GetMapping("/{id}")
     public ProductResponseDTO getProduct(@PathVariable Long id) {
         return productService.getProductById(id);
+    }
+
+    @GetMapping("/{id}/price-history")
+    public ProductPriceHistoryResponseDTO getPriceHistory(@PathVariable Long id) {
+        return productService.getPriceHistory(id);
     }
 
     @GetMapping("/{id}/variants")

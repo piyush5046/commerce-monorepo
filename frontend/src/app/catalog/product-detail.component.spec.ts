@@ -4,7 +4,7 @@ import { StoreCurrencyService } from '../services/store-currency.service';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
-import { Product } from '../models/product.model';
+import { Product, ProductPriceHistory } from '../models/product.model';
 import { CartService } from '../services/cart.service';
 import { ProductReviewService } from '../services/product-review.service';
 import { ProductService } from '../services/product.service';
@@ -34,6 +34,23 @@ describe('ProductDetailComponent', () => {
     averageRating: 5, reviewCount: 1,
   };
   const searchPage = { products: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
+  const priceHistoryFor = (item: Product, prices: number[] = [item.price]): ProductPriceHistory => {
+    const points = prices.map((price, index) => ({
+      id: item.id * 100 + index,
+      price,
+      recordedAt: `2026-12-${String(index + 1).padStart(2, '0')}T00:00:00Z`,
+    }));
+    return {
+      productId: item.id,
+      sku: item.sku,
+      currentPrice: item.price,
+      lowestRecordedPrice: Math.min(...prices),
+      trackingStartedAt: points[0]?.recordedAt ?? null,
+      totalRecords: points.length,
+      truncated: false,
+      points,
+    };
+  };
 
   it('displays details and approved reviews and supports cart and wishlist actions', async () => {
     const saved = signal(false);
@@ -69,6 +86,7 @@ describe('ProductDetailComponent', () => {
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
         { provide: ProductService, useValue: {
           getProduct: () => of(product),
+          getPriceHistory: () => of(priceHistoryFor(product)),
           searchProducts,
         } },
         { provide: ProductQuestionService, useValue: questionService },
@@ -144,7 +162,11 @@ describe('ProductDetailComponent', () => {
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: params } },
-        { provide: ProductService, useValue: { getProduct, searchProducts: () => of(searchPage) } },
+        { provide: ProductService, useValue: {
+          getProduct,
+          getPriceHistory: (id: number) => of(priceHistoryFor({ ...product, id })),
+          searchProducts: () => of(searchPage),
+        } },
         { provide: CartService, useValue: {
           addProduct: vi.fn(), loading: signal(false), syncing: signal(false),
           updating: signal(false), errorMessage: signal(null),
@@ -195,6 +217,7 @@ describe('ProductDetailComponent', () => {
         { provide: ProductService, useValue: {
           getProduct: (id: number) => of(id === 2 ? option : root),
           getVariants: () => of([root, option]),
+          getPriceHistory: (id: number) => of(priceHistoryFor(id === option.id ? option : root)),
           searchProducts: () => of(searchPage),
         } },
         { provide: CartService, useValue: cart },
@@ -223,6 +246,54 @@ describe('ProductDetailComponent', () => {
     sessionStorage.clear();
   });
 
+  it('shows price history for the selected SKU rather than its product default', async () => {
+    const root = { ...product, hasVariants: true };
+    const option = {
+      ...product,
+      id: 2,
+      sku: 'CHAIR-BLUE',
+      price: 18,
+      parentProductId: root.id,
+      variantSize: 'M',
+      variantColor: 'Blue',
+    };
+    const getPriceHistory = vi.fn((id: number) =>
+      of(id === option.id ? priceHistoryFor(option, [25, 19, 18]) : priceHistoryFor(root)),
+    );
+    await TestBed.configureTestingModule({
+      imports: [ProductDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
+        { provide: ProductService, useValue: {
+          getProduct: () => of(root),
+          getVariants: () => of([root, option]),
+          getPriceHistory,
+          searchProducts: () => of(searchPage),
+        } },
+        { provide: CartService, useValue: {
+          addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
+        } },
+        { provide: WishlistService, useValue: { errorMessage: signal(null) } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
+        { provide: ProductReviewService, useValue: {
+          getProductReviews: () => of({ reviews: [], totalReviews: 0 }),
+        } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ProductDetailComponent);
+    fixture.detectChanges();
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    select.value = String(option.id);
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(getPriceHistory).toHaveBeenCalledWith(option.id);
+    expect(fixture.componentInstance.priceHistory()?.productId).toBe(option.id);
+    expect(fixture.componentInstance.priceHistory()?.lowestRecordedPrice).toBe(18);
+    expect(fixture.nativeElement.textContent).toContain('Lowest recorded price');
+    expect(fixture.nativeElement.querySelector('svg[aria-label="Price history chart for CHAIR-BLUE"]')).not.toBeNull();
+  });
+
   it('lets an administrator create an option and reloads the choices', async () => {
     const option = { ...product, id: 2, sku: 'CHAIR-BLUE', price: 25, stockQuantity: 2,
       parentProductId: 1, variantSize: 'M', variantColor: 'Blue' };
@@ -234,7 +305,9 @@ describe('ProductDetailComponent', () => {
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
         { provide: ProductService, useValue: {
-          getProduct: () => of(product), getVariants, createVariant, searchProducts: () => of(searchPage),
+          getProduct: () => of(product), getVariants, createVariant,
+          getPriceHistory: (id: number) => of(priceHistoryFor(id === option.id ? option : product)),
+          searchProducts: () => of(searchPage),
         } },
         { provide: CartService, useValue: {
           addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
@@ -291,6 +364,7 @@ describe('ProductDetailComponent', () => {
         { provide: ProductService, useValue: {
           getProduct: () => of(root),
           getVariants: () => of([root, option]),
+          getPriceHistory: (id: number) => of(priceHistoryFor(id === option.id ? option : root)),
           searchProducts: () => of(searchPage),
         } },
         { provide: CartService, useValue: {

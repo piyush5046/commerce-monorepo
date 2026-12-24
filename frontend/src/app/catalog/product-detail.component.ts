@@ -8,7 +8,7 @@ import { ProductReviewService } from '../services/product-review.service';
 import { ProductService } from '../services/product.service';
 import { CartService } from '../services/cart.service';
 import { WishlistService } from '../services/wishlist.service';
-import { Product } from '../models/product.model';
+import { Product, ProductPriceHistory, ProductPriceHistoryPoint } from '../models/product.model';
 import { ProductReviewsResponse } from '../models/product-review.model';
 import { ProductComparisonService } from './product-comparison.service';
 import { ProductQuestion } from '../models/product-question.model';
@@ -60,6 +60,47 @@ import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.
         <p style="white-space:pre-line;">{{ item.description || 'No description available.' }}</p>
         <p><strong>{{ selected.price | money }}</strong></p>
         <p>{{ selected.stockQuantity > 0 ? 'In stock (' + selected.stockQuantity + ')' : 'Out of stock' }}</p>
+        <section aria-label="Price history">
+          <h3>
+            Price history for {{ selected.parentProductId ? variantLabel(selected) : 'default option' }}
+            ({{ selected.sku }})
+          </h3>
+          @if (priceHistoryLoading()) {
+            <p>Loading price history...</p>
+          }
+          @if (priceHistoryError()) {
+            <p role="alert">{{ priceHistoryError() }}</p>
+            <button type="button" (click)="loadProductPriceHistory(selected.id)">Retry price history</button>
+          }
+          @if (priceHistory(); as history) {
+            @if (history.points.length === 0 || history.lowestRecordedPrice === null || !history.trackingStartedAt) {
+              <p>No tracked price history is available yet.</p>
+            } @else {
+              <p>Tracking since {{ history.trackingStartedAt | date:'mediumDate' }}.</p>
+              <p>Lowest recorded price: {{ history.lowestRecordedPrice | money }}</p>
+              @if (history.currentPrice === history.lowestRecordedPrice) {
+                <p>This is the lowest price recorded since tracking began.</p>
+              }
+              @if (history.points.length > 1) {
+                <svg viewBox="0 0 100 40" role="img" style="width:100%; max-width:480px; height:auto;"
+                  [attr.aria-label]="'Price history chart for ' + selected.sku">
+                  <polyline fill="none" stroke="currentColor" stroke-width="1.5"
+                    [attr.points]="priceHistoryChartPoints(history.points)" />
+                </svg>
+              }
+              @if (history.truncated) {
+                <p>Showing the {{ history.points.length }} most recent records of {{ history.totalRecords }}.
+                  Tracking began {{ history.trackingStartedAt | date:'mediumDate' }}.</p>
+              }
+              <ol>
+                @for (point of history.points; track point.id) {
+                  <li><time [attr.datetime]="point.recordedAt">{{ point.recordedAt | date:'mediumDate' }}</time>:
+                    {{ point.price | money }}</li>
+                }
+              </ol>
+            }
+          }
+        </section>
         @if (selected.parentProductId && selected.stockQuantity === 0) {
           <section aria-label="Variant restock alert">
             @if (auth.isAuthenticated()) {
@@ -283,6 +324,9 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly variantPriceDropAlertLoading = signal(false);
   readonly variantPriceDropAlertPending = signal(false);
   readonly variantPriceDropAlertError = signal<string | null>(null);
+  readonly priceHistory = signal<ProductPriceHistory | null>(null);
+  readonly priceHistoryLoading = signal(false);
+  readonly priceHistoryError = signal<string | null>(null);
   readonly variants = signal<Product[]>([]);
   readonly relatedProducts = signal<Product[]>([]);
   readonly relatedLoading = signal(false);
@@ -312,6 +356,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   private variantStockAlertUpdateSubscription: Subscription | null = null;
   private variantPriceDropAlertSubscription: Subscription | null = null;
   private variantPriceDropAlertUpdateSubscription: Subscription | null = null;
+  private priceHistorySubscription: Subscription | null = null;
   private preferredVariantId: number | null = null;
 
   ngOnInit(): void {
@@ -330,6 +375,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.variantStockAlertUpdateSubscription?.unsubscribe();
         this.variantPriceDropAlertSubscription?.unsubscribe();
         this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
+        this.priceHistorySubscription?.unsubscribe();
         this.productId = null;
         this.product.set(null);
         this.loading.set(false);
@@ -353,6 +399,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.variantStockAlertUpdateSubscription?.unsubscribe();
     this.variantPriceDropAlertSubscription?.unsubscribe();
     this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
+    this.priceHistorySubscription?.unsubscribe();
   }
 
   loadProduct(id: number): void {
@@ -367,6 +414,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.variantStockAlertUpdateSubscription?.unsubscribe();
     this.variantPriceDropAlertSubscription?.unsubscribe();
     this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
+    this.priceHistorySubscription?.unsubscribe();
     this.productId = id;
     this.preferredVariantId = id;
     this.product.set(null);
@@ -392,6 +440,9 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.variantPriceDropAlertLoading.set(false);
     this.variantPriceDropAlertPending.set(false);
     this.variantPriceDropAlertError.set(null);
+    this.priceHistory.set(null);
+    this.priceHistoryLoading.set(false);
+    this.priceHistoryError.set(null);
     this.variantsError.set(null);
     this.variantsLoading.set(false);
     this.reviewPage.set(null);
@@ -413,6 +464,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.loadQuestions(product.id);
         if (product.category) this.loadRelatedProducts(product.category.id);
         if (product.hasVariants || this.auth.isAdmin()) this.loadVariants(product.id);
+        else this.loadProductPriceHistory(product.id);
       },
       error: (error) => {
         this.loading.set(false);
@@ -520,12 +572,14 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.preferredVariantId = null;
         this.selectedVariant.set(variants.find((variant) => variant.id === selectedId) ?? variants[0] ?? null);
         this.variantsLoading.set(false);
+        this.loadProductPriceHistory(this.selectedVariant()?.id ?? id);
         this.loadVariantStockAlert();
         this.loadVariantPriceDropAlert();
       },
       error: () => {
         this.variantsLoading.set(false);
         this.variantsError.set('Could not load product options.');
+        this.loadProductPriceHistory(id);
       },
     });
   }
@@ -533,8 +587,38 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   selectVariant(event: Event): void {
     const id = Number((event.target as HTMLSelectElement).value);
     this.selectedVariant.set(this.variants().find((variant) => variant.id === id) ?? null);
+    if (this.selectedVariant()) this.loadProductPriceHistory(id);
     this.loadVariantStockAlert();
     this.loadVariantPriceDropAlert();
+  }
+
+  loadProductPriceHistory(productId: number): void {
+    this.priceHistorySubscription?.unsubscribe();
+    this.priceHistory.set(null);
+    this.priceHistoryError.set(null);
+    this.priceHistoryLoading.set(true);
+    this.priceHistorySubscription = this.productService.getPriceHistory(productId).subscribe({
+      next: (history) => {
+        this.priceHistory.set(history);
+        this.priceHistoryLoading.set(false);
+      },
+      error: () => {
+        this.priceHistoryError.set('Could not load price history.');
+        this.priceHistoryLoading.set(false);
+      },
+    });
+  }
+
+  priceHistoryChartPoints(points: ProductPriceHistoryPoint[]): string {
+    if (points.length < 2) return '';
+    const prices = points.map((point) => point.price);
+    const minimum = Math.min(...prices);
+    const range = Math.max(...prices) - minimum || 1;
+    return points.map((point, index) => {
+      const x = index * 100 / (points.length - 1);
+      const y = 36 - (point.price - minimum) / range * 32;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    }).join(' ');
   }
 
   loadVariantPriceDropAlert(): void {

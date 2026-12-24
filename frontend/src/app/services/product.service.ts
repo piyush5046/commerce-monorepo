@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { InventoryItem, InventoryMovementPage, InventoryPage, InventoryStatus, Product, ProductRequest, ProductSearchFilters, ProductSearchPage, ProductVariantRequest } from '../models/product.model';
+import { InventoryItem, InventoryMovementPage, InventoryPage, InventoryStatus, Product, ProductPriceHistory, ProductRequest, ProductSearchFilters, ProductSearchPage, ProductVariantRequest } from '../models/product.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProductService {
@@ -36,6 +36,10 @@ export class ProductService {
 
   getVariants(id: number): Observable<Product[]> {
     return this.http.get<Product[]>(`${this.apiUrl}/${id}/variants`);
+  }
+
+  getPriceHistory(id: number): Observable<ProductPriceHistory> {
+    return this.http.get<ProductPriceHistory>(`${this.apiUrl}/${id}/price-history`);
   }
 
   createVariant(id: number, payload: ProductVariantRequest): Observable<Product> {

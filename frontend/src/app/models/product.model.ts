@@ -20,6 +20,23 @@ export interface Product {
   totalStock?: number;
 }
 
+export interface ProductPriceHistoryPoint {
+  id: number;
+  price: number;
+  recordedAt: string;
+}
+
+export interface ProductPriceHistory {
+  productId: number;
+  sku: string;
+  currentPrice: number;
+  lowestRecordedPrice: number | null;
+  trackingStartedAt: string | null;
+  totalRecords: number;
+  truncated: boolean;
+  points: ProductPriceHistoryPoint[];
+}
+
 export interface ProductVariantRequest {
   sku: string;
   size: string;
