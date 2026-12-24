@@ -27,8 +27,20 @@ describe('WishlistService', () => {
   it('loads saved items and manages wishlist and stock-alert API state', () => {
     const wishlist = TestBed.inject(WishlistService);
     TestBed.flushEffects();
-    http.expectOne(`${environment.apiBaseUrl}/wishlist`).flush([]);
-    http.expectOne(`${environment.apiBaseUrl}/wishlist/share`).flush({
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush([{
+      id: 7,
+      name: 'Default',
+      defaultRegistry: true,
+      shareActive: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    }]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=7`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=7`).flush({
       active: false,
       closed: false,
       eventName: null,
@@ -42,7 +54,7 @@ describe('WishlistService', () => {
     wishlist.addProduct(12).subscribe((item) => (savedName = item.name));
     http.expectOne({
       method: 'POST',
-      url: `${environment.apiBaseUrl}/wishlist/12`,
+      url: `${environment.apiBaseUrl}/wishlist/12?registryId=7`,
     }).flush({
       productId: 12,
       sku: 'RESTOCK-12',
@@ -67,7 +79,7 @@ describe('WishlistService', () => {
     wishlist.setStockAlert(12, true).subscribe();
     http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/12/stock-alert`,
+      url: `${environment.apiBaseUrl}/wishlist/12/stock-alert?registryId=7`,
     }).flush({
       productId: 12,
       sku: 'RESTOCK-12',
@@ -91,7 +103,7 @@ describe('WishlistService', () => {
     wishlist.setPriceDropAlert(12, true).subscribe();
     http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/12/price-drop-alert`,
+      url: `${environment.apiBaseUrl}/wishlist/12/price-drop-alert?registryId=7`,
     }).flush({
       productId: 12,
       sku: 'RESTOCK-12',
@@ -115,7 +127,7 @@ describe('WishlistService', () => {
     wishlist.setGiftQuantity(12, 3).subscribe();
     http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/12/gift-quantity`,
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-quantity?registryId=7`,
     }).flush({
       productId: 12,
       sku: 'RESTOCK-12',
@@ -139,7 +151,7 @@ describe('WishlistService', () => {
     wishlist.setPriority(12, 'HIGH').subscribe();
     const priorityRequest = http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/12/priority`,
+      url: `${environment.apiBaseUrl}/wishlist/12/priority?registryId=7`,
     });
     expect(priorityRequest.request.body).toEqual({ priority: 'HIGH' });
     priorityRequest.flush({
@@ -166,7 +178,7 @@ describe('WishlistService', () => {
     wishlist.setGiftNote(12, 'Blue, size M').subscribe();
     const giftNoteRequest = http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/12/gift-note`,
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-note?registryId=7`,
     });
     expect(giftNoteRequest.request.body).toEqual({ giftNote: 'Blue, size M' });
     giftNoteRequest.flush({
@@ -193,7 +205,7 @@ describe('WishlistService', () => {
     wishlist.setGiftCategory(12, 'Kitchen').subscribe();
     const categoryRequest = http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/12/gift-category`,
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-category?registryId=7`,
     });
     expect(categoryRequest.request.body).toEqual({ giftCategory: 'Kitchen' });
     categoryRequest.flush({
@@ -220,7 +232,7 @@ describe('WishlistService', () => {
     wishlist.updateRegistryEvent('Wedding', '2027-06-05', 'Please celebrate with us.').subscribe();
     const eventRequest = http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/share/event`,
+      url: `${environment.apiBaseUrl}/wishlist/share/event?registryId=7`,
     });
     expect(eventRequest.request.body).toEqual({
       eventName: 'Wedding',
@@ -242,7 +254,7 @@ describe('WishlistService', () => {
     wishlist.updateRegistryReminderSettings(false, 14).subscribe();
     const reminderSettingsRequest = http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/share/reminder-settings`,
+      url: `${environment.apiBaseUrl}/wishlist/share/reminder-settings?registryId=7`,
     });
     expect(reminderSettingsRequest.request.body).toEqual({ enabled: false, daysBefore: 14 });
     reminderSettingsRequest.flush({
@@ -263,7 +275,7 @@ describe('WishlistService', () => {
     });
     const closureRequest = http.expectOne({
       method: 'PUT',
-      url: `${environment.apiBaseUrl}/wishlist/share/closed`,
+      url: `${environment.apiBaseUrl}/wishlist/share/closed?registryId=7`,
     });
     expect(closureRequest.request.body).toEqual({ closed: true });
     closureRequest.flush({
@@ -282,7 +294,7 @@ describe('WishlistService', () => {
     wishlist.createShareLink().subscribe((response) => (shareToken = response.token));
     http.expectOne({
       method: 'POST',
-      url: `${environment.apiBaseUrl}/wishlist/share`,
+      url: `${environment.apiBaseUrl}/wishlist/share?registryId=7`,
     }).flush({ token: 'share-token' });
     expect(shareToken).toBe('share-token');
     expect(wishlist.shareActive()).toBe(true);
@@ -371,7 +383,7 @@ describe('WishlistService', () => {
     wishlist.clearGiftReservation(12).subscribe();
     http.expectOne({
       method: 'DELETE',
-      url: `${environment.apiBaseUrl}/wishlist/12/gift-reservation`,
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-reservation?registryId=7`,
     }).flush({
       productId: 12,
       sku: 'RESTOCK-12',
@@ -394,7 +406,7 @@ describe('WishlistService', () => {
     wishlist.removePurchasedElsewhereReport(12, 101).subscribe();
     http.expectOne({
       method: 'DELETE',
-      url: `${environment.apiBaseUrl}/wishlist/12/purchased-elsewhere/101`,
+      url: `${environment.apiBaseUrl}/wishlist/12/purchased-elsewhere/101?registryId=7`,
     }).flush({
       productId: 12,
       sku: 'RESTOCK-12',
@@ -417,7 +429,7 @@ describe('WishlistService', () => {
     wishlist.revokeShareLink().subscribe();
     http.expectOne({
       method: 'DELETE',
-      url: `${environment.apiBaseUrl}/wishlist/share`,
+      url: `${environment.apiBaseUrl}/wishlist/share?registryId=7`,
     }).flush(null);
     expect(wishlist.shareActive()).toBe(false);
     expect(wishlist.shareToken()).toBeNull();
@@ -425,8 +437,88 @@ describe('WishlistService', () => {
     wishlist.removeProduct(12).subscribe();
     http.expectOne({
       method: 'DELETE',
-      url: `${environment.apiBaseUrl}/wishlist/12`,
+      url: `${environment.apiBaseUrl}/wishlist/12?registryId=7`,
     }).flush(null);
     expect(wishlist.items()).toEqual([]);
+  });
+
+  it('switches registries and scopes subsequent wishlist requests to the selection', () => {
+    const wishlist = TestBed.inject(WishlistService);
+    TestBed.flushEffects();
+    const registries = [
+      {
+        id: 7,
+        name: 'Default',
+        defaultRegistry: true,
+        shareActive: false,
+        closed: false,
+        eventName: null,
+        eventDate: null,
+        eventNote: null,
+        eventReminderEnabled: true,
+        eventReminderDaysBefore: 7,
+      },
+      {
+        id: 8,
+        name: 'Birthday',
+        defaultRegistry: false,
+        shareActive: false,
+        closed: false,
+        eventName: null,
+        eventDate: null,
+        eventNote: null,
+        eventReminderEnabled: true,
+        eventReminderDaysBefore: 7,
+      },
+    ];
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush(registries);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=7`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=7`).flush({
+      active: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    });
+
+    wishlist.selectRegistry(8);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush(registries);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=8`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=8`).flush({
+      active: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    });
+    expect(wishlist.selectedRegistryId()).toBe(8);
+
+    wishlist.addProduct(12).subscribe();
+    http.expectOne({
+      method: 'POST',
+      url: `${environment.apiBaseUrl}/wishlist/12?registryId=8`,
+    }).flush({
+      productId: 12,
+      sku: 'BIRTHDAY-12',
+      name: 'Birthday item',
+      price: 25,
+      stockQuantity: 1,
+      notifyWhenAvailable: false,
+      notifyOnPriceDrop: false,
+      giftReserved: false,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
+      giftPurchasedElsewhereReports: [],
+      giftRemainingQuantity: 1,
+      priority: 'NORMAL',
+      giftNote: null,
+      giftCategory: null,
+      addedAt: '2026-12-24T00:00:00Z',
+    });
   });
 });

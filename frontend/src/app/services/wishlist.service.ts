@@ -9,6 +9,7 @@ import {
   WishlistGiftPurchaseToken,
   WishlistGiftReservationStatus,
   WishlistGiftReservationToken,
+  WishlistRegistry,
   WishlistPriority,
   WishlistShareStatus,
   WishlistShareToken,
@@ -25,6 +26,8 @@ export class WishlistService {
   private shareStatusSubscription: Subscription | null = null;
 
   readonly items = signal<WishlistItem[]>([]);
+  readonly registries = signal<WishlistRegistry[]>([]);
+  readonly selectedRegistryId = signal<number | null>(null);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly shareActive = signal(false);
@@ -46,6 +49,8 @@ export class WishlistService {
     const session = this.currentSessionKey();
     if (!session) {
       this.items.set([]);
+      this.registries.set([]);
+      this.selectedRegistryId.set(null);
       this.loading.set(false);
       return;
     }
@@ -68,12 +73,36 @@ export class WishlistService {
     );
   }
 
+  selectRegistry(registryId: number): void {
+    if (!this.registries().some((registry) => registry.id === registryId)) return;
+    if (this.selectedRegistryId() === registryId) return;
+    this.selectedRegistryId.set(registryId);
+    this.shareToken.set(null);
+    const session = this.currentSessionKey();
+    if (session) this.loadForSession(session);
+  }
+
+  createRegistry(name: string): Observable<WishlistRegistry> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your gift registries.'));
+    this.errorMessage.set(null);
+    return this.http.post<WishlistRegistry>(`${this.apiUrl}/registries`, { name }).pipe(
+      tap((registry) => {
+        if (this.activeSession !== session) return;
+        this.registries.update((registries) => [...registries, registry]);
+        this.selectedRegistryId.set(registry.id);
+        this.loadForSession(session);
+      }),
+      catchError((error: unknown) => this.fail(error, 'Could not create a gift registry.')),
+    );
+  }
+
   addProduct(productId: number): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
     this.stopLoad();
     this.errorMessage.set(null);
-    return this.http.post<WishlistItem>(`${this.apiUrl}/${productId}`, {}).pipe(
+    return this.http.post<WishlistItem>(this.registryUrl(`/${productId}`), {}).pipe(
       tap((item) => {
         if (this.activeSession === session) this.upsert(item);
       }),
@@ -86,7 +115,7 @@ export class WishlistService {
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
     this.stopLoad();
     this.errorMessage.set(null);
-    return this.http.delete<void>(`${this.apiUrl}/${productId}`).pipe(
+    return this.http.delete<void>(this.registryUrl(`/${productId}`)).pipe(
       tap(() => {
         if (this.activeSession === session) {
           this.items.update((items) => items.filter((item) => item.productId !== productId));
@@ -102,7 +131,7 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http
-      .delete<WishlistItem>(`${this.apiUrl}/${productId}/gift-reservation`)
+      .delete<WishlistItem>(this.registryUrl(`/${productId}/gift-reservation`))
       .pipe(
         tap((item) => {
           if (this.activeSession === session) this.upsert(item);
@@ -119,7 +148,9 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http
-      .delete<WishlistItem>(`${this.apiUrl}/${productId}/purchased-elsewhere/${reportId}`)
+      .delete<WishlistItem>(
+        this.registryUrl(`/${productId}/purchased-elsewhere/${reportId}`),
+      )
       .pipe(
         tap((item) => {
           if (this.activeSession === session) this.upsert(item);
@@ -136,7 +167,7 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http
-      .put<WishlistItem>(`${this.apiUrl}/${productId}/gift-quantity`, { desiredQuantity })
+      .put<WishlistItem>(this.registryUrl(`/${productId}/gift-quantity`), { desiredQuantity })
       .pipe(
         tap((item) => {
           if (this.activeSession === session) this.upsert(item);
@@ -153,7 +184,7 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http
-      .put<WishlistItem>(`${this.apiUrl}/${productId}/priority`, { priority })
+      .put<WishlistItem>(this.registryUrl(`/${productId}/priority`), { priority })
       .pipe(
         tap((item) => {
           if (this.activeSession === session) this.upsert(item);
@@ -170,7 +201,7 @@ export class WishlistService {
       this.stopLoad();
       this.errorMessage.set(null);
       return this.http
-        .put<WishlistItem>(`${this.apiUrl}/${productId}/gift-note`, { giftNote })
+        .put<WishlistItem>(this.registryUrl(`/${productId}/gift-note`), { giftNote })
         .pipe(
           tap((item) => {
             if (this.activeSession === session) this.upsert(item);
@@ -187,7 +218,7 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http
-      .put<WishlistItem>(`${this.apiUrl}/${productId}/gift-category`, { giftCategory })
+      .put<WishlistItem>(this.registryUrl(`/${productId}/gift-category`), { giftCategory })
       .pipe(
         tap((item) => {
           if (this.activeSession === session) this.upsert(item);
@@ -204,7 +235,7 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http
-      .put<WishlistItem>(`${this.apiUrl}/${productId}/stock-alert`, { notifyWhenAvailable })
+      .put<WishlistItem>(this.registryUrl(`/${productId}/stock-alert`), { notifyWhenAvailable })
       .pipe(
         tap((item) => {
           if (this.activeSession === session) this.upsert(item);
@@ -219,7 +250,7 @@ export class WishlistService {
     this.stopLoad();
     this.errorMessage.set(null);
     return this.http.put<WishlistItem>(
-      `${this.apiUrl}/${productId}/price-drop-alert`,
+      this.registryUrl(`/${productId}/price-drop-alert`),
       { notifyOnPriceDrop },
     ).pipe(
       tap((item) => {
@@ -234,7 +265,7 @@ export class WishlistService {
     if (!session) return throwError(() => new Error('Sign in to share your wishlist.'));
     this.stopShareStatusLoad();
     this.shareError.set(null);
-    return this.http.post<WishlistShareToken>(`${this.apiUrl}/share`, {}).pipe(
+    return this.http.post<WishlistShareToken>(this.registryUrl('/share'), {}).pipe(
       tap(({ token }) => {
         if (this.activeSession === session) {
           this.shareActive.set(true);
@@ -250,7 +281,7 @@ export class WishlistService {
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist link.'));
     this.stopShareStatusLoad();
     this.shareError.set(null);
-    return this.http.delete<void>(`${this.apiUrl}/share`).pipe(
+    return this.http.delete<void>(this.registryUrl('/share')).pipe(
       tap(() => {
         if (this.activeSession === session) {
           this.shareActive.set(false);
@@ -270,7 +301,7 @@ export class WishlistService {
     if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
     this.stopShareStatusLoad();
     this.shareError.set(null);
-    return this.http.put<WishlistShareStatus>(`${this.apiUrl}/share/event`, {
+    return this.http.put<WishlistShareStatus>(this.registryUrl('/share/event'), {
       eventName,
       eventDate: eventDate || null,
       eventNote,
@@ -292,7 +323,7 @@ export class WishlistService {
     if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
     this.stopShareStatusLoad();
     this.shareError.set(null);
-    return this.http.put<WishlistShareStatus>(`${this.apiUrl}/share/reminder-settings`, {
+    return this.http.put<WishlistShareStatus>(this.registryUrl('/share/reminder-settings'), {
       enabled,
       daysBefore,
     }).pipe(
@@ -310,7 +341,7 @@ export class WishlistService {
     if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
     this.stopShareStatusLoad();
     this.shareError.set(null);
-    return this.http.put<WishlistShareStatus>(`${this.apiUrl}/share/closed`, { closed }).pipe(
+    return this.http.put<WishlistShareStatus>(this.registryUrl('/share/closed'), { closed }).pipe(
       tap((status) => {
         if (this.activeSession === session) this.applyShareStatus(status);
       }),
@@ -378,6 +409,8 @@ export class WishlistService {
     this.loadSubscription = null;
     this.stopShareStatusLoad();
     this.items.set([]);
+    this.registries.set([]);
+    this.selectedRegistryId.set(null);
     this.errorMessage.set(null);
     this.shareActive.set(false);
     this.shareError.set(null);
@@ -399,9 +432,40 @@ export class WishlistService {
     this.requestGeneration += 1;
     const generation = this.requestGeneration;
     this.loadSubscription?.unsubscribe();
+    this.stopShareStatusLoad();
     this.loading.set(true);
     this.errorMessage.set(null);
-    this.loadSubscription = this.http.get<WishlistItem[]>(this.apiUrl).subscribe({
+    this.shareActive.set(false);
+    this.shareToken.set(null);
+    this.registryClosed.set(false);
+    this.registryEventName.set(null);
+    this.registryEventDate.set(null);
+    this.registryEventNote.set(null);
+    this.registryEventReminderEnabled.set(true);
+    this.registryEventReminderDaysBefore.set(7);
+    this.loadSubscription = this.http.get<WishlistRegistry[]>(`${this.apiUrl}/registries`).subscribe({
+      next: (registries) => {
+        if (generation !== this.requestGeneration || this.activeSession !== session) return;
+        this.registries.set(registries);
+        const selectedId = this.selectedRegistryId();
+        const selectedExists = selectedId !== null
+          && registries.some((registry) => registry.id === selectedId);
+        const chosen = selectedExists
+          ? selectedId
+          : registries.find((registry) => registry.defaultRegistry)?.id ?? registries[0]?.id ?? null;
+        this.selectedRegistryId.set(chosen);
+        this.loadWishlistForSession(session, generation);
+      },
+      error: (error: unknown) => {
+        if (generation !== this.requestGeneration || this.activeSession !== session) return;
+        this.errorMessage.set(this.getErrorMessage(error, 'Could not load your gift registries.'));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private loadWishlistForSession(session: string, generation: number): void {
+    this.loadSubscription = this.http.get<WishlistItem[]>(this.registryUrl('')).subscribe({
       next: (items) => {
         if (generation !== this.requestGeneration || this.activeSession !== session) return;
         this.items.set(items);
@@ -428,7 +492,7 @@ export class WishlistService {
     this.shareError.set(null);
     this.shareStatusLoading.set(true);
     this.shareStatusSubscription = this.http
-      .get<WishlistShareStatus>(`${this.apiUrl}/share`)
+      .get<WishlistShareStatus>(this.registryUrl('/share'))
       .subscribe({
         next: (status) => {
           if (this.activeSession !== session) return;
@@ -457,6 +521,14 @@ export class WishlistService {
     this.registryEventNote.set(status.eventNote);
     this.registryEventReminderEnabled.set(status.eventReminderEnabled);
     this.registryEventReminderDaysBefore.set(status.eventReminderDaysBefore);
+  }
+
+  private registryUrl(path: string): string {
+    const url = `${this.apiUrl}${path}`;
+    const registryId = this.selectedRegistryId();
+    return registryId === null
+      ? url
+      : `${url}${url.includes('?') ? '&' : '?'}registryId=${registryId}`;
   }
 
   private upsert(item: WishlistItem): void {

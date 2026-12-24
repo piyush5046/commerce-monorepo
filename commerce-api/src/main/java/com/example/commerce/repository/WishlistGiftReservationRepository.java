@@ -63,6 +63,19 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
           sum(case when reservation.purchased = false then reservation.quantity else 0 end),
           sum(case when reservation.purchased = true then reservation.quantity else 0 end)
         from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :shareLinkId
+          and reservation.active = true
+          and (reservation.orderId is not null or reservation.purchased = true
+            or reservation.expiresAt > CURRENT_TIMESTAMP)
+        group by reservation.wishlistItem.product.id
+        """)
+    List<Object[]> findActiveProductQuantitiesByShareLinkId(@Param("shareLinkId") Long shareLinkId);
+
+    @Query("""
+        select reservation.wishlistItem.product.id,
+          sum(case when reservation.purchased = false then reservation.quantity else 0 end),
+          sum(case when reservation.purchased = true then reservation.quantity else 0 end)
+        from WishlistGiftReservation reservation
         where reservation.shareLink.user.id = :userId
           and reservation.active = true
           and (reservation.orderId is not null or reservation.purchased = true
@@ -97,6 +110,90 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
     Long sumPurchasedQuantityByUserIdAndProductId(
         @Param("userId") Long userId,
         @Param("productId") Long productId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = false
+        """)
+    List<WishlistGiftReservation> findActiveByRegistryIdAndProductIdForUpdate(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId
+    );
+
+    @Query("""
+        select coalesce(sum(reservation.quantity), 0)
+        from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and (reservation.orderId is not null or reservation.expiresAt > CURRENT_TIMESTAMP)
+          and reservation.purchased = false
+        """)
+    Long sumActiveQuantityByRegistryIdAndProductId(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId
+    );
+
+    @Query("""
+        select coalesce(sum(reservation.quantity), 0)
+        from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.purchased = true
+        """)
+    Long sumPurchasedQuantityByRegistryIdAndProductId(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId
+    );
+
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = true
+        order by reservation.createdAt desc
+        """)
+    List<WishlistGiftReservation> findActivePurchasedElsewhereByRegistryId(
+        @Param("registryId") Long registryId
+    );
+
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = true
+        order by reservation.createdAt desc
+        """)
+    List<WishlistGiftReservation> findActivePurchasedElsewhereByRegistryIdAndProductId(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.id = :reportId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = true
+        order by reservation.createdAt desc
+        """)
+    Optional<WishlistGiftReservation> findActivePurchasedElsewhereByRegistryIdAndProductIdForUpdate(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId,
+        @Param("reportId") Long reportId
     );
 
     @Query("""
@@ -160,6 +257,25 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         """)
     Long sumPurchasedQuantityByUserId(@Param("userId") Long userId);
 
+    @Query("""
+        select coalesce(sum(reservation.quantity), 0)
+        from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.active = true
+          and reservation.purchased = false
+          and (reservation.orderId is not null or reservation.expiresAt > CURRENT_TIMESTAMP)
+        """)
+    Long sumReservedQuantityByRegistryId(@Param("registryId") Long registryId);
+
+    @Query("""
+        select coalesce(sum(reservation.quantity), 0)
+        from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.active = true
+          and reservation.purchased = true
+        """)
+    Long sumPurchasedQuantityByRegistryId(@Param("registryId") Long registryId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select reservation from WishlistGiftReservation reservation
@@ -174,6 +290,16 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         """)
     List<WishlistGiftReservation> findAllByUserIdAndProductId(
         @Param("userId") Long userId,
+        @Param("productId") Long productId
+    );
+
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+        """)
+    List<WishlistGiftReservation> findAllByRegistryIdAndProductId(
+        @Param("registryId") Long registryId,
         @Param("productId") Long productId
     );
 
@@ -201,6 +327,23 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         """)
     int expireUnorderedReservationsForProduct(
         @Param("userId") Long userId,
+        @Param("productId") Long productId,
+        @Param("now") Instant now
+    );
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+        update WishlistGiftReservation reservation
+        set reservation.active = false
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = false
+          and reservation.expiresAt <= :now
+        """)
+    int expireUnorderedReservationsForRegistryProduct(
+        @Param("registryId") Long registryId,
         @Param("productId") Long productId,
         @Param("now") Instant now
     );

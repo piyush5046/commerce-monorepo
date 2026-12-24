@@ -50,8 +50,8 @@ public class GiftRegistryEventReminderService {
             long daysUntilEvent = ChronoUnit.DAYS.between(today, link.getEventDate());
             if (daysUntilEvent > link.getEventReminderDaysBefore()) continue;
 
-            long desiredQuantity = wishlistItems.sumDesiredGiftQuantityByUserId(owner.getId());
-            long purchasedQuantity = giftReservations.sumPurchasedQuantityByUserId(owner.getId());
+            long desiredQuantity = wishlistItems.sumDesiredGiftQuantityByRegistryId(link.getId());
+            long purchasedQuantity = giftReservations.sumPurchasedQuantityByRegistryId(link.getId());
             long unpurchasedQuantity = Math.max(0, desiredQuantity - purchasedQuantity);
             String eventKey = eventKey(link);
 
@@ -129,7 +129,8 @@ public class GiftRegistryEventReminderService {
         String outstandingGifts = unpurchasedQuantity == 0
             ? "All requested gifts have been purchased."
             : unpurchasedQuantity + " requested gift(s) remain unpurchased. Reserved gifts are not counted as purchased.";
-        String registryUrl = frontendBaseUrl.replaceAll("/+$", "") + "/wishlist";
+        String registryUrl = frontendBaseUrl.replaceAll("/+$", "")
+            + "/wishlist?registryId=" + link.getId();
         return greeting + "\n\nYour gift registry event" + eventName + " is in "
             + daysUntilEvent + " " + dayLabel + " (" + link.getEventDate() + ").\n"
             + outstandingGifts + "\n\nReview your registry: " + registryUrl;

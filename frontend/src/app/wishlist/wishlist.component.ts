@@ -1,6 +1,6 @@
 import { MoneyPipe } from '../services/money.pipe';
-import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { WishlistService } from '../services/wishlist.service';
 
 @Component({
@@ -9,6 +9,34 @@ import { WishlistService } from '../services/wishlist.service';
   imports: [MoneyPipe, RouterLink],
   template: `
     <h2>Wishlist</h2>
+    <section aria-label="Gift registries">
+      <label>
+        Current registry
+        <select
+          #registrySelect
+          [value]="wishlist.selectedRegistryId() ?? ''"
+          [disabled]="wishlist.loading()"
+          (change)="selectRegistry(registrySelect.value)"
+        >
+          @for (registry of wishlist.registries(); track registry.id) {
+            <option [value]="registry.id">
+              {{ registry.name }}{{ registry.defaultRegistry ? ' (default)' : '' }}
+            </option>
+          }
+        </select>
+      </label>
+      <label>
+        New registry name
+        <input #registryName type="text" maxlength="80" />
+      </label>
+      <button
+        type="button"
+        [disabled]="registryPending() || !registryName.value.trim()"
+        (click)="createRegistry(registryName.value)"
+      >
+        {{ registryPending() ? 'Creating registry...' : 'Create registry' }}
+      </button>
+    </section>
     @if (wishlist.errorMessage()) {
       <p role="alert" style="color:#b91c1c;">{{ wishlist.errorMessage() }}</p>
     }
@@ -371,10 +399,27 @@ import { WishlistService } from '../services/wishlist.service';
 })
 export class WishlistComponent {
   readonly wishlist = inject(WishlistService);
+  private readonly requestedRegistryId = signal<number | null>(null);
   readonly pendingProductId = signal<number | null>(null);
   readonly sharePending = signal(false);
   readonly eventPending = signal(false);
+  readonly registryPending = signal(false);
   readonly shareUrl = signal<string | null>(null);
+
+  constructor() {
+    const rawRegistryId = inject(ActivatedRoute).snapshot.queryParamMap.get('registryId');
+    const requestedRegistryId = Number(rawRegistryId);
+    if (rawRegistryId && Number.isSafeInteger(requestedRegistryId) && requestedRegistryId > 0) {
+      this.requestedRegistryId.set(requestedRegistryId);
+    }
+    effect(() => {
+      const requestedId = this.requestedRegistryId();
+      if (requestedId !== null
+        && this.wishlist.registries().some((registry) => registry.id === requestedId)) {
+        this.wishlist.selectRegistry(requestedId);
+      }
+    });
+  }
   readonly registryProgress = computed(() => {
     const items = this.wishlist.items();
     const desired = items.reduce((total, item) => total + item.giftDesiredQuantity, 0);
@@ -421,6 +466,22 @@ export class WishlistComponent {
     this.wishlist.setStockAlert(productId, !currentlyEnabled).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  selectRegistry(value: string): void {
+    const registryId = Number(value);
+    if (Number.isSafeInteger(registryId) && registryId > 0) {
+      if (this.wishlist.selectedRegistryId() !== registryId) this.shareUrl.set(null);
+      this.wishlist.selectRegistry(registryId);
+    }
+  }
+
+  createRegistry(name: string): void {
+    this.registryPending.set(true);
+    this.wishlist.createRegistry(name.trim()).subscribe({
+      next: () => this.registryPending.set(false),
+      error: () => this.registryPending.set(false),
     });
   }
 

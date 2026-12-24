@@ -12,7 +12,28 @@ import org.springframework.data.repository.query.Param;
 
 public interface WishlistShareLinkRepository extends JpaRepository<WishlistShareLink, Long> {
 
-    Optional<WishlistShareLink> findByUserId(Long userId);
+    List<WishlistShareLink> findAllByUserIdOrderByCreatedAtAsc(Long userId);
+
+    Optional<WishlistShareLink> findByUserIdAndDefaultRegistryTrue(Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select link from WishlistShareLink link
+        where link.user.id = :userId and link.defaultRegistry = true
+        """)
+    Optional<WishlistShareLink> findDefaultByUserIdForUpdate(@Param("userId") Long userId);
+
+    Optional<WishlistShareLink> findByIdAndUserId(Long id, Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select link from WishlistShareLink link
+        where link.id = :id and link.user.id = :userId
+        """)
+    Optional<WishlistShareLink> findByIdAndUserIdForUpdate(
+        @Param("id") Long id,
+        @Param("userId") Long userId
+    );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -27,10 +48,6 @@ public interface WishlistShareLinkRepository extends JpaRepository<WishlistShare
         @Param("fromDate") LocalDate fromDate,
         @Param("throughDate") LocalDate throughDate
     );
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select link from WishlistShareLink link where link.user.id = :userId")
-    Optional<WishlistShareLink> findByUserIdForUpdate(@Param("userId") Long userId);
 
     Optional<WishlistShareLink> findByTokenHashAndActiveTrue(String tokenHash);
 

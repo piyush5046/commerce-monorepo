@@ -11,6 +11,8 @@ import com.example.commerce.dto.WishlistEventReminderSettingsRequestDTO;
 import com.example.commerce.dto.WishlistRegistryClosureRequestDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
+import com.example.commerce.dto.WishlistRegistryDTO;
+import com.example.commerce.dto.WishlistRegistryCreateRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.User;
 import com.example.commerce.entity.WishlistGiftReservation;
@@ -67,16 +69,17 @@ public class WishlistShareService {
 
     @Transactional
     public WishlistShareTokenDTO createShareLink(Authentication auth) {
+        return createShareLink(auth, null);
+    }
+
+    @Transactional
+    public WishlistShareTokenDTO createShareLink(Authentication auth, Long registryId) {
         User user = resolveUserForUpdate(auth);
-        if (wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId()).isEmpty()) {
+        WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
+        if (wishlistRepository.findAllByRegistryIdOrderByCreatedAtDesc(link.getId()).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add a product before sharing your wishlist.");
         }
 
-        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
-        if (link == null) {
-            link = new WishlistShareLink();
-            link.setUser(user);
-        }
         String token = newShareToken();
         link.setTokenHash(GuestOrderService.hash(token));
         link.setActive(true);
@@ -84,26 +87,45 @@ public class WishlistShareService {
         return new WishlistShareTokenDTO(token);
     }
 
-    public WishlistShareStatusDTO getShareStatus(Authentication auth) {
+    public WishlistShareStatusDTO getShareStatus(Authentication auth, Long registryId) {
         User user = resolveUser(auth);
-        return shareRepository.findByUserId(user.getId())
-            .map(this::toShareStatus)
-            .orElseGet(() -> new WishlistShareStatusDTO(false, null, null, null, false));
+        WishlistShareLink link = findRegistry(user.getId(), registryId);
+        return link == null
+            ? new WishlistShareStatusDTO(false, null, null, null, false)
+            : toShareStatus(link);
+    }
+
+    public List<WishlistRegistryDTO> getRegistries(Authentication auth) {
+        User user = resolveUser(auth);
+        return shareRepository.findAllByUserIdOrderByCreatedAtAsc(user.getId()).stream()
+            .map(this::toRegistryDTO)
+            .toList();
+    }
+
+    @Transactional
+    public WishlistRegistryDTO createRegistry(
+        Authentication auth,
+        WishlistRegistryCreateRequestDTO request
+    ) {
+        User user = resolveUserForUpdate(auth);
+        List<WishlistShareLink> existing = shareRepository.findAllByUserIdOrderByCreatedAtAsc(user.getId());
+        WishlistShareLink link = new WishlistShareLink();
+        link.setUser(user);
+        link.setRegistryName(request.name().strip());
+        link.setDefaultRegistry(existing.isEmpty());
+        link.setActive(false);
+        link.setTokenHash(GuestOrderService.hash(newShareToken()));
+        return toRegistryDTO(shareRepository.save(link));
     }
 
     @Transactional
     public WishlistShareStatusDTO updateGiftRegistryEvent(
         Authentication auth,
-        WishlistGiftRegistryEventRequestDTO request
+        WishlistGiftRegistryEventRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUserForUpdate(auth);
-        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
-        if (link == null) {
-            link = new WishlistShareLink();
-            link.setUser(user);
-            link.setTokenHash(GuestOrderService.hash(newShareToken()));
-            link.setActive(false);
-        }
+        WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
         String eventName = normalizeOptionalText(request.eventName());
         if (!Objects.equals(link.getEventDate(), request.eventDate())) {
             link.invalidateEventReminder();
@@ -117,7 +139,8 @@ public class WishlistShareService {
     @Transactional
     public WishlistShareStatusDTO updateGiftRegistryReminderSettings(
         Authentication auth,
-        WishlistEventReminderSettingsRequestDTO request
+        WishlistEventReminderSettingsRequestDTO request,
+        Long registryId
     ) {
         if (!List.of(1, 7, 14).contains(request.daysBefore())) {
             throw new ResponseStatusException(
@@ -126,13 +149,7 @@ public class WishlistShareService {
             );
         }
         User user = resolveUserForUpdate(auth);
-        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
-        if (link == null) {
-            link = new WishlistShareLink();
-            link.setUser(user);
-            link.setTokenHash(GuestOrderService.hash(newShareToken()));
-            link.setActive(false);
-        }
+        WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
         if (link.isEventReminderEnabled() != request.enabled()
             || link.getEventReminderDaysBefore() != request.daysBefore()) {
             link.invalidateEventReminder();
@@ -145,35 +162,60 @@ public class WishlistShareService {
     @Transactional
     public WishlistShareStatusDTO setRegistryClosed(
         Authentication auth,
-        WishlistRegistryClosureRequestDTO request
+        WishlistRegistryClosureRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUserForUpdate(auth);
-        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
-        if (link == null) {
-            link = new WishlistShareLink();
-            link.setUser(user);
-            link.setTokenHash(GuestOrderService.hash(newShareToken()));
-            link.setActive(false);
-        }
+        WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
         link.setClosed(request.closed());
         return toShareStatus(shareRepository.save(link));
     }
 
     @Transactional
-    public void revokeShareLink(Authentication auth) {
+    public void revokeShareLink(Authentication auth, Long registryId) {
         User user = resolveUserForUpdate(auth);
-        shareRepository.findByUserIdForUpdate(user.getId()).ifPresent(link -> {
-            link.setActive(false);
-            shareRepository.save(link);
-        });
+        WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
+        link.setActive(false);
+        shareRepository.save(link);
+    }
+
+    public WishlistShareStatusDTO getShareStatus(Authentication auth) {
+        return getShareStatus(auth, null);
+    }
+
+    @Transactional
+    public WishlistShareStatusDTO updateGiftRegistryEvent(
+        Authentication auth,
+        WishlistGiftRegistryEventRequestDTO request
+    ) {
+        return updateGiftRegistryEvent(auth, request, null);
+    }
+
+    @Transactional
+    public WishlistShareStatusDTO updateGiftRegistryReminderSettings(
+        Authentication auth,
+        WishlistEventReminderSettingsRequestDTO request
+    ) {
+        return updateGiftRegistryReminderSettings(auth, request, null);
+    }
+
+    @Transactional
+    public WishlistShareStatusDTO setRegistryClosed(
+        Authentication auth,
+        WishlistRegistryClosureRequestDTO request
+    ) {
+        return setRegistryClosed(auth, request, null);
+    }
+
+    @Transactional
+    public void revokeShareLink(Authentication auth) {
+        revokeShareLink(auth, null);
     }
 
     public SharedWishlistResponseDTO getSharedWishlist(String token) {
         WishlistShareLink link = shareRepository.findByTokenHashAndActiveTrue(GuestOrderService.hash(token))
             .orElseThrow(() -> new ResourceNotFoundException("Shared wishlist not found."));
-        List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(
-            link.getUser().getId()
-        );
+        List<WishlistItem> items = wishlistRepository.findAllByRegistryIdOrderByCreatedAtDesc(link.getId());
         if (items.isEmpty()) {
             return new SharedWishlistResponseDTO(
                 List.of(),
@@ -242,7 +284,7 @@ public class WishlistShareService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This gift registry is closed.");
         }
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(link.getUser().getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(link.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
         int requestedQuantity = request == null || request.quantity() == null ? 1 : request.quantity();
         if (requestedQuantity < 1) {
@@ -286,7 +328,7 @@ public class WishlistShareService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This gift registry is closed.");
         }
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(link.getUser().getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(link.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
         int requestedQuantity = request == null || request.quantity() == null ? 1 : request.quantity();
         if (requestedQuantity < 1) {
@@ -371,20 +413,20 @@ public class WishlistShareService {
         WishlistItem item,
         Instant now
     ) {
-        giftReservationRepository.expireUnorderedReservationsForProduct(
-            link.getUser().getId(),
+        giftReservationRepository.expireUnorderedReservationsForRegistryProduct(
+            link.getId(),
             productId,
             now
         );
         int reservedQuantity = Math.toIntExact(
-            giftReservationRepository.sumActiveQuantityByUserIdAndProductId(
-                link.getUser().getId(),
+            giftReservationRepository.sumActiveQuantityByRegistryIdAndProductId(
+                link.getId(),
                 productId
             )
         );
         int purchasedQuantity = Math.toIntExact(
-            giftReservationRepository.sumPurchasedQuantityByUserIdAndProductId(
-                link.getUser().getId(),
+            giftReservationRepository.sumPurchasedQuantityByRegistryIdAndProductId(
+                link.getId(),
                 productId
             )
         );
@@ -413,6 +455,48 @@ public class WishlistShareService {
             link.isEventReminderEnabled(),
             link.getEventReminderDaysBefore()
         );
+    }
+
+    private WishlistRegistryDTO toRegistryDTO(WishlistShareLink link) {
+        return new WishlistRegistryDTO(
+            link.getId(),
+            link.getRegistryName(),
+            link.isDefaultRegistry(),
+            link.isActive(),
+            link.isClosed(),
+            link.getEventName(),
+            link.getEventDate(),
+            link.getEventNote(),
+            link.isEventReminderEnabled(),
+            link.getEventReminderDaysBefore()
+        );
+    }
+
+    private WishlistShareLink findRegistry(Long userId, Long registryId) {
+        if (registryId == null) {
+            return shareRepository.findByUserIdAndDefaultRegistryTrue(userId).orElse(null);
+        }
+        return shareRepository.findByIdAndUserId(registryId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException("Gift registry not found."));
+    }
+
+    private WishlistShareLink resolveRegistryForUpdate(User user, Long registryId) {
+        if (registryId != null) {
+            return shareRepository.findByIdAndUserIdForUpdate(registryId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Gift registry not found."));
+        }
+        return shareRepository.findDefaultByUserIdForUpdate(user.getId())
+            .orElseGet(() -> createDefaultRegistry(user));
+    }
+
+    private WishlistShareLink createDefaultRegistry(User user) {
+        WishlistShareLink registry = new WishlistShareLink();
+        registry.setUser(user);
+        registry.setRegistryName("My Registry");
+        registry.setDefaultRegistry(true);
+        registry.setActive(false);
+        registry.setTokenHash(GuestOrderService.hash(newShareToken()));
+        return shareRepository.save(registry);
     }
 
     private String normalizeOptionalText(String value) {

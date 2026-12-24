@@ -4,6 +4,7 @@ import com.example.commerce.entity.Order;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.User;
 import com.example.commerce.entity.WishlistGiftReservation;
+import com.example.commerce.entity.WishlistShareLink;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.WishlistItemRepository;
 import java.time.Instant;
@@ -105,20 +106,20 @@ public class GiftRegistryPurchaseService {
     @Transactional
     public void markClaimsPurchased(Long orderId) {
         List<WishlistGiftReservation> claims = reservationRepository.findActiveByOrderIdForUpdate(orderId);
-        Map<Long, User> ownersById = new LinkedHashMap<>();
-        Map<Long, Map<Long, GiftPurchaseSummary>> purchasesByOwner = new LinkedHashMap<>();
+        Map<Long, WishlistShareLink> registriesById = new LinkedHashMap<>();
+        Map<Long, Map<Long, GiftPurchaseSummary>> purchasesByRegistry = new LinkedHashMap<>();
         for (WishlistGiftReservation claim : claims) {
             if (claim.isPurchased()) continue;
             claim.setPurchased(true);
-            User owner = claim.getShareLink().getUser();
-            ownersById.put(owner.getId(), owner);
-            Map<Long, GiftPurchaseSummary> ownerPurchases = purchasesByOwner.computeIfAbsent(
-                owner.getId(),
+            WishlistShareLink registry = claim.getShareLink();
+            registriesById.put(registry.getId(), registry);
+            Map<Long, GiftPurchaseSummary> registryPurchases = purchasesByRegistry.computeIfAbsent(
+                registry.getId(),
                 ignored -> new LinkedHashMap<>()
             );
             Long wishlistItemId = claim.getWishlistItem().getId();
-            GiftPurchaseSummary previous = ownerPurchases.get(wishlistItemId);
-            ownerPurchases.put(
+            GiftPurchaseSummary previous = registryPurchases.get(wishlistItemId);
+            registryPurchases.put(
                 wishlistItemId,
                 new GiftPurchaseSummary(
                     claim.getQuantity() + (previous == null ? 0 : previous.purchasedQuantity())
@@ -127,13 +128,14 @@ public class GiftRegistryPurchaseService {
         }
         reservationRepository.saveAll(claims);
         reservationRepository.flush();
-        for (Map.Entry<Long, Map<Long, GiftPurchaseSummary>> entry : purchasesByOwner.entrySet()) {
-            User owner = ownersById.get(entry.getKey());
+        for (Map.Entry<Long, Map<Long, GiftPurchaseSummary>> entry : purchasesByRegistry.entrySet()) {
+            WishlistShareLink registry = registriesById.get(entry.getKey());
+            User owner = registry.getUser();
             notificationOutboxService.enqueueAccountMessage(
-                "gift-registry-purchase:" + orderId + ":" + owner.getId(),
+                "gift-registry-purchase:" + orderId + ":" + registry.getId(),
                 owner.getEmail(),
                 "Your gift registry was updated",
-                purchaseProgress(owner, entry.getValue())
+                purchaseProgress(registry, entry.getValue())
             );
         }
     }
@@ -150,13 +152,16 @@ public class GiftRegistryPurchaseService {
         reservationRepository.saveAll(claims);
     }
 
-    private String purchaseProgress(User owner, Map<Long, GiftPurchaseSummary> purchases) {
+    private String purchaseProgress(
+        WishlistShareLink registry,
+        Map<Long, GiftPurchaseSummary> purchases
+    ) {
         long purchasedInOrder = purchases.values().stream()
             .mapToLong(GiftPurchaseSummary::purchasedQuantity)
             .sum();
-        long desired = wishlistItemRepository.sumDesiredGiftQuantityByUserId(owner.getId());
-        long reserved = reservationRepository.sumReservedQuantityByUserId(owner.getId());
-        long purchased = reservationRepository.sumPurchasedQuantityByUserId(owner.getId());
+        long desired = wishlistItemRepository.sumDesiredGiftQuantityByRegistryId(registry.getId());
+        long reserved = reservationRepository.sumReservedQuantityByRegistryId(registry.getId());
+        long purchased = reservationRepository.sumPurchasedQuantityByRegistryId(registry.getId());
         long remaining = Math.max(0, desired - reserved - purchased);
         return "Someone purchased " + purchasedInOrder + " gift(s) from your registry.\n"
             + "Registry progress: " + purchased + " of " + desired + " desired gifts purchased; "

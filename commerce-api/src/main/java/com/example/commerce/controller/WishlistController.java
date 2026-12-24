@@ -12,6 +12,8 @@ import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.dto.WishlistPriorityRequestDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
+import com.example.commerce.dto.WishlistRegistryDTO;
+import com.example.commerce.dto.WishlistRegistryCreateRequestDTO;
 import com.example.commerce.service.WishlistService;
 import com.example.commerce.service.WishlistShareService;
 import jakarta.validation.Valid;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -42,132 +45,176 @@ public class WishlistController {
         this.shareService = shareService;
     }
 
+    @GetMapping("/registries")
+    public List<WishlistRegistryDTO> getRegistries(Authentication auth) {
+        return shareService.getRegistries(auth);
+    }
+
+    @PostMapping("/registries")
+    public WishlistRegistryDTO createRegistry(
+        @Valid @RequestBody WishlistRegistryCreateRequestDTO request,
+        Authentication auth
+    ) {
+        return shareService.createRegistry(auth, request);
+    }
+
     @GetMapping
-    public List<WishlistItemResponseDTO> getWishlist(Authentication auth) {
-        return wishlistService.getWishlist(auth);
+    public List<WishlistItemResponseDTO> getWishlist(
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
+        return wishlistService.getWishlist(auth, registryId);
     }
 
     @PostMapping("/{productId}")
-    public WishlistItemResponseDTO addProduct(@PathVariable Long productId, Authentication auth) {
-        return wishlistService.addProduct(auth, productId);
+    public WishlistItemResponseDTO addProduct(
+        @PathVariable Long productId,
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
+        return wishlistService.addProduct(auth, productId, registryId);
     }
 
     @DeleteMapping("/{productId}")
-    public ResponseEntity<Void> removeProduct(@PathVariable Long productId, Authentication auth) {
-        wishlistService.removeProduct(auth, productId);
+    public ResponseEntity<Void> removeProduct(
+        @PathVariable Long productId,
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
+        wishlistService.removeProduct(auth, productId, registryId);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{productId}/gift-reservation")
     public WishlistItemResponseDTO clearGiftReservation(
         @PathVariable Long productId,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.clearGiftReservation(auth, productId);
+        return wishlistService.clearGiftReservation(auth, productId, registryId);
     }
 
     @DeleteMapping("/{productId}/purchased-elsewhere/{reportId}")
     public WishlistItemResponseDTO removePurchasedElsewhereReport(
         @PathVariable Long productId,
         @PathVariable Long reportId,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.removePurchasedElsewhereReport(auth, productId, reportId);
+        return wishlistService.removePurchasedElsewhereReport(auth, productId, reportId, registryId);
     }
 
     @PutMapping("/{productId}/gift-quantity")
     public WishlistItemResponseDTO setGiftQuantity(
         @PathVariable Long productId,
         @Valid @RequestBody WishlistGiftQuantityRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.setGiftQuantity(auth, productId, request);
+        return wishlistService.setGiftQuantity(auth, productId, request, registryId);
     }
 
     @PutMapping("/{productId}/priority")
     public WishlistItemResponseDTO setPriority(
         @PathVariable Long productId,
         @Valid @RequestBody WishlistPriorityRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.setPriority(auth, productId, request);
+        return wishlistService.setPriority(auth, productId, request, registryId);
     }
 
     @PutMapping("/{productId}/gift-note")
     public WishlistItemResponseDTO setGiftNote(
         @PathVariable Long productId,
         @Valid @RequestBody WishlistGiftNoteRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.setGiftNote(auth, productId, request);
+        return wishlistService.setGiftNote(auth, productId, request, registryId);
     }
 
     @PutMapping("/{productId}/gift-category")
     public WishlistItemResponseDTO setGiftCategory(
         @PathVariable Long productId,
         @Valid @RequestBody WishlistGiftCategoryRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.setGiftCategory(auth, productId, request);
+        return wishlistService.setGiftCategory(auth, productId, request, registryId);
     }
 
     @PutMapping("/{productId}/stock-alert")
     public WishlistItemResponseDTO setStockAlert(
         @PathVariable Long productId,
         @Valid @RequestBody StockAlertRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.setStockAlert(auth, productId, request);
+        return wishlistService.setStockAlert(auth, productId, request, registryId);
     }
 
     @PutMapping("/{productId}/price-drop-alert")
     public WishlistItemResponseDTO setPriceDropAlert(
         @PathVariable Long productId,
         @Valid @RequestBody PriceDropAlertRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return wishlistService.setPriceDropAlert(auth, productId, request);
+        return wishlistService.setPriceDropAlert(auth, productId, request, registryId);
     }
 
     @GetMapping("/share")
-    public WishlistShareStatusDTO getShareStatus(Authentication auth) {
-        return shareService.getShareStatus(auth);
+    public WishlistShareStatusDTO getShareStatus(
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
+        return shareService.getShareStatus(auth, registryId);
     }
 
     @PutMapping("/share/event")
     public WishlistShareStatusDTO updateGiftRegistryEvent(
         @Valid @RequestBody WishlistGiftRegistryEventRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return shareService.updateGiftRegistryEvent(auth, request);
+        return shareService.updateGiftRegistryEvent(auth, request, registryId);
     }
 
     @PutMapping("/share/reminder-settings")
     public WishlistShareStatusDTO updateGiftRegistryReminderSettings(
         @Valid @RequestBody WishlistEventReminderSettingsRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return shareService.updateGiftRegistryReminderSettings(auth, request);
+        return shareService.updateGiftRegistryReminderSettings(auth, request, registryId);
     }
 
     @PutMapping("/share/closed")
     public WishlistShareStatusDTO setRegistryClosed(
         @Valid @RequestBody WishlistRegistryClosureRequestDTO request,
+        @RequestParam(required = false) Long registryId,
         Authentication auth
     ) {
-        return shareService.setRegistryClosed(auth, request);
+        return shareService.setRegistryClosed(auth, request, registryId);
     }
 
     @PostMapping("/share")
-    public ResponseEntity<WishlistShareTokenDTO> createShareLink(Authentication auth) {
+    public ResponseEntity<WishlistShareTokenDTO> createShareLink(
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
-            .body(shareService.createShareLink(auth));
+            .body(shareService.createShareLink(auth, registryId));
     }
 
     @DeleteMapping("/share")
-    public ResponseEntity<Void> revokeShareLink(Authentication auth) {
-        shareService.revokeShareLink(auth);
+    public ResponseEntity<Void> revokeShareLink(
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
+        shareService.revokeShareLink(auth, registryId);
         return ResponseEntity.noContent().build();
     }
 }

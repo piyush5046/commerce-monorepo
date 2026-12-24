@@ -341,12 +341,12 @@ class WishlistIntegrationTest {
         mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk());
 
-        WishlistShareLink link = wishlistShareLinkRepository.findByUserId(userId(customer))
+        WishlistShareLink link = wishlistShareLinkRepository.findByUserIdAndDefaultRegistryTrue(userId(customer))
             .orElseThrow();
         var purchasedReservation = new WishlistGiftReservation();
         purchasedReservation.setShareLink(link);
         purchasedReservation.setWishlistItem(
-            wishlistItemRepository.findByUserIdAndProductId(userId(customer), product.id()).orElseThrow()
+            wishlistItemRepository.findByRegistryIdAndProductId(link.getId(), product.id()).orElseThrow()
         );
         purchasedReservation.setTokenHash(UUID.randomUUID().toString().replace("-", ""));
         purchasedReservation.setQuantity(1);
@@ -414,7 +414,9 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.eventReminderDaysBefore").value(14));
 
         assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isEqualTo(1);
-        WishlistShareLink link = wishlistShareLinkRepository.findByUserId(userId(customer)).orElseThrow();
+        WishlistShareLink link = wishlistShareLinkRepository
+            .findByUserIdAndDefaultRegistryTrue(userId(customer))
+            .orElseThrow();
         String firstEventKey = "gift-registry-event-reminder:" + link.getId() + ":"
             + initialEventDate + ":" + link.getEventReminderGeneration();
         assertThat(giftRegistryEventReminderService.isCurrentReminder(firstEventKey, today)).isTrue();
@@ -515,7 +517,8 @@ class WishlistIntegrationTest {
         String firstToken = objectMapper.readTree(firstResult.getResponse().getContentAsString())
             .get("token").asText();
         assertThat(firstToken).hasSizeGreaterThan(40);
-        WishlistShareLink storedLink = wishlistShareLinkRepository.findByUserId(userId(customer))
+        WishlistShareLink storedLink = wishlistShareLinkRepository
+            .findByUserIdAndDefaultRegistryTrue(userId(customer))
             .orElseThrow();
         assertThat(storedLink.getTokenHash()).hasSize(64).isNotEqualTo(firstToken);
 
@@ -1101,6 +1104,158 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(3));
+    }
+
+    @Test
+    void multipleRegistriesKeepDuplicateProductsAndGiftProgressSeparate() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        User owner = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow();
+        owner.setEmailVerified(true);
+        String customerToken = bearer(customer.token());
+        ProductResponseDTO product = createProduct(0);
+        LocalDate reminderDate = LocalDate.now().plusDays(7);
+
+        mockMvc.perform(post("/api/wishlist/{id}", product.id())
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":3}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/stock-alert", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk());
+
+        long defaultRegistryId = objectMapper.readTree(mockMvc.perform(get("/api/wishlist/registries")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get(0).get("id").asLong();
+        long secondRegistryId = objectMapper.readTree(mockMvc.perform(post("/api/wishlist/registries")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Graduation\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value("Graduation"))
+            .andExpect(jsonPath("$.defaultRegistry").value(false))
+            .andReturn().getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(post("/api/wishlist/{id}", product.id())
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":2}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventName\":\"Graduation day\",\"eventDate\":\"" + reminderDate + "\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventName\":\"Default event\",\"eventDate\":\"" + reminderDate + "\"}"))
+            .andExpect(status().isOk());
+
+        String defaultShareToken = objectMapper.readTree(mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get("token").asText();
+        String secondShareToken = objectMapper.readTree(mockMvc.perform(post("/api/wishlist/share")
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(get("/api/shared-wishlists/{token}", defaultShareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].giftDesiredQuantity").value(3))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.eventName").value("Default event"));
+        mockMvc.perform(get("/api/shared-wishlists/{token}", secondShareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].giftDesiredQuantity").value(2))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.eventName").value("Graduation day"));
+
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                secondShareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(defaultRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].giftDesiredQuantity").value(3))
+            .andExpect(jsonPath("$[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$[0].notifyWhenAvailable").value(true));
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].giftDesiredQuantity").value(2))
+            .andExpect(jsonPath("$[0].giftReservedQuantity").value(1));
+
+        mockMvc.perform(delete("/api/wishlist/{id}", product.id())
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(defaultRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1));
+        assertThat(alertRepository.findByUserIdAndProductId(userId(customer), product.id())
+            .orElseThrow().isActive()).isTrue();
+        mockMvc.perform(post("/api/wishlist/{id}", product.id())
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .param("registryId", Long.toString(secondRegistryId))
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":2}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
+                secondShareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
+        assertThat(giftRegistryEventReminderService.queueDueReminders(
+            LocalDate.now(),
+            Instant.now()
+        )).isEqualTo(2);
+        var defaultRegistry = wishlistShareLinkRepository.findById(defaultRegistryId).orElseThrow();
+        var secondRegistry = wishlistShareLinkRepository.findById(secondRegistryId).orElseThrow();
+        var defaultReminder = outboxRepository.findByEventKey(
+            "gift-registry-event-reminder:" + defaultRegistryId + ":" + reminderDate + ":"
+                + defaultRegistry.getEventReminderGeneration()
+        ).orElseThrow();
+        var secondReminder = outboxRepository.findByEventKey(
+            "gift-registry-event-reminder:" + secondRegistryId + ":" + reminderDate + ":"
+                + secondRegistry.getEventReminderGeneration()
+        ).orElseThrow();
+        assertThat(defaultReminder.getBodyText()).contains("3 requested gift(s) remain unpurchased");
+        assertThat(secondReminder.getBodyText()).contains("1 requested gift(s) remain unpurchased");
     }
 
     private ProductResponseDTO createProduct(int stock) {
