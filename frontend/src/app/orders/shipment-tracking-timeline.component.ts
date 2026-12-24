@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, Input, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, EventEmitter, inject, Input, OnDestroy, OnInit, Output, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { ShipmentTrackingTimeline } from '../models/order.model';
 import { CartService } from '../services/cart.service';
@@ -40,6 +40,7 @@ import { OrderService } from '../services/order.service';
 export class ShipmentTrackingTimelineComponent implements OnInit, OnDestroy {
   @Input({ required: true }) orderId!: number;
   @Input() guestToken: string | null = null;
+  @Output() deliveryExceptionReported = new EventEmitter<void>();
 
   private readonly orders = inject(OrderService);
   private readonly cart = inject(CartService);
@@ -67,6 +68,9 @@ export class ShipmentTrackingTimelineComponent implements OnInit, OnDestroy {
     this.request = source.subscribe({
       next: result => {
         this.timeline.set(result);
+        if (result.events.some(event => event.status === 'DELIVERY_EXCEPTION')) {
+          this.deliveryExceptionReported.emit();
+        }
         this.loading.set(false);
       },
       error: () => {

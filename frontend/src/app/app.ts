@@ -12,6 +12,7 @@ import { StoreCurrencyService } from './services/store-currency.service';
     <nav style="display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-bottom:16px;">
       <a routerLink="/">Catalog</a>
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
+      <a routerLink="/track-order">Track order</a>
       <a routerLink="/addresses">Addresses</a>
       <a routerLink="/orders">Orders</a>
       @if (auth.isAuthenticated()) {

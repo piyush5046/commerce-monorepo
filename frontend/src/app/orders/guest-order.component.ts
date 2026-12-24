@@ -39,6 +39,11 @@ import { ShipmentTrackingTimelineComponent } from './shipment-tracking-timeline.
           </p>
           <app-shipment-tracking-timeline [orderId]="currentOrder.id" [guestToken]="token" />
         }
+        <p>
+          <a [routerLink]="['/track-order']" [queryParams]="{ token: token }">
+            Open the order tracking dashboard
+          </a>
+        </p>
         <p><strong>Total: {{ currentOrder.totalAmount | money:currentOrder.currency }}</strong></p>
         <ul>
           @for (item of currentOrder.items; track item.id) {

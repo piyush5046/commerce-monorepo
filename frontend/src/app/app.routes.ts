@@ -24,6 +24,7 @@ import { GuestOrderComponent } from './orders/guest-order.component';
 import { ClaimGuestOrderComponent } from './orders/claim-guest-order.component';
 import { AdminShipmentExceptionsComponent } from './orders/admin-shipment-exceptions.component';
 import { AdminReturnsComponent } from './orders/admin-returns.component';
+import { OrderTrackingComponent } from './orders/order-tracking.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -35,6 +36,7 @@ export const routes: Routes = [
   { path: 'account', component: AccountComponent, canActivate: [authGuard] },
   { path: 'checkout', component: CheckoutPageComponent },
   { path: 'guest-orders', component: GuestOrderComponent },
+  { path: 'track-order', component: OrderTrackingComponent },
   { path: 'claim-guest-order', component: ClaimGuestOrderComponent },
   { path: 'addresses', component: ShippingAddressesComponent, canActivate: [authGuard] },
   { path: 'wishlist', component: WishlistComponent, canActivate: [authGuard] },

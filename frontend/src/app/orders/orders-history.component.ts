@@ -115,6 +115,10 @@ import { BuyAgainComponent } from './buy-again.component';
               }
             </td>
             <td>
+              <a [routerLink]="['/track-order']" [queryParams]="{ orderNumber: order.orderNumber }">
+                Tracking dashboard
+              </a>
+              <br />
               @if (order.carrier && order.trackingNumber) {
                 {{ order.carrier }}<br />
                 Tracking: {{ order.trackingNumber }}
