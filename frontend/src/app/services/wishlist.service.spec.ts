@@ -31,6 +31,7 @@ describe('WishlistService', () => {
       id: 7,
       name: 'Default',
       defaultRegistry: true,
+      owner: true,
       shareActive: false,
       closed: false,
       eventName: null,
@@ -39,6 +40,8 @@ describe('WishlistService', () => {
       eventReminderEnabled: true,
       eventReminderDaysBefore: 7,
     }]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/collaborator-invitations`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries/7/collaborators`).flush([]);
     http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=7`).flush([]);
     http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=7`).flush({
       active: false,
@@ -450,6 +453,7 @@ describe('WishlistService', () => {
         id: 7,
         name: 'Default',
         defaultRegistry: true,
+        owner: true,
         shareActive: false,
         closed: false,
         eventName: null,
@@ -462,6 +466,7 @@ describe('WishlistService', () => {
         id: 8,
         name: 'Birthday',
         defaultRegistry: false,
+        owner: true,
         shareActive: false,
         closed: false,
         eventName: null,
@@ -472,6 +477,8 @@ describe('WishlistService', () => {
       },
     ];
     http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush(registries);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/collaborator-invitations`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries/7/collaborators`).flush([]);
     http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=7`).flush([]);
     http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=7`).flush({
       active: false,
@@ -485,6 +492,8 @@ describe('WishlistService', () => {
 
     wishlist.selectRegistry(8);
     http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush(registries);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/collaborator-invitations`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries/8/collaborators`).flush([]);
     http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=8`).flush([]);
     http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=8`).flush({
       active: false,
@@ -520,5 +529,50 @@ describe('WishlistService', () => {
       giftCategory: null,
       addedAt: '2026-12-24T00:00:00Z',
     });
+  });
+
+  it('invites a co-manager to the selected registry and adds the pending invitation', () => {
+    const wishlist = TestBed.inject(WishlistService);
+    TestBed.flushEffects();
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush([{
+      id: 7,
+      name: 'Birthday',
+      defaultRegistry: true,
+      owner: true,
+      shareActive: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    }]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/collaborator-invitations`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries/7/collaborators`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=7`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=7`).flush({
+      active: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    });
+
+    wishlist.inviteCollaborator('friend@example.com').subscribe();
+    http.expectOne({
+      method: 'POST',
+      url: `${environment.apiBaseUrl}/wishlist/registries/7/collaborators`,
+    }).flush({
+      userId: 19,
+      email: 'friend@example.com',
+      displayName: 'Friend',
+      status: 'PENDING',
+      invitedAt: '2026-12-24T00:00:00Z',
+      acceptedAt: null,
+    });
+    expect(wishlist.collaborators()).toHaveLength(1);
+    expect(wishlist.collaborators()[0].status).toBe('PENDING');
   });
 });

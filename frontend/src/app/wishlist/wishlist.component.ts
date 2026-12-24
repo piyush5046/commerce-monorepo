@@ -9,6 +9,33 @@ import { WishlistService } from '../services/wishlist.service';
   imports: [MoneyPipe, RouterLink],
   template: `
     <h2>Wishlist</h2>
+    @if (wishlist.pendingInvitations().length > 0) {
+      <section aria-label="Registry invitations">
+        <h3>Gift registry invitations</h3>
+        @for (invitation of wishlist.pendingInvitations(); track invitation.id) {
+          <article>
+            <p>
+              {{ invitation.ownerName }} invited you to co-manage
+              <strong>{{ invitation.registryName }}</strong>.
+            </p>
+            <button
+              type="button"
+              [disabled]="pendingInvitationId() === invitation.id"
+              (click)="acceptInvitation(invitation.id)"
+            >
+              Accept
+            </button>
+            <button
+              type="button"
+              [disabled]="pendingInvitationId() === invitation.id"
+              (click)="declineInvitation(invitation.id)"
+            >
+              Decline
+            </button>
+          </article>
+        }
+      </section>
+    }
     <section aria-label="Gift registries">
       <label>
         Current registry
@@ -20,7 +47,7 @@ import { WishlistService } from '../services/wishlist.service';
         >
           @for (registry of wishlist.registries(); track registry.id) {
             <option [value]="registry.id">
-              {{ registry.name }}{{ registry.defaultRegistry ? ' (default)' : '' }}
+              {{ registry.name }}{{ registry.owner && registry.defaultRegistry ? ' (default)' : '' }}
             </option>
           }
         </select>
@@ -84,8 +111,10 @@ import { WishlistService } from '../services/wishlist.service';
             <th>Product</th>
             <th>Price</th>
             <th>Availability</th>
-            <th>Back-in-stock alert</th>
-            <th>Price-drop alert</th>
+            @if (selectedRegistryOwner()) {
+              <th>Back-in-stock alert</th>
+              <th>Price-drop alert</th>
+            }
             <th>Gift registry</th>
             <th></th>
           </tr>
@@ -102,41 +131,43 @@ import { WishlistService } from '../services/wishlist.service';
                   Out of stock
                 }
               </td>
-              <td>
-                @if (item.stockQuantity === 0) {
+              @if (selectedRegistryOwner()) {
+                <td>
+                  @if (item.stockQuantity === 0) {
+                    <button
+                      type="button"
+                      [disabled]="pendingProductId() === item.productId"
+                      (click)="toggleAlert(item.productId, item.notifyWhenAvailable)"
+                    >
+                      {{
+                        pendingProductId() === item.productId
+                          ? 'Saving...'
+                          : item.notifyWhenAvailable
+                            ? 'Cancel alert'
+                            : 'Notify me'
+                      }}
+                    </button>
+                  } @else {
+                    Not needed
+                  }
+                </td>
+                <td>
                   <button
                     type="button"
                     [disabled]="pendingProductId() === item.productId"
-                    (click)="toggleAlert(item.productId, item.notifyWhenAvailable)"
+                    (click)="togglePriceDropAlert(item.productId, item.notifyOnPriceDrop)"
                   >
                     {{
                       pendingProductId() === item.productId
                         ? 'Saving...'
-                        : item.notifyWhenAvailable
-                          ? 'Cancel alert'
-                          : 'Notify me'
+                        : item.notifyOnPriceDrop
+                          ? 'Cancel price alert'
+                          : 'Notify on price drop'
                     }}
                   </button>
-                } @else {
-                  Not needed
-                }
-              </td>
-              <td>
-                <button
-                  type="button"
-                  [disabled]="pendingProductId() === item.productId"
-                  (click)="togglePriceDropAlert(item.productId, item.notifyOnPriceDrop)"
-                >
-                  {{
-                    pendingProductId() === item.productId
-                      ? 'Saving...'
-                      : item.notifyOnPriceDrop
-                        ? 'Cancel price alert'
-                        : 'Notify on price drop'
-                  }}
-                </button>
-                <small>Tracks the default price. Re-arming uses the current price.</small>
-              </td>
+                  <small>Tracks the default price. Re-arming uses the current price.</small>
+                </td>
+              }
               <td>
                 <label>
                   Gift priority
@@ -270,6 +301,40 @@ import { WishlistService } from '../services/wishlist.service';
     }
     <section aria-label="Share wishlist">
       <h3>Share your wishlist</h3>
+      @if (selectedRegistryOwner()) {
+        <fieldset>
+          <legend>Co-managers</legend>
+          <p>Co-managers can edit this registry, its event details, and its sharing settings.</p>
+          <label>
+            Invite an existing account by email
+            <input #collaboratorEmail type="email" autocomplete="email" />
+          </label>
+          <button
+            type="button"
+            [disabled]="collaboratorPending() || !collaboratorEmail.value.trim()"
+            (click)="inviteCollaborator(collaboratorEmail.value)"
+          >
+            {{ collaboratorPending() ? 'Sending invitation...' : 'Invite co-manager' }}
+          </button>
+          @for (collaborator of wishlist.collaborators(); track collaborator.userId) {
+            <article>
+              <p>
+                {{ collaborator.displayName || collaborator.email }}
+                ({{ collaborator.status === 'PENDING' ? 'Invitation pending' : 'Co-manager' }})
+              </p>
+              <button
+                type="button"
+                [disabled]="pendingCollaboratorId() === collaborator.userId"
+                (click)="revokeCollaborator(collaborator.userId)"
+              >
+                {{ collaborator.status === 'PENDING' ? 'Cancel invitation' : 'Remove co-manager' }}
+              </button>
+            </article>
+          } @empty {
+            <p>No co-managers yet.</p>
+          }
+        </fieldset>
+      }
       <p>Anyone with the link can view the current products and prices. Your account details stay private.</p>
       <fieldset>
         <legend>Gift registry event details</legend>
@@ -404,7 +469,15 @@ export class WishlistComponent {
   readonly sharePending = signal(false);
   readonly eventPending = signal(false);
   readonly registryPending = signal(false);
+  readonly pendingInvitationId = signal<number | null>(null);
+  readonly pendingCollaboratorId = signal<number | null>(null);
+  readonly collaboratorPending = signal(false);
   readonly shareUrl = signal<string | null>(null);
+  readonly selectedRegistryOwner = computed(() =>
+    this.wishlist.registries().find(
+      (registry) => registry.id === this.wishlist.selectedRegistryId(),
+    )?.owner ?? false,
+  );
 
   constructor() {
     const rawRegistryId = inject(ActivatedRoute).snapshot.queryParamMap.get('registryId');
@@ -482,6 +555,38 @@ export class WishlistComponent {
     this.wishlist.createRegistry(name.trim()).subscribe({
       next: () => this.registryPending.set(false),
       error: () => this.registryPending.set(false),
+    });
+  }
+
+  acceptInvitation(invitationId: number): void {
+    this.pendingInvitationId.set(invitationId);
+    this.wishlist.acceptInvitation(invitationId).subscribe({
+      next: () => this.pendingInvitationId.set(null),
+      error: () => this.pendingInvitationId.set(null),
+    });
+  }
+
+  declineInvitation(invitationId: number): void {
+    this.pendingInvitationId.set(invitationId);
+    this.wishlist.declineInvitation(invitationId).subscribe({
+      next: () => this.pendingInvitationId.set(null),
+      error: () => this.pendingInvitationId.set(null),
+    });
+  }
+
+  inviteCollaborator(email: string): void {
+    this.collaboratorPending.set(true);
+    this.wishlist.inviteCollaborator(email.trim()).subscribe({
+      next: () => this.collaboratorPending.set(false),
+      error: () => this.collaboratorPending.set(false),
+    });
+  }
+
+  revokeCollaborator(userId: number): void {
+    this.pendingCollaboratorId.set(userId);
+    this.wishlist.revokeCollaborator(userId).subscribe({
+      next: () => this.pendingCollaboratorId.set(null),
+      error: () => this.pendingCollaboratorId.set(null),
     });
   }
 

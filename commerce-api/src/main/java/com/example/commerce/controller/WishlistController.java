@@ -14,7 +14,11 @@ import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
 import com.example.commerce.dto.WishlistRegistryDTO;
 import com.example.commerce.dto.WishlistRegistryCreateRequestDTO;
+import com.example.commerce.dto.WishlistRegistryCollaboratorDTO;
+import com.example.commerce.dto.WishlistRegistryInvitationDTO;
+import com.example.commerce.dto.WishlistRegistryInviteRequestDTO;
 import com.example.commerce.service.WishlistService;
+import com.example.commerce.service.WishlistRegistryCollaboratorService;
 import com.example.commerce.service.WishlistShareService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -39,10 +43,16 @@ public class WishlistController {
 
     private final WishlistService wishlistService;
     private final WishlistShareService shareService;
+    private final WishlistRegistryCollaboratorService collaboratorService;
 
-    public WishlistController(WishlistService wishlistService, WishlistShareService shareService) {
+    public WishlistController(
+        WishlistService wishlistService,
+        WishlistShareService shareService,
+        WishlistRegistryCollaboratorService collaboratorService
+    ) {
         this.wishlistService = wishlistService;
         this.shareService = shareService;
+        this.collaboratorService = collaboratorService;
     }
 
     @GetMapping("/registries")
@@ -56,6 +66,55 @@ public class WishlistController {
         Authentication auth
     ) {
         return shareService.createRegistry(auth, request);
+    }
+
+    @PostMapping("/registries/{registryId}/collaborators")
+    public WishlistRegistryCollaboratorDTO inviteCollaborator(
+        @PathVariable Long registryId,
+        @Valid @RequestBody WishlistRegistryInviteRequestDTO request,
+        Authentication auth
+    ) {
+        return collaboratorService.invite(auth, registryId, request);
+    }
+
+    @GetMapping("/registries/{registryId}/collaborators")
+    public List<WishlistRegistryCollaboratorDTO> getCollaborators(
+        @PathVariable Long registryId,
+        Authentication auth
+    ) {
+        return collaboratorService.getCollaborators(auth, registryId);
+    }
+
+    @DeleteMapping("/registries/{registryId}/collaborators/{userId}")
+    public ResponseEntity<Void> revokeCollaborator(
+        @PathVariable Long registryId,
+        @PathVariable Long userId,
+        Authentication auth
+    ) {
+        collaboratorService.revoke(auth, registryId, userId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/collaborator-invitations")
+    public List<WishlistRegistryInvitationDTO> getCollaboratorInvitations(Authentication auth) {
+        return collaboratorService.getPendingInvitations(auth);
+    }
+
+    @PostMapping("/collaborator-invitations/{invitationId}/accept")
+    public WishlistRegistryDTO acceptCollaboratorInvitation(
+        @PathVariable Long invitationId,
+        Authentication auth
+    ) {
+        return collaboratorService.acceptInvitation(auth, invitationId);
+    }
+
+    @PostMapping("/collaborator-invitations/{invitationId}/decline")
+    public ResponseEntity<Void> declineCollaboratorInvitation(
+        @PathVariable Long invitationId,
+        Authentication auth
+    ) {
+        collaboratorService.declineInvitation(auth, invitationId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping

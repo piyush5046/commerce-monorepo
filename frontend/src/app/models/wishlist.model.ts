@@ -34,6 +34,7 @@ export interface WishlistRegistry {
   id: number;
   name: string;
   defaultRegistry: boolean;
+  owner: boolean;
   shareActive: boolean;
   closed: boolean;
   eventName: string | null;
@@ -41,6 +42,23 @@ export interface WishlistRegistry {
   eventNote: string | null;
   eventReminderEnabled: boolean;
   eventReminderDaysBefore: number;
+}
+
+export interface WishlistRegistryInvitation {
+  id: number;
+  registryId: number;
+  registryName: string;
+  ownerName: string;
+  invitedAt: string;
+}
+
+export interface WishlistRegistryCollaborator {
+  userId: number;
+  email: string;
+  displayName: string | null;
+  status: 'PENDING' | 'ACCEPTED';
+  invitedAt: string;
+  acceptedAt: string | null;
 }
 
 export interface WishlistShareToken {

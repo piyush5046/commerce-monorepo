@@ -100,6 +100,8 @@ describe('WishlistComponent', () => {
           useValue: {
             items,
             registries: signal([]),
+            pendingInvitations: signal([]),
+            collaborators: signal([]),
             selectedRegistryId: signal(null),
             errorMessage: signal(null),
             loading: signal(false),
@@ -156,6 +158,8 @@ describe('WishlistComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Purchased 1 of 4 desired gifts');
     expect(fixture.nativeElement.textContent).toContain('2 reserved and 3 not yet purchased');
     expect(fixture.nativeElement.textContent).toContain('Offline purchase reports (reporters are anonymous)');
+    expect(fixture.nativeElement.textContent).not.toContain('Back-in-stock alert');
+    expect(fixture.nativeElement.textContent).not.toContain('Price-drop alert');
 
     fixture.nativeElement
       .querySelector('[aria-label="Remove offline purchase report 1 for Gift"]')
