@@ -17,10 +17,7 @@ import java.time.LocalDate;
 @Entity
 @Table(
     name = "wishlist_share_links",
-    uniqueConstraints = {
-        @UniqueConstraint(name = "uq_wishlist_share_user", columnNames = "user_id"),
-        @UniqueConstraint(name = "uq_wishlist_share_token_hash", columnNames = "token_hash")
-    }
+    uniqueConstraints = @UniqueConstraint(name = "uq_wishlist_share_token_hash", columnNames = "token_hash")
 )
 public class WishlistShareLink {
 
@@ -31,6 +28,12 @@ public class WishlistShareLink {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
+
+    @Column(name = "registry_name", nullable = false, length = 80)
+    private String registryName = "My Registry";
+
+    @Column(name = "default_registry", nullable = false)
+    private boolean defaultRegistry;
 
     @Column(name = "token_hash", nullable = false, length = 64)
     private String tokenHash;
@@ -73,6 +76,10 @@ public class WishlistShareLink {
     public Long getId() { return id; }
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
+    public String getRegistryName() { return registryName; }
+    public void setRegistryName(String registryName) { this.registryName = registryName; }
+    public boolean isDefaultRegistry() { return defaultRegistry; }
+    public void setDefaultRegistry(boolean defaultRegistry) { this.defaultRegistry = defaultRegistry; }
     public String getTokenHash() { return tokenHash; }
     public void setTokenHash(String tokenHash) { this.tokenHash = tokenHash; }
     public boolean isActive() { return active; }

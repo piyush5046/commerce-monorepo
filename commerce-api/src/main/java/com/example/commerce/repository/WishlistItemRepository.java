@@ -14,20 +14,22 @@ public interface WishlistItemRepository extends JpaRepository<WishlistItem, Long
     @Query("""
         select coalesce(sum(item.desiredGiftQuantity), 0)
         from WishlistItem item
-        where item.user.id = :userId
+        where item.registry.id = :registryId
         """)
-    Long sumDesiredGiftQuantityByUserId(@Param("userId") Long userId);
+    Long sumDesiredGiftQuantityByRegistryId(@Param("registryId") Long registryId);
 
-    List<WishlistItem> findAllByUserIdOrderByCreatedAtDesc(Long userId);
-    Optional<WishlistItem> findByUserIdAndProductId(Long userId, Long productId);
+    List<WishlistItem> findAllByRegistryIdOrderByCreatedAtDesc(Long registryId);
+    Optional<WishlistItem> findByRegistryIdAndProductId(Long registryId, Long productId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select item from WishlistItem item
-        where item.user.id = :userId and item.product.id = :productId
+        where item.registry.id = :registryId and item.product.id = :productId
         """)
-    Optional<WishlistItem> findByUserIdAndProductIdForUpdate(
-        @Param("userId") Long userId,
+    Optional<WishlistItem> findByRegistryIdAndProductIdForUpdate(
+        @Param("registryId") Long registryId,
         @Param("productId") Long productId
     );
-    void deleteByUserIdAndProductId(Long userId, Long productId);
+    void deleteByRegistryIdAndProductId(Long registryId, Long productId);
+    boolean existsByUserIdAndProductId(Long userId, Long productId);
+
 }

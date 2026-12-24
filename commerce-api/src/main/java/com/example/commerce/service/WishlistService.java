@@ -13,15 +13,18 @@ import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.User;
 import com.example.commerce.entity.WishlistGiftReservation;
 import com.example.commerce.entity.WishlistItem;
+import com.example.commerce.entity.WishlistShareLink;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.WishlistItemRepository;
+import com.example.commerce.repository.WishlistShareLinkRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -40,6 +43,7 @@ public class WishlistService {
     private final UserRepository userRepository;
     private final PriceDropAlertService priceDropAlertService;
     private final WishlistGiftReservationRepository giftReservationRepository;
+    private final WishlistShareLinkRepository shareRepository;
 
     public WishlistService(
         WishlistItemRepository wishlistRepository,
@@ -47,7 +51,8 @@ public class WishlistService {
         ProductRepository productRepository,
         UserRepository userRepository,
         PriceDropAlertService priceDropAlertService,
-        WishlistGiftReservationRepository giftReservationRepository
+        WishlistGiftReservationRepository giftReservationRepository,
+        WishlistShareLinkRepository shareRepository
     ) {
         this.wishlistRepository = wishlistRepository;
         this.alertRepository = alertRepository;
@@ -55,15 +60,18 @@ public class WishlistService {
         this.userRepository = userRepository;
         this.priceDropAlertService = priceDropAlertService;
         this.giftReservationRepository = giftReservationRepository;
+        this.shareRepository = shareRepository;
     }
 
-    public List<WishlistItemResponseDTO> getWishlist(Authentication auth) {
+    public List<WishlistItemResponseDTO> getWishlist(Authentication auth, Long registryId) {
         User user = resolveUser(auth);
-        List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        WishlistShareLink registry = findRegistry(user.getId(), registryId);
+        if (registry == null) return List.of();
+        List<WishlistItem> items = wishlistRepository.findAllByRegistryIdOrderByCreatedAtDesc(registry.getId());
         Set<Long> activeAlerts = Set.copyOf(alertRepository.findActiveProductIdsByUserId(user.getId()));
         Set<Long> activePriceAlerts = Set.copyOf(priceDropAlertService.activeProductIds(user.getId()));
         Map<Long, int[]> giftQuantities = giftReservationRepository
-            .findActiveQuantitiesByUserId(user.getId()).stream()
+            .findActiveProductQuantitiesByShareLinkId(registry.getId()).stream()
             .collect(Collectors.toMap(
                 row -> (Long) row[0],
                 row -> new int[] {
@@ -72,7 +80,7 @@ public class WishlistService {
                 }
             ));
         Map<Long, List<WishlistGiftPurchaseReportDTO>> purchaseReports = giftReservationRepository
-            .findActivePurchasedElsewhereByUserId(user.getId()).stream()
+            .findActivePurchasedElsewhereByRegistryId(registry.getId()).stream()
             .collect(Collectors.groupingBy(
                 report -> report.getWishlistItem().getProduct().getId(),
                 Collectors.mapping(this::toPurchaseReport, Collectors.toList())
@@ -93,13 +101,15 @@ public class WishlistService {
     }
 
     @Transactional
-    public WishlistItemResponseDTO addProduct(Authentication auth, Long productId) {
+    public WishlistItemResponseDTO addProduct(Authentication auth, Long productId, Long registryId) {
         User user = resolveUser(auth);
         Product product = findProductOrThrow(productId);
-        WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId)
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
+        WishlistItem item = wishlistRepository.findByRegistryIdAndProductId(registry.getId(), productId)
             .orElseGet(() -> {
                 WishlistItem newItem = new WishlistItem();
                 newItem.setUser(user);
+                newItem.setRegistry(registry);
                 newItem.setProduct(product);
                 return wishlistRepository.save(newItem);
             });
@@ -110,16 +120,17 @@ public class WishlistService {
             item,
             notify,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
     @Transactional
-    public void removeProduct(Authentication auth, Long productId) {
+    public void removeProduct(Authentication auth, Long productId, Long registryId) {
         User user = resolveUser(auth);
-        wishlistRepository.findByUserIdAndProductIdForUpdate(user.getId(), productId);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
+        wishlistRepository.findByRegistryIdAndProductIdForUpdate(registry.getId(), productId);
         List<WishlistGiftReservation> reservations =
-            giftReservationRepository.findAllByUserIdAndProductId(user.getId(), productId);
+            giftReservationRepository.findAllByRegistryIdAndProductId(registry.getId(), productId);
         if (reservations.stream().anyMatch(reservation ->
             reservation.getOrderId() != null || reservation.isPurchased())) {
             throw new ResponseStatusException(
@@ -129,24 +140,31 @@ public class WishlistService {
         }
         giftReservationRepository.deleteAll(reservations);
         giftReservationRepository.flush();
-        alertRepository.findByUserIdAndProductId(user.getId(), productId).ifPresent(subscription -> {
-            subscription.setActive(false);
-            alertRepository.save(subscription);
-        });
-        priceDropAlertService.cancelAlert(user.getId(), productId);
-        wishlistRepository.deleteByUserIdAndProductId(user.getId(), productId);
+        wishlistRepository.deleteByRegistryIdAndProductId(registry.getId(), productId);
+        if (!wishlistRepository.existsByUserIdAndProductId(user.getId(), productId)) {
+            alertRepository.findByUserIdAndProductId(user.getId(), productId).ifPresent(subscription -> {
+                subscription.setActive(false);
+                alertRepository.save(subscription);
+            });
+            priceDropAlertService.cancelAlert(user.getId(), productId);
+        }
     }
 
     @Transactional
-    public WishlistItemResponseDTO clearGiftReservation(Authentication auth, Long productId) {
+    public WishlistItemResponseDTO clearGiftReservation(
+        Authentication auth,
+        Long productId,
+        Long registryId
+    ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(registry.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
         List<WishlistGiftReservation> reservations =
-            giftReservationRepository.findActiveByUserIdAndProductIdForUpdate(user.getId(), productId);
+            giftReservationRepository.findActiveByRegistryIdAndProductIdForUpdate(registry.getId(), productId);
         reservations.forEach(reservation -> reservation.setActive(false));
         giftReservationRepository.saveAll(reservations);
         boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
@@ -156,7 +174,7 @@ public class WishlistService {
             item,
             notifyStock,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
@@ -164,17 +182,19 @@ public class WishlistService {
     public WishlistItemResponseDTO removePurchasedElsewhereReport(
         Authentication auth,
         Long productId,
-        Long reportId
+        Long reportId,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(registry.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
         WishlistGiftReservation report = giftReservationRepository
-            .findActivePurchasedElsewhereByUserIdAndProductIdForUpdate(
-                user.getId(),
+            .findActivePurchasedElsewhereByRegistryIdAndProductIdForUpdate(
+                registry.getId(),
                 productId,
                 reportId
             )
@@ -188,7 +208,7 @@ public class WishlistService {
             item,
             notifyStock,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
@@ -196,16 +216,18 @@ public class WishlistService {
     public WishlistItemResponseDTO setGiftQuantity(
         Authentication auth,
         Long productId,
-        WishlistGiftQuantityRequestDTO request
+        WishlistGiftQuantityRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(registry.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
-        int reservedQuantity = giftReservedQuantity(user.getId(), productId);
-        int purchasedQuantity = giftPurchasedQuantity(user.getId(), productId);
+        int reservedQuantity = giftReservedQuantity(registry.getId(), productId);
+        int purchasedQuantity = giftPurchasedQuantity(registry.getId(), productId);
         if (request.desiredQuantity() < reservedQuantity + purchasedQuantity) {
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
@@ -229,11 +251,13 @@ public class WishlistService {
     public WishlistItemResponseDTO setPriority(
         Authentication auth,
         Long productId,
-        WishlistPriorityRequestDTO request
+        WishlistPriorityRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(registry.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
@@ -246,7 +270,7 @@ public class WishlistService {
             item,
             notifyStock,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
@@ -254,11 +278,13 @@ public class WishlistService {
     public WishlistItemResponseDTO setGiftNote(
         Authentication auth,
         Long productId,
-        WishlistGiftNoteRequestDTO request
+        WishlistGiftNoteRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(registry.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
@@ -272,7 +298,7 @@ public class WishlistService {
             item,
             notifyStock,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
@@ -280,11 +306,13 @@ public class WishlistService {
     public WishlistItemResponseDTO setGiftCategory(
         Authentication auth,
         Long productId,
-        WishlistGiftCategoryRequestDTO request
+        WishlistGiftCategoryRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         WishlistItem item = wishlistRepository
-            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .findByRegistryIdAndProductIdForUpdate(registry.getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
@@ -300,7 +328,7 @@ public class WishlistService {
             item,
             notifyStock,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
@@ -308,14 +336,16 @@ public class WishlistService {
     public WishlistItemResponseDTO setStockAlert(
         Authentication auth,
         Long productId,
-        StockAlertRequestDTO request
+        StockAlertRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         Product product = productRepository.findByIdForUpdate(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
         if (product.getParentProduct() != null) throw new ResourceNotFoundException("Product not found with id: " + productId);
 
-        WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId)
+        WishlistItem item = wishlistRepository.findByRegistryIdAndProductId(registry.getId(), productId)
             .orElse(null);
         if (Boolean.TRUE.equals(request.notifyWhenAvailable()) && (product.getStockQuantity() > 0
             || !productRepository.findAvailableVariantsForUpdate(productId).isEmpty())) {
@@ -327,6 +357,7 @@ public class WishlistService {
         if (item == null) {
             item = new WishlistItem();
             item.setUser(user);
+            item.setRegistry(registry);
             item.setProduct(product);
             item = wishlistRepository.save(item);
         }
@@ -354,7 +385,7 @@ public class WishlistService {
             item,
             notify,
             priceDropAlertService.isActive(user.getId(), productId),
-            giftReservedQuantity(user.getId(), productId)
+            giftReservedQuantity(registry.getId(), productId)
         );
     }
 
@@ -362,22 +393,26 @@ public class WishlistService {
     public WishlistItemResponseDTO setPriceDropAlert(
         Authentication auth,
         Long productId,
-        PriceDropAlertRequestDTO request
+        PriceDropAlertRequestDTO request,
+        Long registryId
     ) {
         User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         Product product = productRepository.findByIdForUpdate(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
         if (product.getParentProduct() != null) {
             throw new ResourceNotFoundException("Product not found with id: " + productId);
         }
 
-        WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId).orElse(null);
+        WishlistItem item = wishlistRepository.findByRegistryIdAndProductId(registry.getId(), productId)
+            .orElse(null);
         if (item == null && !Boolean.TRUE.equals(request.notifyOnPriceDrop())) {
             throw new ResourceNotFoundException("Wishlist item not found for product id: " + productId);
         }
         if (item == null) {
             item = new WishlistItem();
             item.setUser(user);
+            item.setRegistry(registry);
             item.setProduct(product);
             item = wishlistRepository.save(item);
         }
@@ -385,7 +420,7 @@ public class WishlistService {
             .map(StockAlertSubscription::isActive)
             .orElse(false);
         boolean notifyPrice = priceDropAlertService.setAlert(user, product, request.notifyOnPriceDrop());
-        return toResponse(item, notifyStock, notifyPrice, giftReservedQuantity(user.getId(), productId));
+        return toResponse(item, notifyStock, notifyPrice, giftReservedQuantity(registry.getId(), productId));
     }
 
     private Product findProductOrThrow(Long productId) {
@@ -406,7 +441,7 @@ public class WishlistService {
             notifyWhenAvailable,
             notifyOnPriceDrop,
             giftReservedQuantity,
-            giftPurchasedQuantity(item.getUser().getId(), item.getProduct().getId())
+            giftPurchasedQuantity(item.getRegistry().getId(), item.getProduct().getId())
         );
     }
 
@@ -420,8 +455,8 @@ public class WishlistService {
         List<Object[]> stats = productRepository.summarizeVariants(List.of(item.getProduct().getId()));
         long stock = stats.isEmpty() ? 0 : ((Number) stats.get(0)[2]).longValue();
         List<WishlistGiftPurchaseReportDTO> purchaseReports = giftReservationRepository
-            .findActivePurchasedElsewhereByUserIdAndProductId(
-                item.getUser().getId(),
+            .findActivePurchasedElsewhereByRegistryIdAndProductId(
+                item.getRegistry().getId(),
                 item.getProduct().getId()
             ).stream()
             .map(this::toPurchaseReport)
@@ -445,16 +480,46 @@ public class WishlistService {
         );
     }
 
-    private int giftReservedQuantity(Long userId, Long productId) {
+    private int giftReservedQuantity(Long registryId, Long productId) {
         return Math.toIntExact(
-            giftReservationRepository.sumActiveQuantityByUserIdAndProductId(userId, productId)
+            giftReservationRepository.sumActiveQuantityByRegistryIdAndProductId(registryId, productId)
         );
     }
 
-    private int giftPurchasedQuantity(Long userId, Long productId) {
+    private int giftPurchasedQuantity(Long registryId, Long productId) {
         return Math.toIntExact(
-            giftReservationRepository.sumPurchasedQuantityByUserIdAndProductId(userId, productId)
+            giftReservationRepository.sumPurchasedQuantityByRegistryIdAndProductId(registryId, productId)
         );
+    }
+
+    private WishlistShareLink findRegistry(Long userId, Long registryId) {
+        if (registryId == null) {
+            return shareRepository.findByUserIdAndDefaultRegistryTrue(userId).orElse(null);
+        }
+        return shareRepository.findByIdAndUserId(registryId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException("Gift registry not found."));
+    }
+
+    private WishlistShareLink resolveRegistryForUpdate(User user, Long registryId) {
+        if (registryId != null) {
+            return shareRepository.findByIdAndUserIdForUpdate(registryId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Gift registry not found."));
+        }
+        WishlistShareLink defaultRegistry = shareRepository.findDefaultByUserIdForUpdate(user.getId())
+            .orElse(null);
+        if (defaultRegistry != null) return defaultRegistry;
+        User lockedUser = userRepository.findByIdForUpdate(user.getId())
+            .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+        return shareRepository.findDefaultByUserIdForUpdate(lockedUser.getId())
+            .orElseGet(() -> {
+                WishlistShareLink registry = new WishlistShareLink();
+                registry.setUser(lockedUser);
+                registry.setRegistryName("My Registry");
+                registry.setDefaultRegistry(true);
+                registry.setActive(false);
+                registry.setTokenHash(GuestOrderService.hash(UUID.randomUUID().toString()));
+                return shareRepository.save(registry);
+            });
     }
 
     private int stockTotal(Product product, long variantStock) {

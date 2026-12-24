@@ -19,8 +19,8 @@ import java.time.Instant;
 @Table(
     name = "wishlist_items",
     uniqueConstraints = @UniqueConstraint(
-        name = "uq_wishlist_user_product",
-        columnNames = {"user_id", "product_id"}
+        name = "uq_wishlist_registry_product",
+        columnNames = {"registry_id", "product_id"}
     )
 )
 public class WishlistItem {
@@ -32,6 +32,10 @@ public class WishlistItem {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "registry_id", nullable = false)
+    private WishlistShareLink registry;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
@@ -61,6 +65,8 @@ public class WishlistItem {
     public Long getId() { return id; }
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
+    public WishlistShareLink getRegistry() { return registry; }
+    public void setRegistry(WishlistShareLink registry) { this.registry = registry; }
     public Product getProduct() { return product; }
     public void setProduct(Product product) { this.product = product; }
     public int getDesiredGiftQuantity() { return desiredGiftQuantity; }

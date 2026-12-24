@@ -99,6 +99,8 @@ describe('WishlistComponent', () => {
           provide: WishlistService,
           useValue: {
             items,
+            registries: signal([]),
+            selectedRegistryId: signal(null),
             errorMessage: signal(null),
             loading: signal(false),
             shareActive: signal(false),
@@ -110,6 +112,7 @@ describe('WishlistComponent', () => {
             registryEventNote: signal(null),
             registryEventReminderEnabled: signal(true),
             registryEventReminderDaysBefore: signal(7),
+            shareToken: signal(null),
             setGiftNote,
             setGiftCategory,
             removePurchasedElsewhereReport,

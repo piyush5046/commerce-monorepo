@@ -30,6 +30,19 @@ export interface WishlistShareStatus {
   eventReminderDaysBefore: number;
 }
 
+export interface WishlistRegistry {
+  id: number;
+  name: string;
+  defaultRegistry: boolean;
+  shareActive: boolean;
+  closed: boolean;
+  eventName: string | null;
+  eventDate: string | null;
+  eventNote: string | null;
+  eventReminderEnabled: boolean;
+  eventReminderDaysBefore: number;
+}
+
 export interface WishlistShareToken {
   token: string;
 }
