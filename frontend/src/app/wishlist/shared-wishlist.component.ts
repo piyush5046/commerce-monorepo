@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { interval } from 'rxjs';
@@ -47,8 +47,34 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
       <p role="alert">{{ errorMessage() }}</p>
       <button type="button" (click)="loadWishlist()">Retry</button>
     } @else {
+      @if (items().length > 0) {
+        <section aria-label="Gift registry display options">
+          <label>
+            Sort gifts
+            <select
+              #giftSort
+              aria-label="Sort registry gifts"
+              [value]="sortMode()"
+              (change)="setSortMode(giftSort.value)"
+            >
+              <option value="default">Original order</option>
+              <option value="priority">Priority: high to low</option>
+            </select>
+          </label>
+          <label>
+            <input
+              #remainingGiftToggle
+              type="checkbox"
+              aria-label="Show only gifts still needed"
+              [checked]="remainingOnly()"
+              (change)="remainingOnly.set(remainingGiftToggle.checked)"
+            />
+            Show only gifts still needed
+          </label>
+        </section>
+      }
       <ul>
-        @for (item of items(); track item.productId) {
+        @for (item of displayedItems(); track item.productId) {
           <li>
             @if (item.imageUrl) {
               <img [src]="item.imageUrl" [alt]="item.name" style="max-width:160px; max-height:160px;" />
@@ -148,7 +174,9 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
             }
           </li>
         } @empty {
-          <li>This wishlist is currently empty.</li>
+          <li>
+            {{ items().length === 0 ? 'This wishlist is currently empty.' : 'No gifts match the selected options.' }}
+          </li>
         }
       </ul>
     }
@@ -162,6 +190,25 @@ export class SharedWishlistComponent implements OnInit {
   private readonly giftRegistryCheckout = inject(GiftRegistryCheckoutService);
   readonly cart = inject(CartService);
   readonly items = signal<SharedWishlistItem[]>([]);
+  readonly sortMode = signal<'default' | 'priority'>('default');
+  readonly remainingOnly = signal(false);
+  readonly displayedItems = computed(() => {
+    let displayed = this.items();
+    if (this.remainingOnly()) {
+      displayed = displayed.filter((item) => item.giftRemainingQuantity > 0);
+    }
+    if (this.sortMode() === 'priority') {
+      const priorityOrder: Record<SharedWishlistItem['priority'], number> = {
+        HIGH: 0,
+        NORMAL: 1,
+        LOW: 2,
+      };
+      return [...displayed].sort((first, second) =>
+        priorityOrder[first.priority] - priorityOrder[second.priority],
+      );
+    }
+    return displayed;
+  });
   readonly loading = signal(true);
   readonly errorMessage = signal<string | null>(null);
   readonly pendingProductId = signal<number | null>(null);
@@ -309,6 +356,10 @@ export class SharedWishlistComponent implements OnInit {
     if (priority === 'HIGH') return 'High';
     if (priority === 'LOW') return 'Low';
     return 'Normal';
+  }
+
+  setSortMode(value: string): void {
+    if (value === 'default' || value === 'priority') this.sortMode.set(value);
   }
 
   cancelReservation(item: SharedWishlistItem, claim: WishlistGiftReservationToken): void {
