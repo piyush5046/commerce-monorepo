@@ -1,3 +1,5 @@
+CREATE INDEX idx_wishlist_share_user ON wishlist_share_links (user_id);
+
 ALTER TABLE wishlist_share_links DROP INDEX uq_wishlist_share_user;
 
 ALTER TABLE wishlist_share_links
