@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -100,6 +101,9 @@ public class WishlistShareService {
             link.setUser(user);
             link.setTokenHash(GuestOrderService.hash(newShareToken()));
             link.setActive(false);
+        }
+        if (!Objects.equals(link.getEventDate(), request.eventDate())) {
+            link.setEventReminderQueuedAt(null);
         }
         link.setEventName(normalizeOptionalText(request.eventName()));
         link.setEventDate(request.eventDate());
