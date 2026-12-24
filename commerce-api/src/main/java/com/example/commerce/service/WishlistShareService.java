@@ -2,6 +2,7 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.SharedWishlistItemDTO;
 import com.example.commerce.dto.SharedWishlistResponseDTO;
+import com.example.commerce.dto.WishlistGiftPurchaseTokenDTO;
 import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
 import com.example.commerce.dto.WishlistGiftReservationStatusDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
@@ -248,24 +249,7 @@ public class WishlistShareService {
             throw new IllegalArgumentException("Gift reservation quantity must be at least one.");
         }
         Instant now = Instant.now();
-        giftReservationRepository.expireUnorderedReservationsForProduct(
-            link.getUser().getId(),
-            productId,
-            now
-        );
-        int reservedQuantity = Math.toIntExact(
-            giftReservationRepository.sumActiveQuantityByUserIdAndProductId(
-                link.getUser().getId(),
-                productId
-            )
-        );
-        int purchasedQuantity = Math.toIntExact(
-            giftReservationRepository.sumPurchasedQuantityByUserIdAndProductId(
-                link.getUser().getId(),
-                productId
-            )
-        );
-        int remainingQuantity = item.getDesiredGiftQuantity() - reservedQuantity - purchasedQuantity;
+        int remainingQuantity = remainingGiftQuantity(link, productId, item, now);
         if (requestedQuantity > remainingQuantity) {
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
@@ -276,7 +260,7 @@ public class WishlistShareService {
         WishlistGiftReservation reservation = new WishlistGiftReservation();
         reservation.setShareLink(link);
         reservation.setWishlistItem(item);
-        String reservationToken = newReservationToken();
+        String reservationToken = newGiftClaimToken();
         reservation.setTokenHash(GuestOrderService.hash(reservationToken));
         reservation.setQuantity(requestedQuantity);
         reservation.setExpiresAt(now.plus(giftRegistrySettings.reservationHoldDuration()));
@@ -287,6 +271,46 @@ public class WishlistShareService {
             requestedQuantity,
             reservation.getExpiresAt()
         );
+    }
+
+    @Transactional
+    public WishlistGiftPurchaseTokenDTO markGiftPurchasedElsewhere(
+        String token,
+        Long productId,
+        WishlistGiftReservationRequestDTO request
+    ) {
+        WishlistShareLink link = shareRepository
+            .findActiveByTokenHashForUpdate(GuestOrderService.hash(token))
+            .orElseThrow(() -> new ResourceNotFoundException("Shared wishlist not found."));
+        if (link.isClosed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gift registry is closed.");
+        }
+        WishlistItem item = wishlistRepository
+            .findByUserIdAndProductIdForUpdate(link.getUser().getId(), productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
+        int requestedQuantity = request == null || request.quantity() == null ? 1 : request.quantity();
+        if (requestedQuantity < 1) {
+            throw new IllegalArgumentException("Gift purchase quantity must be at least one.");
+        }
+        Instant now = Instant.now();
+        int remainingQuantity = remainingGiftQuantity(link, productId, item, now);
+        if (requestedQuantity > remainingQuantity) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "The requested quantity exceeds the remaining gift quantity."
+            );
+        }
+
+        String purchaseToken = newGiftClaimToken();
+        WishlistGiftReservation purchase = new WishlistGiftReservation();
+        purchase.setShareLink(link);
+        purchase.setWishlistItem(item);
+        purchase.setTokenHash(GuestOrderService.hash(purchaseToken));
+        purchase.setQuantity(requestedQuantity);
+        purchase.setExpiresAt(now);
+        purchase.setPurchased(true);
+        giftReservationRepository.save(purchase);
+        return new WishlistGiftPurchaseTokenDTO(purchaseToken, requestedQuantity);
     }
 
     @Transactional
@@ -326,7 +350,48 @@ public class WishlistShareService {
         giftReservationRepository.save(reservation);
     }
 
-    private String newReservationToken() {
+    @Transactional
+    public void cancelGiftPurchasedElsewhere(String purchaseToken) {
+        WishlistGiftReservation purchase = giftReservationRepository
+            .findByTokenHashForUpdate(GuestOrderService.hash(purchaseToken))
+            .orElseThrow(() -> new ResourceNotFoundException("Gift purchase report not found."));
+        if (purchase.getOrderId() != null || !purchase.isPurchased()) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Only a purchase reported outside the app can be canceled."
+            );
+        }
+        purchase.setActive(false);
+        giftReservationRepository.save(purchase);
+    }
+
+    private int remainingGiftQuantity(
+        WishlistShareLink link,
+        Long productId,
+        WishlistItem item,
+        Instant now
+    ) {
+        giftReservationRepository.expireUnorderedReservationsForProduct(
+            link.getUser().getId(),
+            productId,
+            now
+        );
+        int reservedQuantity = Math.toIntExact(
+            giftReservationRepository.sumActiveQuantityByUserIdAndProductId(
+                link.getUser().getId(),
+                productId
+            )
+        );
+        int purchasedQuantity = Math.toIntExact(
+            giftReservationRepository.sumPurchasedQuantityByUserIdAndProductId(
+                link.getUser().getId(),
+                productId
+            )
+        );
+        return item.getDesiredGiftQuantity() - reservedQuantity - purchasedQuantity;
+    }
+
+    private String newGiftClaimToken() {
         byte[] random = new byte[32];
         SECURE_RANDOM.nextBytes(random);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(random);

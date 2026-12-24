@@ -6,10 +6,15 @@ import { interval } from 'rxjs';
 import { MoneyPipe } from '../services/money.pipe';
 import { CartService } from '../services/cart.service';
 import { WishlistService } from '../services/wishlist.service';
-import { SharedWishlistItem, WishlistGiftReservationToken } from '../models/wishlist.model';
+import {
+  SharedWishlistItem,
+  WishlistGiftPurchaseToken,
+  WishlistGiftReservationToken,
+} from '../models/wishlist.model';
 import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
+const PURCHASED_ELSEWHERE_STORAGE_KEY = 'commerce_gift_purchased_elsewhere_v1_';
 
 @Component({
   selector: 'app-shared-wishlist',
@@ -175,8 +180,23 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
                 }
               </div>
             }
+            @for (
+              purchase of purchasedElsewhereClaims()[item.productId] ?? [];
+              track purchase.token
+            ) {
+              <div>
+                <p>You marked {{ purchase.quantity }} as purchased elsewhere.</p>
+                <button
+                  type="button"
+                  [disabled]="pendingProductId() === item.productId"
+                  (click)="cancelGiftPurchasedElsewhere(item, purchase)"
+                >
+                  Undo purchased-elsewhere report ({{ purchase.quantity }})
+                </button>
+              </div>
+            }
             @if (registryClosed()) {
-              <p>New reservations are disabled for this closed registry.</p>
+              <p>New reservations and purchase reports are disabled for this closed registry.</p>
             } @else if (item.giftRemainingQuantity > 0) {
               <label>
                 Quantity to reserve
@@ -194,6 +214,29 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
                 (click)="reserveGift(item, claimQuantity.valueAsNumber)"
               >
                 {{ pendingProductId() === item.productId ? 'Saving...' : 'Reserve selected quantity' }}
+              </button>
+              <label>
+                Quantity purchased elsewhere
+                <input
+                  #purchasedElsewhereQuantity
+                  type="number"
+                  min="1"
+                  [max]="item.giftRemainingQuantity"
+                  [value]="1"
+                  aria-label="Quantity purchased elsewhere"
+                />
+              </label>
+              <button
+                type="button"
+                [disabled]="pendingProductId() === item.productId"
+                (click)="markGiftPurchasedElsewhere(
+                  item,
+                  purchasedElsewhereQuantity.valueAsNumber
+                )"
+              >
+                {{ pendingProductId() === item.productId
+                  ? 'Saving...'
+                  : 'Mark as purchased elsewhere' }}
               </button>
             } @else {
               <p>All requested gifts are reserved or purchased.</p>
@@ -303,6 +346,7 @@ export class SharedWishlistComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly pendingProductId = signal<number | null>(null);
   readonly reservationClaims = signal<Record<number, WishlistGiftReservationToken[]>>({});
+  readonly purchasedElsewhereClaims = signal<Record<number, WishlistGiftPurchaseToken[]>>({});
   readonly expiredReservationCounts = signal<Record<number, number>>({});
   readonly eventName = signal<string | null>(null);
   readonly eventDate = signal<string | null>(null);
@@ -329,6 +373,7 @@ export class SharedWishlistComponent implements OnInit {
     this.currentShareToken = token;
     this.pendingProductId.set(null);
     this.reservationClaims.set({});
+    this.purchasedElsewhereClaims.set({});
     this.eventName.set(null);
     this.eventDate.set(null);
     this.eventNote.set(null);
@@ -350,11 +395,15 @@ export class SharedWishlistComponent implements OnInit {
         this.eventNote.set(response.eventNote);
         this.registryClosed.set(response.closed);
         const reservationClaims: Record<number, WishlistGiftReservationToken[]> = {};
+        const purchasedElsewhereClaims: Record<number, WishlistGiftPurchaseToken[]> = {};
         for (const item of response.items) {
           const claims = this.readReservationClaims(token, item.productId);
           if (claims.length) reservationClaims[item.productId] = claims;
+          const purchases = this.readPurchasedElsewhereClaims(token, item.productId);
+          if (purchases.length) purchasedElsewhereClaims[item.productId] = purchases;
         }
         this.reservationClaims.set(reservationClaims);
+        this.purchasedElsewhereClaims.set(purchasedElsewhereClaims);
         this.loading.set(false);
         this.pruneExpiredReservationClaims();
         this.resolveLegacyReservationExpirations(token, response.items, generation);
@@ -445,6 +494,45 @@ export class SharedWishlistComponent implements OnInit {
     });
   }
 
+  markGiftPurchasedElsewhere(item: SharedWishlistItem, quantity: number): void {
+    const shareToken = this.currentShareToken;
+    if (!shareToken) return;
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      this.errorMessage.set('Enter a whole number of gifts purchased elsewhere.');
+      return;
+    }
+    if (quantity > item.giftRemainingQuantity) {
+      this.errorMessage.set('That quantity is no longer available. Refresh the wishlist and try again.');
+      return;
+    }
+    this.errorMessage.set(null);
+    this.pendingProductId.set(item.productId);
+    this.wishlist.markGiftPurchasedElsewhere(shareToken, item.productId, quantity).subscribe({
+      next: (purchase) => {
+        sessionStorage.setItem(
+          this.purchasedElsewhereStorageKey(shareToken, item.productId, purchase.token),
+          String(purchase.quantity),
+        );
+        if (this.currentShareToken !== shareToken) return;
+        this.purchasedElsewhereClaims.update((claims) => ({
+          ...claims,
+          [item.productId]: [...(claims[item.productId] ?? []), purchase],
+        }));
+        this.pendingProductId.set(null);
+        this.loadWishlist();
+      },
+      error: (error: unknown) => {
+        if (this.currentShareToken !== shareToken) return;
+        this.pendingProductId.set(null);
+        if (this.errorStatus(error) === 409) {
+          this.loadWishlist();
+        } else {
+          this.errorMessage.set('Could not update this gift as purchased elsewhere. Please try again.');
+        }
+      },
+    });
+  }
+
   priorityLabel(priority: SharedWishlistItem['priority']): string {
     if (priority === 'HIGH') return 'High';
     if (priority === 'LOW') return 'Low';
@@ -498,6 +586,36 @@ export class SharedWishlistComponent implements OnInit {
     });
   }
 
+  cancelGiftPurchasedElsewhere(item: SharedWishlistItem, purchase: WishlistGiftPurchaseToken): void {
+    const shareToken = this.currentShareToken;
+    if (!shareToken) return;
+    this.pendingProductId.set(item.productId);
+    this.wishlist.cancelGiftPurchasedElsewhere(purchase.token).subscribe({
+      next: () => {
+        sessionStorage.removeItem(
+          this.purchasedElsewhereStorageKey(shareToken, item.productId, purchase.token),
+        );
+        if (this.currentShareToken !== shareToken) return;
+        this.removePurchasedElsewhereClaimFromState(item.productId, purchase.token);
+        this.pendingProductId.set(null);
+        this.loadWishlist();
+      },
+      error: (error: unknown) => {
+        if (this.currentShareToken !== shareToken) return;
+        this.pendingProductId.set(null);
+        if (this.errorStatus(error) === 404) {
+          sessionStorage.removeItem(
+            this.purchasedElsewhereStorageKey(shareToken, item.productId, purchase.token),
+          );
+          this.removePurchasedElsewhereClaimFromState(item.productId, purchase.token);
+          this.loadWishlist();
+        } else {
+          this.errorMessage.set('Could not undo this purchased-elsewhere report. Please try again.');
+        }
+      },
+    });
+  }
+
   private reservationStoragePrefix(shareToken: string, productId: number): string {
     return `${RESERVATION_STORAGE_KEY}${shareToken}_${productId}_`;
   }
@@ -508,6 +626,34 @@ export class SharedWishlistComponent implements OnInit {
     reservationToken: string,
   ): string {
     return `${this.reservationStoragePrefix(shareToken, productId)}${reservationToken}`;
+  }
+
+  private purchasedElsewhereStoragePrefix(shareToken: string, productId: number): string {
+    return `${PURCHASED_ELSEWHERE_STORAGE_KEY}${shareToken}_${productId}_`;
+  }
+
+  private purchasedElsewhereStorageKey(
+    shareToken: string,
+    productId: number,
+    purchaseToken: string,
+  ): string {
+    return `${this.purchasedElsewhereStoragePrefix(shareToken, productId)}${purchaseToken}`;
+  }
+
+  private readPurchasedElsewhereClaims(
+    shareToken: string,
+    productId: number,
+  ): WishlistGiftPurchaseToken[] {
+    const prefix = this.purchasedElsewhereStoragePrefix(shareToken, productId);
+    const claims: WishlistGiftPurchaseToken[] = [];
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      const quantity = Number(sessionStorage.getItem(key));
+      if (!Number.isSafeInteger(quantity) || quantity < 1) continue;
+      claims.push({ token: key.slice(prefix.length), quantity });
+    }
+    return claims;
   }
 
   private readReservationClaims(
@@ -640,6 +786,18 @@ export class SharedWishlistComponent implements OnInit {
 
   private removeClaimFromState(productId: number, token: string): void {
     this.reservationClaims.update((claims) => {
+      const retained = (claims[productId] ?? []).filter((claim) => claim.token !== token);
+      if (!retained.length) {
+        const remainingClaims = { ...claims };
+        delete remainingClaims[productId];
+        return remainingClaims;
+      }
+      return { ...claims, [productId]: retained };
+    });
+  }
+
+  private removePurchasedElsewhereClaimFromState(productId: number, token: string): void {
+    this.purchasedElsewhereClaims.update((claims) => {
       const retained = (claims[productId] ?? []).filter((claim) => claim.token !== token);
       if (!retained.length) {
         const remainingClaims = { ...claims };

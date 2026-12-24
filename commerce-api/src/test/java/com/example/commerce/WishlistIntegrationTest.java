@@ -677,6 +677,75 @@ class WishlistIntegrationTest {
     }
 
     @Test
+    void guestsCanReportAndUndoGiftPurchasesMadeElsewhere() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(3);
+        String customerToken = bearer(customer.token());
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":3}"))
+            .andExpect(status().isOk());
+        MvcResult shareResult = mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String shareToken = objectMapper.readTree(shareResult.getResponse().getContentAsString())
+            .get("token").asText();
+
+        MvcResult purchaseResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
+                shareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", containsString("no-store")))
+            .andExpect(jsonPath("$.quantity").value(2))
+            .andExpect(jsonPath("$.expiresAt").doesNotExist())
+            .andReturn();
+        String purchaseToken = objectMapper.readTree(purchaseResult.getResponse().getContentAsString())
+            .get("token").asText();
+        WishlistGiftReservation purchase = wishlistGiftReservationRepository
+            .findAllByUserIdAndProductId(userId(customer), product.id()).get(0);
+        assertThat(purchase.getTokenHash()).hasSize(64).isNotEqualTo(purchaseToken);
+        assertThat(purchase.getQuantity()).isEqualTo(2);
+        assertThat(purchase.isPurchased()).isTrue();
+        assertThat(purchase.getOrderId()).isNull();
+
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(2))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(1))
+            .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
+                shareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(delete(
+                "/api/shared-wishlists/purchased-elsewhere/{purchaseToken}",
+                purchaseToken
+            ))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(1))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(2));
+    }
+
+    @Test
     void closedGiftRegistryBlocksNewReservationsButAllowsExistingClaimsAndReopening() throws Exception {
         AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = createProduct(4);
@@ -717,6 +786,12 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(1));
         mockMvc.perform(post(
                 "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":1}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
                 shareToken,
                 product.id()
             ).contentType("application/json").content("{\"quantity\":1}"))
