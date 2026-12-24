@@ -2,6 +2,7 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.StockAlertRequestDTO;
+import com.example.commerce.dto.VariantPriceDropAlertStatusDTO;
 import com.example.commerce.dto.VariantStockAlertStatusDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
@@ -573,6 +574,42 @@ public class WishlistService {
             alertRepository.save(subscription);
         }
         return new VariantStockAlertStatusDTO(variantId, notify);
+    }
+
+    public VariantPriceDropAlertStatusDTO getVariantPriceDropAlert(
+        Authentication auth,
+        Long productId,
+        Long variantId
+    ) {
+        User user = resolveUser(auth);
+        findVariantForRoot(productId, variantId);
+        return new VariantPriceDropAlertStatusDTO(
+            variantId,
+            priceDropAlertService.isActive(user.getId(), variantId)
+        );
+    }
+
+    @Transactional
+    public VariantPriceDropAlertStatusDTO setVariantPriceDropAlert(
+        Authentication auth,
+        Long productId,
+        Long variantId,
+        PriceDropAlertRequestDTO request
+    ) {
+        User user = resolveUser(auth);
+        Product root = productRepository.findByIdForUpdate(productId)
+            .filter(product -> product.getParentProduct() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        Product variant = productRepository.findByIdForUpdate(variantId)
+            .filter(product -> product.getParentProduct() != null
+                && product.getParentProduct().getId().equals(root.getId()))
+            .orElseThrow(() -> new ResourceNotFoundException("Variant not found."));
+        boolean notify = priceDropAlertService.setAlert(
+            user,
+            variant,
+            Boolean.TRUE.equals(request.notifyOnPriceDrop())
+        );
+        return new VariantPriceDropAlertStatusDTO(variantId, notify);
     }
 
     private void findVariantForRoot(Long productId, Long variantId) {

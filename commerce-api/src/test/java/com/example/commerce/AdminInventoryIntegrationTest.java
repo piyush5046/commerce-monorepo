@@ -13,6 +13,7 @@ import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.NotificationOutboxRepository;
+import com.example.commerce.repository.PriceDropAlertSubscriptionRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
@@ -43,6 +44,7 @@ class AdminInventoryIntegrationTest {
     @Autowired JwtService jwtService;
     @Autowired StockAlertSubscriptionRepository subscriptions;
     @Autowired NotificationOutboxRepository outbox;
+    @Autowired PriceDropAlertSubscriptionRepository priceDropSubscriptions;
 
     String admin;
     String customer;
@@ -207,6 +209,80 @@ class AdminInventoryIntegrationTest {
         mockMvc.perform(put("/api/admin/inventory/{id}", root.id()).header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":0,\"stockQuantity\":2}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.stockQuantity").value(2));
+    }
+
+    @Test
+    void priceDropAlertsAreScopedToTheSelectedVariant() throws Exception {
+        ProductResponseDTO redVariant = products.createVariant(root.id(),
+            new ProductVariantRequestDTO("INV-RED", "L", "Red", new BigDecimal("20.00"), 0));
+        User redCustomer = user(Role.CUSTOMER);
+        mockMvc.perform(get("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    root.id(), variant.id()))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    root.id(), variant.id()).header("Authorization", customer))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.variantId").value(variant.id()))
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(false));
+        ProductResponseDTO unrelatedRoot = products.createProduct(
+            new ProductRequestDTO("INV-PRICE-UNRELATED", "Unrelated chair", new BigDecimal("8.00"), 0)
+        );
+        mockMvc.perform(get("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    unrelatedRoot.id(), variant.id()).header("Authorization", customer))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyOnPriceDrop\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(true));
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    root.id(), redVariant.id()).header("Authorization", token(redCustomer))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyOnPriceDrop\":true}"))
+            .andExpect(status().isOk());
+
+        var blueAlert = priceDropSubscriptions.findByUserIdAndProductId(
+            customerUser.getId(), variant.id()
+        ).orElseThrow();
+        var redAlert = priceDropSubscriptions.findByUserIdAndProductId(
+            redCustomer.getId(), redVariant.id()
+        ).orElseThrow();
+        assertThat(blueAlert.getReferencePrice()).isEqualByComparingTo("12.00");
+        assertThat(redAlert.getReferencePrice()).isEqualByComparingTo("20.00");
+
+        products.updateProduct(root.id(),
+            new ProductRequestDTO("INV-ROOT", "Chair", new BigDecimal("9.00"), 0));
+        assertThat(outbox.findAll()).isEmpty();
+        products.updateVariant(root.id(), redVariant.id(),
+            new ProductVariantRequestDTO("INV-RED", "L", "Red", new BigDecimal("19.00"), 0));
+        assertThat(blueAlert.isActive()).isTrue();
+        assertThat(redAlert.isActive()).isFalse();
+        assertThat(outbox.findAll()).singleElement().satisfies(notification -> {
+            assertThat(notification.getRecipientEmail()).isEqualTo(redCustomer.getEmail());
+            assertThat(notification.getBodyText())
+                .contains("Color: Red", "USD 20.00 to USD 19.00");
+        });
+
+        products.updateVariant(root.id(), variant.id(),
+            new ProductVariantRequestDTO("INV-BLUE", "M", "Blue", new BigDecimal("11.00"), 3));
+        assertThat(blueAlert.isActive()).isFalse();
+        assertThat(outbox.findAll()).hasSize(2);
+        assertThat(outbox.findAll().stream().map(notification -> notification.getBodyText()).toList())
+            .anyMatch(body -> body.contains("Color: Blue") && body.contains("USD 12.00 to USD 11.00"));
+
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyOnPriceDrop\":true}"))
+            .andExpect(status().isOk());
+        assertThat(blueAlert.getNotificationGeneration()).isEqualTo(2);
+        assertThat(blueAlert.getReferencePrice()).isEqualByComparingTo("11.00");
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/price-drop-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyOnPriceDrop\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(false));
+        products.updateVariant(root.id(), variant.id(),
+            new ProductVariantRequestDTO("INV-BLUE", "M", "Blue", new BigDecimal("10.00"), 3));
+        assertThat(outbox.findAll()).hasSize(2);
     }
 
     private User user(Role role) {

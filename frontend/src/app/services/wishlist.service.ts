@@ -17,6 +17,7 @@ import {
   WishlistRegistryCollaborator,
   WishlistRegistryActivity,
   VariantStockAlertStatus,
+  VariantPriceDropAlertStatus,
 } from '../models/wishlist.model';
 
 @Injectable({ providedIn: 'root' })
@@ -415,6 +416,29 @@ export class WishlistService {
     return this.http.put<VariantStockAlertStatus>(
       `${this.apiUrl}/${productId}/variants/${variantId}/stock-alert`,
       { notifyWhenAvailable },
+    );
+  }
+
+  getVariantPriceDropAlert(
+    productId: number,
+    variantId: number,
+  ): Observable<VariantPriceDropAlertStatus> {
+    return this.http.get<VariantPriceDropAlertStatus>(
+      `${this.apiUrl}/${productId}/variants/${variantId}/price-drop-alert`,
+    );
+  }
+
+  setVariantPriceDropAlert(
+    productId: number,
+    variantId: number,
+    notifyOnPriceDrop: boolean,
+  ): Observable<VariantPriceDropAlertStatus> {
+    if (!this.currentSessionKey()) {
+      return throwError(() => new Error('Sign in to manage variant price-drop alerts.'));
+    }
+    return this.http.put<VariantPriceDropAlertStatus>(
+      `${this.apiUrl}/${productId}/variants/${variantId}/price-drop-alert`,
+      { notifyOnPriceDrop },
     );
   }
 

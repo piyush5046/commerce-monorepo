@@ -340,11 +340,25 @@ public class NotificationOutboxService {
         String currency
     ) {
         Product product = subscription.getProduct();
+        Product family = product.getParentProduct() == null ? product : product.getParentProduct();
+        String title = product.getParentProduct() == null
+            ? product.getName() + " price dropped"
+            : family.getName() + " option price dropped";
+        String priceDetails;
+        if (product.getParentProduct() == null) {
+            priceDetails = "The default price for " + product.getName();
+        } else {
+            String option = Stream.of(
+                product.getVariantSize() == null ? null : "Size: " + product.getVariantSize(),
+                product.getVariantColor() == null ? null : "Color: " + product.getVariantColor()
+            ).filter(Objects::nonNull).collect(Collectors.joining(", "));
+            priceDetails = "The price for " + family.getName() + " (" + option + ")";
+        }
         enqueue(
             "price-drop:" + subscription.getId() + ":" + subscription.getNotificationGeneration(),
             subscription.getUser().getEmail(),
-            product.getName() + " price dropped",
-            "The default price for " + product.getName() + " dropped from " + currency + " "
+            title,
+            priceDetails + " dropped from " + currency + " "
                 + previousPrice.toPlainString() + " to " + currency + " " + currentPrice.toPlainString()
                 + ". Visit the product page to review the current price and available options."
         );

@@ -213,10 +213,12 @@ public class ProductService {
             .filter(item -> item.getParentProduct() != null && item.getParentProduct().getId().equals(productId))
             .orElseThrow(() -> new ResourceNotFoundException("Variant not found"));
         int previousStock = variant.getStockQuantity();
+        BigDecimal previousPrice = variant.getPrice();
         applyVariant(variant, root, request);
         movements.record(variant, previousStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
             InventoryMovementService.currentActor());
         productRepository.flush();
+        priceDropAlertService.notifyPriceDrop(variantId, previousPrice, variant.getPrice());
         if (previousStock == 0 && variant.getStockQuantity() > 0) stockAlertService.notifyBackInStock(variantId);
         return toResponseDTO(variant, ratingSummaries(List.of(root)).get(productId), null);
     }

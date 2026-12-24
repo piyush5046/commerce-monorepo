@@ -79,6 +79,11 @@ export interface VariantStockAlertStatus {
   notifyWhenAvailable: boolean;
 }
 
+export interface VariantPriceDropAlertStatus {
+  variantId: number;
+  notifyOnPriceDrop: boolean;
+}
+
 export interface WishlistGiftReservationToken {
   token: string;
   quantity: number;

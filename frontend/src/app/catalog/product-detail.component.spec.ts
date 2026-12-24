@@ -276,6 +276,13 @@ describe('ProductDetailComponent', () => {
     const setVariantStockAlert = vi.fn((_productId: number, _variantId: number, notify: boolean) =>
       of({ variantId: option.id, notifyWhenAvailable: notify }),
     );
+    const getVariantPriceDropAlert = vi.fn(() => of({
+      variantId: option.id,
+      notifyOnPriceDrop: false,
+    }));
+    const setVariantPriceDropAlert = vi.fn((_productId: number, _variantId: number, notify: boolean) =>
+      of({ variantId: option.id, notifyOnPriceDrop: notify }),
+    );
     await TestBed.configureTestingModule({
       imports: [ProductDetailComponent],
       providers: [
@@ -295,6 +302,8 @@ describe('ProductDetailComponent', () => {
           isSaved: () => false,
           getVariantStockAlert,
           setVariantStockAlert,
+          getVariantPriceDropAlert,
+          setVariantPriceDropAlert,
         } },
         { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
         { provide: ProductReviewService, useValue: {
@@ -309,11 +318,18 @@ describe('ProductDetailComponent', () => {
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
     expect(getVariantStockAlert).toHaveBeenCalledWith(root.id, option.id);
+    expect(getVariantPriceDropAlert).toHaveBeenCalledWith(root.id, option.id);
     const alertButton = [...fixture.nativeElement.querySelectorAll('button')]
       .find((button: HTMLButtonElement) => button.textContent?.includes('Notify me for this option'));
     alertButton?.click();
     fixture.detectChanges();
     expect(setVariantStockAlert).toHaveBeenCalledWith(root.id, option.id, true);
     expect(fixture.nativeElement.textContent).toContain('Cancel alert for this option');
+    const priceAlertButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) => button.textContent?.includes('Notify me if this option drops in price'));
+    priceAlertButton?.click();
+    fixture.detectChanges();
+    expect(setVariantPriceDropAlert).toHaveBeenCalledWith(root.id, option.id, true);
+    expect(fixture.nativeElement.textContent).toContain('Cancel price alert for this option');
   });
 });
