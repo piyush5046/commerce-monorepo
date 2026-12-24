@@ -246,10 +246,9 @@ class PaymentIntegrationTest {
             .andReturn();
         long orderId = objectMapper.readTree(orderResult.getResponse().getContentAsString()).get("id").asLong();
 
-        long ownerId = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow().getId();
-        String giftNotificationKey = "gift-registry-purchase:" + orderId + ":" + ownerId;
-        assertThat(notificationOutboxRepository.findByEventKey(giftNotificationKey)).isEmpty();
         var reservation = wishlistGiftReservationRepository.findAll().get(0);
+        String giftNotificationKey = "gift-registry-purchase:" + orderId + ":" + reservation.getShareLink().getId();
+        assertThat(notificationOutboxRepository.findByEventKey(giftNotificationKey)).isEmpty();
         assertThat(reservation.getOrderId()).isEqualTo(orderId);
         assertThat(reservation.isPurchased()).isFalse();
         mockMvc.perform(post("/api/orders/{id}/payments", orderId)

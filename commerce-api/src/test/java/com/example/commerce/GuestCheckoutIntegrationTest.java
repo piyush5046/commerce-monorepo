@@ -195,7 +195,7 @@ class GuestCheckoutIntegrationTest {
             .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
         var registryOwner = giftReservationRepository.findAll().get(0).getShareLink().getUser();
         var notification = notificationOutboxRepository.findByEventKey(
-            "gift-registry-purchase:" + orderId + ":" + registryOwner.getId()
+            "gift-registry-purchase:" + orderId + ":" + reservation.getShareLink().getId()
         ).orElseThrow();
         assertThat(notification.getRecipientEmail()).isEqualTo(registryOwner.getEmail());
         assertThat(notification.getBodyText())
