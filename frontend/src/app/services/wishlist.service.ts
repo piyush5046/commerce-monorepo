@@ -6,6 +6,7 @@ import { AuthService } from '../auth/auth.service';
 import {
   SharedWishlistResponse,
   WishlistItem,
+  WishlistGiftReservationStatus,
   WishlistGiftReservationToken,
   WishlistShareStatus,
   WishlistShareToken,
@@ -246,6 +247,12 @@ export class WishlistService {
 
   cancelGiftReservation(token: string): Observable<void> {
     return this.http.delete<void>(
+      `${environment.apiBaseUrl}/shared-wishlists/reservations/${encodeURIComponent(token)}`,
+    );
+  }
+
+  getGiftReservationStatus(token: string): Observable<WishlistGiftReservationStatus> {
+    return this.http.get<WishlistGiftReservationStatus>(
       `${environment.apiBaseUrl}/shared-wishlists/reservations/${encodeURIComponent(token)}`,
     );
   }

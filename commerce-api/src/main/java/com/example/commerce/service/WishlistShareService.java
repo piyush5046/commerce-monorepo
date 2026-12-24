@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.dto.SharedWishlistItemDTO;
 import com.example.commerce.dto.SharedWishlistResponseDTO;
 import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
+import com.example.commerce.dto.WishlistGiftReservationStatusDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
 import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
 import com.example.commerce.dto.WishlistRegistryClosureRequestDTO;
@@ -244,7 +245,28 @@ public class WishlistShareService {
         reservation.setExpiresAt(now.plus(giftRegistrySettings.reservationHoldDuration()));
         reservation.setActive(true);
         giftReservationRepository.save(reservation);
-        return new WishlistGiftReservationTokenDTO(reservationToken, requestedQuantity);
+        return new WishlistGiftReservationTokenDTO(
+            reservationToken,
+            requestedQuantity,
+            reservation.getExpiresAt()
+        );
+    }
+
+    @Transactional
+    public WishlistGiftReservationStatusDTO getGiftReservationStatus(String reservationToken) {
+        WishlistGiftReservation reservation = giftReservationRepository
+            .findByTokenHashForUpdate(GuestOrderService.hash(reservationToken))
+            .orElseThrow(() -> new ResourceNotFoundException("Gift reservation not found."));
+        boolean expired = reservation.isExpiredUnorderedAt(Instant.now());
+        if (expired) {
+            reservation.setActive(false);
+            giftReservationRepository.save(reservation);
+        }
+        return new WishlistGiftReservationStatusDTO(
+            reservation.getExpiresAt(),
+            reservation.isActive() && reservation.getOrderId() == null && !reservation.isPurchased(),
+            expired
+        );
     }
 
     @Transactional

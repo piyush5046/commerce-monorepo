@@ -25,6 +25,15 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select reservation from WishlistGiftReservation reservation
+        where reservation.tokenHash = :tokenHash
+        """)
+    Optional<WishlistGiftReservation> findByTokenHashForUpdate(
+        @Param("tokenHash") String tokenHash
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
         where reservation.shareLink.user.id = :userId
           and reservation.wishlistItem.product.id = :productId
           and reservation.active = true

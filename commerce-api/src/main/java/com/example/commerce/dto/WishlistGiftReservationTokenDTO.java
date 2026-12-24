@@ -1,3 +1,5 @@
 package com.example.commerce.dto;
 
-public record WishlistGiftReservationTokenDTO(String token, int quantity) {}
+import java.time.Instant;
+
+public record WishlistGiftReservationTokenDTO(String token, int quantity, Instant expiresAt) {}

@@ -1,6 +1,8 @@
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { interval } from 'rxjs';
 import { MoneyPipe } from '../services/money.pipe';
 import { CartService } from '../services/cart.service';
 import { WishlistService } from '../services/wishlist.service';
@@ -12,7 +14,7 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
 @Component({
   selector: 'app-shared-wishlist',
   standalone: true,
-  imports: [MoneyPipe, RouterLink],
+  imports: [DatePipe, MoneyPipe, RouterLink],
   template: `
     <p><a routerLink="/">Back to store</a></p>
     <h2>Shared wishlist</h2>
@@ -60,33 +62,44 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
               of {{ item.giftDesiredQuantity }};
               {{ item.giftRemainingQuantity }} remaining. Buyer identity is private.
             </p>
+            @if ((expiredReservationCounts()[item.productId] ?? 0) > 0) {
+              <p role="status">
+                {{ expiredReservationCounts()[item.productId] }} of your saved reservations expired
+                and have been released.
+              </p>
+            }
             @for (claim of reservationClaims()[item.productId] ?? []; track claim.token) {
               <div>
-                <button
-                  type="button"
-                  [disabled]="pendingProductId() === item.productId"
-                  (click)="cancelReservation(item, claim)"
-                >
-                  {{ pendingProductId() === item.productId
-                    ? 'Saving...'
-                    : 'Cancel my reservation (' + claim.quantity + ')' }}
-                </button>
-                @if (item.stockQuantity >= claim.quantity) {
-                  <button
-                    type="button"
-                    [disabled]="cart.loading() || cart.syncing() || cart.updating()"
-                    (click)="addClaimToCart(item, claim)"
-                  >
-                    Add reserved gift to cart ({{ claim.quantity }})
-                  </button>
-                } @else if (item.hasVariants && item.totalStock >= claim.quantity) {
+                @if (claim.expiresAt) {
+                  <p>Reservation expires {{ claim.expiresAt | date:'medium' }}.</p>
                   <button
                     type="button"
                     [disabled]="pendingProductId() === item.productId"
-                    (click)="chooseOptionToBuy(item, claim)"
+                    (click)="cancelReservation(item, claim)"
                   >
-                    Choose an option to buy this gift
+                    {{ pendingProductId() === item.productId
+                      ? 'Saving...'
+                      : 'Cancel my reservation (' + claim.quantity + ')' }}
                   </button>
+                  @if (item.stockQuantity >= claim.quantity) {
+                    <button
+                      type="button"
+                      [disabled]="cart.loading() || cart.syncing() || cart.updating()"
+                      (click)="addClaimToCart(item, claim)"
+                    >
+                      Add reserved gift to cart ({{ claim.quantity }})
+                    </button>
+                  } @else if (item.hasVariants && item.totalStock >= claim.quantity) {
+                    <button
+                      type="button"
+                      [disabled]="pendingProductId() === item.productId"
+                      (click)="chooseOptionToBuy(item, claim)"
+                    >
+                      Choose an option to buy this gift
+                    </button>
+                  }
+                } @else {
+                  <p>Checking this reservation's expiration...</p>
                 }
               </div>
             }
@@ -148,6 +161,7 @@ export class SharedWishlistComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly pendingProductId = signal<number | null>(null);
   readonly reservationClaims = signal<Record<number, WishlistGiftReservationToken[]>>({});
+  readonly expiredReservationCounts = signal<Record<number, number>>({});
   readonly eventName = signal<string | null>(null);
   readonly eventDate = signal<string | null>(null);
   readonly eventNote = signal<string | null>(null);
@@ -159,10 +173,14 @@ export class SharedWishlistComponent implements OnInit {
     this.route.paramMap
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((params) => this.loadWishlist(params.get('token')));
+    interval(15_000)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.pruneExpiredReservationClaims());
   }
 
   loadWishlist(token = this.route.snapshot.paramMap.get('token')): void {
     const generation = ++this.loadGeneration;
+    if (token !== this.currentShareToken) this.expiredReservationCounts.set({});
     this.currentShareToken = token;
     this.pendingProductId.set(null);
     this.reservationClaims.set({});
@@ -193,6 +211,8 @@ export class SharedWishlistComponent implements OnInit {
         }
         this.reservationClaims.set(reservationClaims);
         this.loading.set(false);
+        this.pruneExpiredReservationClaims();
+        this.resolveLegacyReservationExpirations(token, response.items, generation);
       },
       error: (error: unknown) => {
         if (generation !== this.loadGeneration) return;
@@ -258,7 +278,7 @@ export class SharedWishlistComponent implements OnInit {
       next: (claim) => {
         sessionStorage.setItem(
           this.reservationStorageKey(shareToken, item.productId, claim.token),
-          String(claim.quantity),
+          JSON.stringify({ quantity: claim.quantity, expiresAt: claim.expiresAt }),
         );
         if (this.currentShareToken !== shareToken) return;
         this.reservationClaims.update((claims) => ({
@@ -344,10 +364,22 @@ export class SharedWishlistComponent implements OnInit {
     for (let index = 0; index < sessionStorage.length; index += 1) {
       const key = sessionStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
-      const quantity = Number(sessionStorage.getItem(key));
+      const value = sessionStorage.getItem(key) ?? '';
+      let quantity = Number(value);
+      let expiresAt: string | null = null;
+      try {
+        const stored = JSON.parse(value) as { quantity?: unknown; expiresAt?: unknown };
+        if (typeof stored === 'object' && stored !== null) {
+          quantity = Number(stored.quantity);
+          expiresAt = typeof stored.expiresAt === 'string' ? stored.expiresAt : null;
+        }
+      } catch {
+        quantity = Number(value);
+      }
       claims.push({
         token: key.slice(prefix.length),
         quantity: Number.isInteger(quantity) && quantity > 0 ? quantity : 1,
+        expiresAt,
       });
     }
 
@@ -356,9 +388,111 @@ export class SharedWishlistComponent implements OnInit {
     if (legacyToken) {
       sessionStorage.removeItem(legacyKey);
       sessionStorage.setItem(this.reservationStorageKey(shareToken, productId, legacyToken), '1');
-      claims.push({ token: legacyToken, quantity: 1 });
+      claims.push({ token: legacyToken, quantity: 1, expiresAt: null });
     }
     return claims;
+  }
+
+  private pruneExpiredReservationClaims(): void {
+    const now = Date.now();
+    const claimsByProduct = this.reservationClaims();
+    const retainedByProduct: Record<number, WishlistGiftReservationToken[]> = {};
+    let hasExpiredClaims = false;
+    for (const [productIdText, claims] of Object.entries(claimsByProduct)) {
+      const productId = Number(productIdText);
+      const retained: WishlistGiftReservationToken[] = [];
+      for (const claim of claims) {
+        const expiry = claim.expiresAt ? Date.parse(claim.expiresAt) : Number.NaN;
+        if (!Number.isFinite(expiry) || expiry > now) {
+          retained.push(claim);
+          continue;
+        }
+        hasExpiredClaims = true;
+        this.removeStoredClaim(productId, claim);
+        this.expiredReservationCounts.update((counts) => ({
+          ...counts,
+          [productId]: (counts[productId] ?? 0) + 1,
+        }));
+      }
+      if (retained.length) retainedByProduct[productId] = retained;
+    }
+    if (hasExpiredClaims) {
+      this.reservationClaims.set(retainedByProduct);
+      this.loadWishlist();
+    }
+  }
+
+  private resolveLegacyReservationExpirations(
+    shareToken: string,
+    items: SharedWishlistItem[],
+    generation: number,
+  ): void {
+    for (const item of items) {
+      const claims = this.reservationClaims()[item.productId] ?? [];
+      for (const claim of claims.filter((storedClaim) => storedClaim.expiresAt === null)) {
+        this.wishlist.getGiftReservationStatus(claim.token).subscribe({
+          next: (status) => {
+            if (generation !== this.loadGeneration || this.currentShareToken !== shareToken) return;
+            if (!status.available) {
+              this.removeStoredClaim(item.productId, claim);
+              this.removeClaimFromState(item.productId, claim.token);
+              if (status.expired) {
+                this.expiredReservationCounts.update((counts) => ({
+                  ...counts,
+                  [item.productId]: (counts[item.productId] ?? 0) + 1,
+                }));
+              }
+              this.loadWishlist();
+              return;
+            }
+            const updatedClaim = { ...claim, expiresAt: status.expiresAt };
+            sessionStorage.setItem(
+              this.reservationStorageKey(shareToken, item.productId, claim.token),
+              JSON.stringify({
+                quantity: updatedClaim.quantity,
+                expiresAt: updatedClaim.expiresAt,
+              }),
+            );
+            this.reservationClaims.update((storedClaims) => ({
+              ...storedClaims,
+              [item.productId]: (storedClaims[item.productId] ?? []).map((storedClaim) =>
+                storedClaim.token === claim.token ? updatedClaim : storedClaim,
+              ),
+            }));
+          },
+          error: (error: unknown) => {
+            if (generation !== this.loadGeneration || this.currentShareToken !== shareToken) return;
+            if (this.errorStatus(error) === 404) {
+              this.removeStoredClaim(item.productId, claim);
+              this.removeClaimFromState(item.productId, claim.token);
+              this.loadWishlist();
+            } else {
+              this.errorMessage.set('Could not verify a saved reservation. Please retry.');
+            }
+          },
+        });
+      }
+    }
+  }
+
+  private removeStoredClaim(productId: number, claim: WishlistGiftReservationToken): void {
+    const shareToken = this.currentShareToken;
+    if (!shareToken) return;
+    sessionStorage.removeItem(this.reservationStorageKey(shareToken, productId, claim.token));
+    this.giftRegistryCheckout.removeClaim(claim.token);
+    this.giftRegistryCheckout.clearStagedClaims(productId, [claim]);
+  }
+
+  private removeClaimFromState(productId: number, token: string): void {
+    this.reservationClaims.update((claims) => {
+      const retained = (claims[productId] ?? []).filter((claim) => claim.token !== token);
+      if (!retained.length) {
+        const remainingClaims = { ...claims };
+        delete remainingClaims[productId];
+        return remainingClaims;
+      }
+      return { ...claims, [productId]: retained };
+    });
   }
 
   private errorStatus(error: unknown): number | null {

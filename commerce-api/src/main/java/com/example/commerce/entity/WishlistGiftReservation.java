@@ -79,7 +79,7 @@ public class WishlistGiftReservation {
     public Instant getExpiresAt() { return expiresAt; }
     public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
     public boolean isExpiredUnorderedAt(Instant now) {
-        return active && orderId == null && !purchased
+        return orderId == null && !purchased
             && expiresAt != null && !expiresAt.isAfter(now);
     }
     public Instant getCreatedAt() { return createdAt; }

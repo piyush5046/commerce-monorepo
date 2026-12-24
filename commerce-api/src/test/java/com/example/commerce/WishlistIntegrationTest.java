@@ -380,6 +380,7 @@ class WishlistIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Cache-Control", containsString("no-store")))
             .andExpect(jsonPath("$.quantity").value(2))
+            .andExpect(jsonPath("$.expiresAt").isNotEmpty())
             .andReturn();
         String reservationToken = objectMapper.readTree(
             reservationResult.getResponse().getContentAsString()
@@ -387,6 +388,12 @@ class WishlistIntegrationTest {
         WishlistGiftReservation reservation = wishlistGiftReservationRepository.findAll().get(0);
         assertThat(reservation.getTokenHash()).hasSize(64).isNotEqualTo(reservationToken);
         assertThat(reservation.getQuantity()).isEqualTo(2);
+        mockMvc.perform(get("/api/shared-wishlists/reservations/{token}", reservationToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.available").value(true))
+            .andExpect(jsonPath("$.expired").value(false))
+            .andExpect(jsonPath("$.expiresAt").isNotEmpty())
+            .andExpect(header().string("Cache-Control", containsString("no-store")));
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(3);
         mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
             .andExpect(status().isOk())
@@ -637,6 +644,10 @@ class WishlistIntegrationTest {
             userId(customer),
             product.id()
         ).get(0).isActive()).isFalse();
+        mockMvc.perform(get("/api/shared-wishlists/reservations/{token}", reservationToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.available").value(false))
+            .andExpect(jsonPath("$.expired").value(true));
 
         CreateOrderRequestDTO expiredClaimOrder = new CreateOrderRequestDTO(
             List.of(new OrderItemRequestDTO(product.id(), 1)),
