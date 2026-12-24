@@ -37,6 +37,11 @@ interface CartMergeTarget {
   quantity: number;
 }
 
+interface GuestProductSnapshot {
+  price: number;
+  stockQuantity: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CartService {
   private readonly http = inject(HttpClient);
@@ -371,26 +376,27 @@ export class CartService {
     remoteCart: CartApiResponse,
   ): Observable<CartMergeTarget[]> {
     const savedPlan = this.readMergePlan(mergeKey);
-    const guestItems = savedPlan === null ? this.readGuestCart() : [];
+    const guestItems = this.readGuestCart();
     const productIds =
       savedPlan?.map((item) => item.productId) ?? guestItems.map((item) => item.productId);
 
-    return this.fetchGuestOnlyStocks(remoteCart, productIds).pipe(
-      map((stocks) =>
-        savedPlan === null
-          ? this.buildMergePlan(remoteCart, guestItems, stocks)
-          : this.refreshMergePlan(remoteCart, savedPlan, stocks),
-      ),
+    return this.fetchGuestOnlyProducts(remoteCart, productIds).pipe(
+      map((products) => {
+        this.noteChangedGuestPrices(remoteCart, guestItems, products);
+        return savedPlan === null
+          ? this.buildMergePlan(remoteCart, guestItems, products)
+          : this.refreshMergePlan(remoteCart, savedPlan, products);
+      }),
       tap((targets) => {
         if (targets.length > 0) localStorage.setItem(mergeKey, JSON.stringify(targets));
       }),
     );
   }
 
-  private fetchGuestOnlyStocks(
+  private fetchGuestOnlyProducts(
     remoteCart: CartApiResponse,
     productIds: number[],
-  ): Observable<Map<number, number>> {
+  ): Observable<Map<number, GuestProductSnapshot>> {
     const existingIds = new Set(remoteCart.items.map((item) => item.productId));
     const guestOnlyIds = [...new Set(productIds.filter((id) => !existingIds.has(id)))];
     const requests = guestOnlyIds.map((id) =>
@@ -399,10 +405,16 @@ export class CartService {
     return requests.length
       ? forkJoin(requests).pipe(
           map(
-            (products) => new Map(products.map((product) => [product.id, product.stockQuantity])),
+            (products) =>
+              new Map<number, GuestProductSnapshot>(
+                products.map((product) => [
+                  product.id,
+                  { price: product.price, stockQuantity: product.stockQuantity },
+                ]),
+              ),
           ),
         )
-      : of(new Map<number, number>());
+      : of(new Map<number, GuestProductSnapshot>());
   }
 
   private applyMergePlan(
@@ -438,7 +450,7 @@ export class CartService {
   private buildMergePlan(
     remoteCart: CartApiResponse,
     guestItems: CartItem[],
-    guestOnlyStocks: Map<number, number>,
+    guestOnlyProducts: Map<number, GuestProductSnapshot>,
   ): CartMergeTarget[] {
     const remoteByProduct = new Map(remoteCart.items.map((item) => [item.productId, item]));
     const guestQuantities = new Map<number, number>();
@@ -452,7 +464,8 @@ export class CartService {
     const targets = [...guestQuantities].map(([productId, guestQuantity]) => {
       const current = remoteByProduct.get(productId);
       const requestedQuantity = (current?.quantity ?? 0) + guestQuantity;
-      const availableStock = current?.availableStock ?? guestOnlyStocks.get(productId);
+      const availableStock =
+        current?.availableStock ?? guestOnlyProducts.get(productId)?.stockQuantity;
       const quantity = this.capMergeQuantity(
         requestedQuantity,
         current?.quantity ?? 0,
@@ -466,17 +479,41 @@ export class CartService {
   private refreshMergePlan(
     remoteCart: CartApiResponse,
     savedPlan: CartMergeTarget[],
-    guestOnlyStocks: Map<number, number>,
+    guestOnlyProducts: Map<number, GuestProductSnapshot>,
   ): CartMergeTarget[] {
     const remoteByProduct = new Map(remoteCart.items.map((item) => [item.productId, item]));
     return savedPlan.map((target) => {
       const current = remoteByProduct.get(target.productId);
-      const availableStock = current?.availableStock ?? guestOnlyStocks.get(target.productId);
+      const availableStock =
+        current?.availableStock ?? guestOnlyProducts.get(target.productId)?.stockQuantity;
       return {
         productId: target.productId,
         quantity: this.capMergeQuantity(target.quantity, current?.quantity ?? 0, availableStock),
       };
     });
+  }
+
+  private noteChangedGuestPrices(
+    remoteCart: CartApiResponse,
+    guestItems: CartItem[],
+    guestOnlyProducts: Map<number, GuestProductSnapshot>,
+  ): void {
+    const remoteByProduct = new Map(remoteCart.items.map((item) => [item.productId, item]));
+    const changed = guestItems.some((item) => {
+      if (!Number.isFinite(item.price)) return false;
+      const currentPrice =
+        remoteByProduct.get(item.productId)?.unitPrice ??
+        guestOnlyProducts.get(item.productId)?.price;
+      return (
+        currentPrice !== undefined &&
+        Math.round(item.price * 100) !== Math.round(currentPrice * 100)
+      );
+    });
+    if (changed) {
+      this.addSyncNotice(
+        'Some guest-cart prices changed. Review the current prices before checkout.',
+      );
+    }
   }
 
   private capMergeQuantity(
@@ -489,9 +526,18 @@ export class CartService {
         ? requestedQuantity
         : Math.max(currentQuantity, Math.min(requestedQuantity, availableStock));
     if (quantity < requestedQuantity) {
-      this.syncNotice.set('Some guest-cart quantities were reduced to match current stock.');
+      this.addSyncNotice('Some guest-cart quantities were reduced to match current stock.');
     }
     return quantity;
+  }
+
+  private addSyncNotice(notice: string): void {
+    const current = this.syncNotice();
+    if (!current) {
+      this.syncNotice.set(notice);
+    } else if (!current.includes(notice)) {
+      this.syncNotice.set(`${current} ${notice}`);
+    }
   }
 
   private readMergePlan(key: string): CartMergeTarget[] | null {
