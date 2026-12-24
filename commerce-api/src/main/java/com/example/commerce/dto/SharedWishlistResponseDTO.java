@@ -7,5 +7,15 @@ public record SharedWishlistResponseDTO(
     List<SharedWishlistItemDTO> items,
     String eventName,
     LocalDate eventDate,
-    String eventNote
-) {}
+    String eventNote,
+    boolean closed
+) {
+    public SharedWishlistResponseDTO(
+        List<SharedWishlistItemDTO> items,
+        String eventName,
+        LocalDate eventDate,
+        String eventNote
+    ) {
+        this(items, eventName, eventDate, eventNote, false);
+    }
+}

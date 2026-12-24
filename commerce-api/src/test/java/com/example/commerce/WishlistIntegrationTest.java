@@ -338,6 +338,7 @@ class WishlistIntegrationTest {
         mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(true))
+            .andExpect(jsonPath("$.closed").value(false))
             .andExpect(jsonPath("$.eventName").value("Wedding"))
             .andExpect(jsonPath("$.eventDate").value("2027-06-05"))
             .andExpect(jsonPath("$.eventNote").value("Please celebrate with us."));
@@ -360,6 +361,7 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.items[0].giftDesiredQuantity").value(3))
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(3))
+            .andExpect(jsonPath("$.closed").value(false))
             .andExpect(jsonPath("$.eventName").value("Wedding"))
             .andExpect(jsonPath("$.eventDate").value("2027-06-05"))
             .andExpect(jsonPath("$.eventNote").value("Please celebrate with us."))
@@ -469,6 +471,7 @@ class WishlistIntegrationTest {
         mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(false))
+            .andExpect(jsonPath("$.closed").value(false))
             .andExpect(jsonPath("$.eventName").value("Wedding"))
             .andExpect(jsonPath("$.eventDate").value("2027-06-05"))
             .andExpect(jsonPath("$.eventNote").value("Please celebrate with us."));
@@ -476,6 +479,86 @@ class WishlistIntegrationTest {
             .andExpect(status().isNoContent());
         mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void closedGiftRegistryBlocksNewReservationsButAllowsExistingClaimsAndReopening() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(4);
+        String customerToken = bearer(customer.token());
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":2}"))
+            .andExpect(status().isOk());
+        MvcResult shareResult = mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String shareToken = objectMapper.readTree(shareResult.getResponse().getContentAsString())
+            .get("token").asText();
+        MvcResult claimResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":1}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String claimToken = objectMapper.readTree(claimResult.getResponse().getContentAsString())
+            .get("token").asText();
+
+        mockMvc.perform(put("/api/wishlist/share/closed")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closed\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(true))
+            .andExpect(jsonPath("$.closed").value(true));
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.closed").value(true))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(1));
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":1}"))
+            .andExpect(status().isConflict());
+
+        CreateOrderRequestDTO orderRequest = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(product.id(), 1)),
+            createAddress(customer),
+            null,
+            null,
+            null,
+            null,
+            List.of(claimToken)
+        );
+        mockMvc.perform(post("/api/orders")
+                .header("Authorization", customerToken)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(orderRequest)))
+            .andExpect(status().isCreated());
+        assertThat(wishlistGiftReservationRepository.findAllByUserIdAndProductId(
+            userId(customer),
+            product.id()
+        ).get(0).getOrderId()).isNotNull();
+
+        mockMvc.perform(put("/api/wishlist/share/closed")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closed\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.closed").value(false));
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
     }
 
     @Test

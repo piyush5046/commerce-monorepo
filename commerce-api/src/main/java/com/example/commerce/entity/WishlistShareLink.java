@@ -38,6 +38,9 @@ public class WishlistShareLink {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(nullable = false)
+    private boolean closed;
+
     @Column(name = "event_name", length = 120)
     private String eventName;
 
@@ -62,6 +65,8 @@ public class WishlistShareLink {
     public void setTokenHash(String tokenHash) { this.tokenHash = tokenHash; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public boolean isClosed() { return closed; }
+    public void setClosed(boolean closed) { this.closed = closed; }
     public String getEventName() { return eventName; }
     public void setEventName(String eventName) { this.eventName = eventName; }
     public LocalDate getEventDate() { return eventDate; }

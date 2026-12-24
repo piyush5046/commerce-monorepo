@@ -1,0 +1,70 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { WishlistItem } from '../models/wishlist.model';
+import { StoreCurrencyService } from '../services/store-currency.service';
+import { WishlistService } from '../services/wishlist.service';
+import { WishlistComponent } from './wishlist.component';
+
+describe('WishlistComponent', () => {
+  it('counts purchased quantities, not reservations, toward registry completion', () => {
+    const items = signal<WishlistItem[]>([
+      {
+        productId: 1,
+        sku: 'GIFT-1',
+        name: 'Gift',
+        price: 20,
+        stockQuantity: 4,
+        notifyWhenAvailable: false,
+        notifyOnPriceDrop: false,
+        giftReserved: true,
+        giftDesiredQuantity: 2,
+        giftReservedQuantity: 1,
+        giftPurchasedQuantity: 1,
+        giftRemainingQuantity: 0,
+        addedAt: '2026-12-24T00:00:00Z',
+      },
+    ]);
+    TestBed.configureTestingModule({
+      imports: [WishlistComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: WishlistService,
+          useValue: {
+            items,
+            errorMessage: signal(null),
+            loading: signal(false),
+            shareActive: signal(false),
+            shareStatusLoading: signal(false),
+            shareError: signal(null),
+            registryClosed: signal(false),
+            registryEventName: signal(null),
+            registryEventDate: signal(null),
+            registryEventNote: signal(null),
+          },
+        },
+        {
+          provide: StoreCurrencyService,
+          useValue: { currency: signal('USD') },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(WishlistComponent);
+    expect(fixture.componentInstance.registryProgress()).toEqual({
+      desired: 2,
+      purchased: 1,
+      reserved: 1,
+      unPurchased: 1,
+      complete: false,
+    });
+
+    items.update((current) => [{
+      ...current[0],
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 2,
+    }]);
+    expect(fixture.componentInstance.registryProgress().complete).toBe(true);
+  });
+});

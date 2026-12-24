@@ -1,5 +1,5 @@
 import { MoneyPipe } from '../services/money.pipe';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { WishlistService } from '../services/wishlist.service';
 
@@ -15,6 +15,24 @@ import { WishlistService } from '../services/wishlist.service';
     @if (wishlist.loading()) {
       <p>Loading wishlist...</p>
     } @else {
+      @if (wishlist.items().length > 0) {
+        <section aria-label="Gift registry progress">
+          <h3>Gift registry progress</h3>
+          <progress
+            [value]="registryProgress().purchased"
+            [max]="registryProgress().desired"
+            aria-label="Purchased gift progress"
+          ></progress>
+          <p>
+            Purchased {{ registryProgress().purchased }} of {{ registryProgress().desired }} desired
+            gifts; {{ registryProgress().reserved }} reserved and
+            {{ registryProgress().unPurchased }} not yet purchased.
+          </p>
+          @if (registryProgress().complete) {
+            <p role="status">Complete — all desired gifts have been purchased.</p>
+          }
+        </section>
+      }
       <table border="1" cellpadding="8">
         <thead>
           <tr>
@@ -167,6 +185,27 @@ import { WishlistService } from '../services/wishlist.service';
           {{ eventPending() ? 'Saving event...' : 'Save event details' }}
         </button>
       </fieldset>
+      <fieldset>
+        <legend>Reservation controls</legend>
+        <p>
+          Closing the registry prevents new gift reservations. Existing reservations can still be
+          purchased or canceled.
+        </p>
+        <p>Registry status: {{ wishlist.registryClosed() ? 'Closed' : 'Open' }}</p>
+        <button
+          type="button"
+          [disabled]="eventPending() || wishlist.shareStatusLoading()"
+          (click)="setRegistryClosed(!wishlist.registryClosed())"
+        >
+          {{
+            eventPending()
+              ? 'Saving status...'
+              : wishlist.registryClosed()
+                ? 'Reopen registry'
+                : 'Close registry'
+          }}
+        </button>
+      </fieldset>
       @if (wishlist.shareError()) {
         <p role="alert">{{ wishlist.shareError() }}</p>
       }
@@ -206,6 +245,19 @@ export class WishlistComponent {
   readonly sharePending = signal(false);
   readonly eventPending = signal(false);
   readonly shareUrl = signal<string | null>(null);
+  readonly registryProgress = computed(() => {
+    const items = this.wishlist.items();
+    const desired = items.reduce((total, item) => total + item.giftDesiredQuantity, 0);
+    const purchased = items.reduce((total, item) => total + item.giftPurchasedQuantity, 0);
+    const reserved = items.reduce((total, item) => total + item.giftReservedQuantity, 0);
+    return {
+      desired,
+      purchased,
+      reserved,
+      unPurchased: Math.max(0, desired - purchased),
+      complete: desired > 0 && purchased >= desired,
+    };
+  });
 
   toggleAlert(productId: number, currentlyEnabled: boolean): void {
     this.pendingProductId.set(productId);
@@ -274,6 +326,14 @@ export class WishlistComponent {
   saveRegistryEvent(eventName: string, eventDate: string, eventNote: string): void {
     this.eventPending.set(true);
     this.wishlist.updateRegistryEvent(eventName, eventDate, eventNote).subscribe({
+      next: () => this.eventPending.set(false),
+      error: () => this.eventPending.set(false),
+    });
+  }
+
+  setRegistryClosed(closed: boolean): void {
+    this.eventPending.set(true);
+    this.wishlist.setRegistryClosed(closed).subscribe({
       next: () => this.eventPending.set(false),
       error: () => this.eventPending.set(false),
     });
