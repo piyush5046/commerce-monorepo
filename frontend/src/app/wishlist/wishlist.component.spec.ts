@@ -22,6 +22,11 @@ describe('WishlistComponent', () => {
         giftDesiredQuantity: 2,
         giftReservedQuantity: 1,
         giftPurchasedQuantity: 1,
+        giftPurchasedElsewhereReports: [{
+          id: 101,
+          quantity: 1,
+          reportedAt: '2026-12-24T00:00:00Z',
+        }],
         giftRemainingQuantity: 0,
         priority: 'NORMAL',
         giftNote: null,
@@ -40,6 +45,7 @@ describe('WishlistComponent', () => {
         giftDesiredQuantity: 3,
         giftReservedQuantity: 2,
         giftPurchasedQuantity: 1,
+        giftPurchasedElsewhereReports: [],
         giftRemainingQuantity: 0,
         priority: 'NORMAL',
         giftNote: null,
@@ -58,6 +64,7 @@ describe('WishlistComponent', () => {
         giftDesiredQuantity: 1,
         giftReservedQuantity: 0,
         giftPurchasedQuantity: 0,
+        giftPurchasedElsewhereReports: [],
         giftRemainingQuantity: 1,
         priority: 'NORMAL',
         giftNote: null,
@@ -80,6 +87,10 @@ describe('WishlistComponent', () => {
       eventReminderEnabled: enabled,
       eventReminderDaysBefore: daysBefore,
     }));
+    const removePurchasedElsewhereReport = vi.fn(() => of({
+      ...items()[0],
+      giftPurchasedElsewhereReports: [],
+    }));
     TestBed.configureTestingModule({
       imports: [WishlistComponent],
       providers: [
@@ -101,6 +112,7 @@ describe('WishlistComponent', () => {
             registryEventReminderDaysBefore: signal(7),
             setGiftNote,
             setGiftCategory,
+            removePurchasedElsewhereReport,
             updateRegistryReminderSettings: updateReminderSettings,
           },
         },
@@ -140,6 +152,12 @@ describe('WishlistComponent', () => {
     ]);
     expect(fixture.nativeElement.textContent).toContain('Purchased 1 of 4 desired gifts');
     expect(fixture.nativeElement.textContent).toContain('2 reserved and 3 not yet purchased');
+    expect(fixture.nativeElement.textContent).toContain('Offline purchase reports (reporters are anonymous)');
+
+    fixture.nativeElement
+      .querySelector('[aria-label="Remove offline purchase report 1 for Gift"]')
+      .click();
+    expect(removePurchasedElsewhereReport).toHaveBeenCalledWith(1, 101);
 
     items.update((current) => current.map((item) => ({
       ...item,

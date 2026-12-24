@@ -12,6 +12,7 @@ export interface WishlistItem {
   giftDesiredQuantity: number;
   giftReservedQuantity: number;
   giftPurchasedQuantity: number;
+  giftPurchasedElsewhereReports: WishlistGiftPurchaseReport[];
   giftRemainingQuantity: number;
   priority: WishlistPriority;
   giftNote: string | null;
@@ -42,6 +43,12 @@ export interface WishlistGiftReservationToken {
 export interface WishlistGiftPurchaseToken {
   token: string;
   quantity: number;
+}
+
+export interface WishlistGiftPurchaseReport {
+  id: number;
+  quantity: number;
+  reportedAt: string;
 }
 
 export interface WishlistGiftReservationStatus {

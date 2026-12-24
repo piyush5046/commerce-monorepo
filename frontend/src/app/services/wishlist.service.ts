@@ -113,6 +113,23 @@ export class WishlistService {
       );
   }
 
+  removePurchasedElsewhereReport(productId: number, reportId: number): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http
+      .delete<WishlistItem>(`${this.apiUrl}/${productId}/purchased-elsewhere/${reportId}`)
+      .pipe(
+        tap((item) => {
+          if (this.activeSession === session) this.upsert(item);
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not remove this purchased-elsewhere report.'),
+        ),
+      );
+  }
+
   setGiftQuantity(productId: number, desiredQuantity: number): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));

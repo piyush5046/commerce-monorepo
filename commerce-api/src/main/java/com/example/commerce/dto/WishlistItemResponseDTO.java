@@ -5,6 +5,7 @@ import com.example.commerce.entity.WishlistPriority;
 import com.example.commerce.entity.WishlistItem;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 public record WishlistItemResponseDTO(
     Long productId,
@@ -22,7 +23,8 @@ public record WishlistItemResponseDTO(
     Instant addedAt,
     WishlistPriority priority,
     String giftNote,
-    String giftCategory
+    String giftCategory,
+    List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports
 ) {
     public WishlistItemResponseDTO(
         WishlistItem item,
@@ -30,6 +32,7 @@ public record WishlistItemResponseDTO(
         boolean notifyOnPriceDrop,
         int giftReservedQuantity,
         int giftPurchasedQuantity,
+        List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports,
         int totalStock
     ) {
         this(
@@ -43,7 +46,8 @@ public record WishlistItemResponseDTO(
             totalStock,
             item.getPriority(),
             item.getGiftNote(),
-            item.getGiftCategory()
+            item.getGiftCategory(),
+            giftPurchasedElsewhereReports
         );
     }
 
@@ -58,7 +62,8 @@ public record WishlistItemResponseDTO(
         int totalStock,
         WishlistPriority priority,
         String giftNote,
-        String giftCategory
+        String giftCategory,
+        List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports
     ) {
         this(
             product.getId(),
@@ -76,7 +81,8 @@ public record WishlistItemResponseDTO(
             addedAt,
             priority,
             giftNote,
-            giftCategory
+            giftCategory,
+            giftPurchasedElsewhereReports
         );
     }
 }

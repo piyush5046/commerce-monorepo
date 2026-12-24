@@ -6,6 +6,7 @@ import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
 import com.example.commerce.dto.WishlistGiftCategoryRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
+import com.example.commerce.dto.WishlistGiftPurchaseReportDTO;
 import com.example.commerce.dto.WishlistPriorityRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.StockAlertSubscription;
@@ -70,6 +71,12 @@ public class WishlistService {
                     Math.toIntExact(((Number) row[2]).longValue())
                 }
             ));
+        Map<Long, List<WishlistGiftPurchaseReportDTO>> purchaseReports = giftReservationRepository
+            .findActivePurchasedElsewhereByUserId(user.getId()).stream()
+            .collect(Collectors.groupingBy(
+                report -> report.getWishlistItem().getProduct().getId(),
+                Collectors.mapping(this::toPurchaseReport, Collectors.toList())
+            ));
         Map<Long, Long> variantStock = items.isEmpty() ? Map.of() : productRepository.summarizeVariants(
             items.stream().map(item -> item.getProduct().getId()).toList()
         ).stream().collect(Collectors.toMap(row -> (Long) row[0], row -> ((Number) row[2]).longValue()));
@@ -80,6 +87,7 @@ public class WishlistService {
                 activePriceAlerts.contains(item.getProduct().getId()),
                 giftQuantities.getOrDefault(item.getProduct().getId(), new int[] {0, 0})[0],
                 giftQuantities.getOrDefault(item.getProduct().getId(), new int[] {0, 0})[1],
+                purchaseReports.getOrDefault(item.getProduct().getId(), List.of()),
                 stockTotal(item.getProduct(), variantStock.getOrDefault(item.getProduct().getId(), 0L))))
             .toList();
     }
@@ -141,6 +149,38 @@ public class WishlistService {
             giftReservationRepository.findActiveByUserIdAndProductIdForUpdate(user.getId(), productId);
         reservations.forEach(reservation -> reservation.setActive(false));
         giftReservationRepository.saveAll(reservations);
+        boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        return toResponse(
+            item,
+            notifyStock,
+            priceDropAlertService.isActive(user.getId(), productId),
+            giftReservedQuantity(user.getId(), productId)
+        );
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO removePurchasedElsewhereReport(
+        Authentication auth,
+        Long productId,
+        Long reportId
+    ) {
+        User user = resolveUser(auth);
+        WishlistItem item = wishlistRepository
+            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Wishlist item not found for product id: " + productId
+            ));
+        WishlistGiftReservation report = giftReservationRepository
+            .findActivePurchasedElsewhereByUserIdAndProductIdForUpdate(
+                user.getId(),
+                productId,
+                reportId
+            )
+            .orElseThrow(() -> new ResourceNotFoundException("Purchased-elsewhere report not found."));
+        report.setActive(false);
+        giftReservationRepository.save(report);
         boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
@@ -379,9 +419,29 @@ public class WishlistService {
     ) {
         List<Object[]> stats = productRepository.summarizeVariants(List.of(item.getProduct().getId()));
         long stock = stats.isEmpty() ? 0 : ((Number) stats.get(0)[2]).longValue();
+        List<WishlistGiftPurchaseReportDTO> purchaseReports = giftReservationRepository
+            .findActivePurchasedElsewhereByUserIdAndProductId(
+                item.getUser().getId(),
+                item.getProduct().getId()
+            ).stream()
+            .map(this::toPurchaseReport)
+            .toList();
         return new WishlistItemResponseDTO(
-            item, notifyWhenAvailable, notifyOnPriceDrop, giftReservedQuantity, giftPurchasedQuantity,
+            item,
+            notifyWhenAvailable,
+            notifyOnPriceDrop,
+            giftReservedQuantity,
+            giftPurchasedQuantity,
+            purchaseReports,
             stockTotal(item.getProduct(), stock)
+        );
+    }
+
+    private WishlistGiftPurchaseReportDTO toPurchaseReport(WishlistGiftReservation report) {
+        return new WishlistGiftPurchaseReportDTO(
+            report.getId(),
+            report.getQuantity(),
+            report.getCreatedAt()
         );
     }
 
