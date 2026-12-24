@@ -354,6 +354,19 @@ class WishlistIntegrationTest {
                 .contentType("application/json")
                 .content("{\"giftNote\":\"" + "x".repeat(501) + "\"}"))
             .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-category", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("""
+                    {"giftCategory":"  Kitchen  "}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftCategory").value("Kitchen"));
+        mockMvc.perform(put("/api/wishlist/{id}/gift-category", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("{\"giftCategory\":\"" + "x".repeat(81) + "\"}"))
+            .andExpect(status().isBadRequest());
 
         MvcResult firstResult = mockMvc.perform(post("/api/wishlist/share")
                 .header("Authorization", customerToken))
@@ -396,6 +409,7 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.items[0].priority").value("HIGH"))
             .andExpect(jsonPath("$.items[0].giftNote")
                 .value("Blue, size M; please avoid wrapping."))
+            .andExpect(jsonPath("$.items[0].giftCategory").value("Kitchen"))
             .andExpect(jsonPath("$.closed").value(false))
             .andExpect(jsonPath("$.eventName").value("Wedding"))
             .andExpect(jsonPath("$.eventDate").value("2027-06-05"))

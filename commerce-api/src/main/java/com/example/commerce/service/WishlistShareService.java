@@ -188,7 +188,8 @@ public class WishlistShareService {
                 purchasedQuantity,
                 Math.max(0, desiredQuantity - reservedQuantity - purchasedQuantity),
                 item.getPriority(),
-                item.getGiftNote()
+                item.getGiftNote(),
+                item.getGiftCategory()
             );
         }).toList(), link.getEventName(), link.getEventDate(), link.getEventNote(), link.isClosed());
     }

@@ -161,6 +161,23 @@ export class WishlistService {
         );
   }
 
+  setGiftCategory(productId: number, giftCategory: string): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http
+      .put<WishlistItem>(`${this.apiUrl}/${productId}/gift-category`, { giftCategory })
+      .pipe(
+        tap((item) => {
+          if (this.activeSession === session) this.upsert(item);
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not save the gift category.'),
+        ),
+      );
+  }
+
   setStockAlert(productId: number, notifyWhenAvailable: boolean): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));

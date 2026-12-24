@@ -23,6 +23,7 @@ describe('SharedWishlistComponent reservation expiry', () => {
 
     expect(fixture.nativeElement.textContent).toContain('Priority: Normal');
     expect(fixture.nativeElement.textContent).toContain('Gift preference: Choose blue.');
+    expect(fixture.nativeElement.textContent).toContain('Category: Home');
     expect(fixture.nativeElement.textContent).toContain('Reservation expires');
     expect(fixture.componentInstance.reservationClaims()[12][0].expiresAt).toBe(expiresAt);
     fixture.destroy();
@@ -99,6 +100,24 @@ describe('SharedWishlistComponent reservation expiry', () => {
     expect(giftNames).toEqual(['High priority gift', 'Low priority gift']);
     fixture.destroy();
   });
+
+  it('filters shared gifts by category', () => {
+    const fixture = createFixture();
+    fixture.detectChanges();
+
+    const filter = fixture.nativeElement.querySelector(
+      '[aria-label="Filter registry by category"]',
+    ) as HTMLSelectElement;
+    filter.value = 'Kitchen';
+    filter.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const giftNames = [...fixture.nativeElement.querySelectorAll('ul > li h3')]
+      .map((heading: HTMLHeadingElement) => heading.textContent?.trim());
+    expect(giftNames).toEqual(['High priority gift']);
+    expect(fixture.nativeElement.textContent).toContain('Category: Kitchen');
+    fixture.destroy();
+  });
 });
 
 function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) {
@@ -119,6 +138,7 @@ function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) 
       giftRemainingQuantity: 0,
       priority: 'NORMAL',
       giftNote: 'Choose blue.',
+      giftCategory: 'Home',
     }, {
       productId: 13,
       sku: 'GIFT-13',
@@ -135,6 +155,7 @@ function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) 
       giftRemainingQuantity: 1,
       priority: 'HIGH',
       giftNote: null,
+      giftCategory: 'Kitchen',
     }, {
       productId: 14,
       sku: 'GIFT-14',
@@ -151,6 +172,7 @@ function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) 
       giftRemainingQuantity: 1,
       priority: 'LOW',
       giftNote: null,
+      giftCategory: 'Decor',
     }],
     closed: false,
     eventName: null,

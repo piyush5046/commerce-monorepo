@@ -18,5 +18,6 @@ public record SharedWishlistItemDTO(
     int giftPurchasedQuantity,
     int giftRemainingQuantity,
     WishlistPriority priority,
-    String giftNote
+    String giftNote,
+    String giftCategory
 ) {}
