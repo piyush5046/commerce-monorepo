@@ -109,20 +109,86 @@ class AdminInventoryIntegrationTest {
         mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":3,\"stockQuantity\":0}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.stockQuantity").value(0));
+        mockMvc.perform(get("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), variant.id()))
+            .andExpect(status().isUnauthorized());
+        ProductResponseDTO unrelatedRoot = products.createProduct(
+            new ProductRequestDTO("INV-UNRELATED", "Unrelated", new BigDecimal("5.00"), 0)
+        );
+        mockMvc.perform(get("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    unrelatedRoot.id(), variant.id()).header("Authorization", customer))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":0,\"stockQuantity\":1}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":1,\"stockQuantity\":0}"))
+            .andExpect(status().isOk());
+        ProductResponseDTO otherVariant = products.createVariant(root.id(),
+            new ProductVariantRequestDTO("INV-RED", "M", "Red", new BigDecimal("12.00"), 0));
         mockMvc.perform(put("/api/wishlist/{id}/stock-alert", root.id()).header("Authorization", customer)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
             .andExpect(status().isOk());
         var subscription = subscriptions.findByUserIdAndProductId(customerUser.getId(), root.id()).orElseThrow();
+        mockMvc.perform(get("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), variant.id()).header("Authorization", customer))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.variantId").value(variant.id()))
+            .andExpect(jsonPath("$.notifyWhenAvailable").value(false));
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyWhenAvailable").value(true));
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk());
+        var variantSubscription = subscriptions.findByUserIdAndProductId(
+            customerUser.getId(), variant.id()
+        ).orElseThrow();
+        assertThat(variantSubscription.getNotificationGeneration()).isEqualTo(1);
+        User otherCustomer = user(Role.CUSTOMER);
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), otherVariant.id()).header("Authorization", token(otherCustomer))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk());
+        var otherVariantSubscription = subscriptions.findByUserIdAndProductId(
+            otherCustomer.getId(), otherVariant.id()
+        ).orElseThrow();
 
         mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":0,\"stockQuantity\":4}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.stockQuantity").value(4));
         assertThat(subscription.isActive()).isFalse();
-        assertThat(outbox.findAll()).hasSize(1);
+        assertThat(variantSubscription.isActive()).isFalse();
+        assertThat(otherVariantSubscription.isActive()).isTrue();
+        assertThat(outbox.findAll()).hasSize(2);
+        assertThat(outbox.findAll().stream().map(entry -> entry.getBodyText()).toList())
+            .anyMatch(body -> body.contains("Size: M, Color: Blue"));
         mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":0,\"stockQuantity\":8}"))
             .andExpect(status().isConflict());
+        assertThat(outbox.findAll()).hasSize(2);
         assertThat(products.getProductById(variant.id()).stockQuantity()).isEqualTo(4);
+        mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":4,\"stockQuantity\":0}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                    root.id(), variant.id()).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk());
+        assertThat(variantSubscription.getNotificationGeneration()).isEqualTo(2);
+        mockMvc.perform(put("/api/admin/inventory/{id}", variant.id()).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":0,\"stockQuantity\":2}"))
+            .andExpect(status().isOk());
+        assertThat(variantSubscription.isActive()).isFalse();
+        assertThat(outbox.findByEventKey("stock-alert:" + variantSubscription.getId() + ":2")).isPresent();
+        assertThat(outbox.findAll()).hasSize(3);
         mockMvc.perform(put("/api/admin/inventory/{id}", root.id()).header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"expectedStock\":0,\"stockQuantity\":-1}"))
             .andExpect(status().isBadRequest());

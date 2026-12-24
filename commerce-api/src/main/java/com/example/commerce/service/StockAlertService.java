@@ -1,10 +1,11 @@
 package com.example.commerce.service;
 
-import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.OrderItem;
+import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,8 +36,12 @@ public class StockAlertService {
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + rootId));
         if (product.getStockQuantity() <= 0) return;
 
-        List<StockAlertSubscription> subscriptions = subscriptionRepository
-            .findActiveByProductIdForUpdate(rootId);
+        List<StockAlertSubscription> subscriptions = new ArrayList<>(
+            subscriptionRepository.findActiveByProductIdForUpdate(rootId)
+        );
+        if (!rootId.equals(productId)) {
+            subscriptions.addAll(subscriptionRepository.findActiveByProductIdForUpdate(productId));
+        }
         for (var subscription : subscriptions) {
             notificationOutboxService.enqueueBackInStock(subscription);
             subscription.setActive(false);

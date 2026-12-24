@@ -204,6 +204,60 @@ class WishlistIntegrationTest {
     }
 
     @Test
+    void variantStockAlertFiresWhenOrderCancellationRestoresTheSelectedSku() throws Exception {
+        AuthResponseDTO buyer = registerCustomer();
+        AuthResponseDTO watcher = registerCustomer();
+        ProductResponseDTO root = createProduct(0);
+        ProductResponseDTO variant = productService.createVariant(root.id(), new ProductVariantRequestDTO(
+            "CANCEL-ALERT-" + UUID.randomUUID(),
+            "M",
+            "Blue",
+            new BigDecimal("19.99"),
+            1
+        ));
+        CreateOrderRequestDTO orderRequest = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(variant.id(), 1)),
+            createAddress(buyer)
+        );
+        MvcResult orderResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", bearer(buyer.token()))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(orderRequest)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long orderId = objectMapper.readTree(orderResult.getResponse().getContentAsString())
+            .get("id").asLong();
+
+        mockMvc.perform(put(
+                "/api/wishlist/{productId}/variants/{variantId}/stock-alert",
+                root.id(),
+                variant.id()
+            ).header("Authorization", bearer(watcher.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyWhenAvailable").value(true));
+        var subscription = alertRepository.findByUserIdAndProductId(
+            userId(watcher), variant.id()
+        ).orElseThrow();
+
+        mockMvc.perform(post("/api/orders/{id}/cancel", orderId)
+                .header("Authorization", bearer(buyer.token())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        assertThat(subscription.isActive()).isFalse();
+        var alert = outboxRepository.findByEventKey(
+            "stock-alert:" + subscription.getId() + ":" + subscription.getNotificationGeneration()
+        ).orElseThrow();
+        assertThat(alert.getRecipientEmail()).isEqualTo(watcher.email());
+        assertThat(alert.getBodyText())
+            .contains("Size: M, Color: Blue")
+            .contains("is back in stock");
+    }
+
+    @Test
     void cancellationOfVariantNotifiesParentSubscribers() throws Exception {
         AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = createProduct(0);
