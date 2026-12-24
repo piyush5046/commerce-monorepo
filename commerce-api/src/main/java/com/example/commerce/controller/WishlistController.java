@@ -66,6 +66,15 @@ public class WishlistController {
         return wishlistService.clearGiftReservation(auth, productId);
     }
 
+    @DeleteMapping("/{productId}/purchased-elsewhere/{reportId}")
+    public WishlistItemResponseDTO removePurchasedElsewhereReport(
+        @PathVariable Long productId,
+        @PathVariable Long reportId,
+        Authentication auth
+    ) {
+        return wishlistService.removePurchasedElsewhereReport(auth, productId, reportId);
+    }
+
     @PutMapping("/{productId}/gift-quantity")
     public WishlistItemResponseDTO setGiftQuantity(
         @PathVariable Long productId,

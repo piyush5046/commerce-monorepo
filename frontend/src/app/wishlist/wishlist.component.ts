@@ -169,6 +169,30 @@ import { WishlistService } from '../services/wishlist.service';
                 </button>
                 Reserved {{ item.giftReservedQuantity }} · Purchased {{ item.giftPurchasedQuantity }}
                 of {{ item.giftDesiredQuantity }}
+                @if (item.giftPurchasedElsewhereReports.length > 0) {
+                  <section aria-label="Purchased-elsewhere reports">
+                    <p>Offline purchase reports (reporters are anonymous):</p>
+                    @for (
+                      report of item.giftPurchasedElsewhereReports;
+                      track report.id;
+                      let index = $index
+                    ) {
+                      <div>
+                        <span>
+                          Report {{ index + 1 }}: {{ report.quantity }} gift(s)
+                        </span>
+                        <button
+                          type="button"
+                          [disabled]="pendingProductId() === item.productId"
+                          [attr.aria-label]="'Remove offline purchase report ' + (index + 1) + ' for ' + item.name"
+                          (click)="removePurchasedElsewhereReport(item.productId, report.id)"
+                        >
+                          Remove report
+                        </button>
+                      </div>
+                    }
+                  </section>
+                }
                 <label>
                   Desired gifts
                   <input
@@ -443,6 +467,14 @@ export class WishlistComponent {
   clearGiftReservation(productId: number): void {
     this.pendingProductId.set(productId);
     this.wishlist.clearGiftReservation(productId).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  removePurchasedElsewhereReport(productId: number, reportId: number): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.removePurchasedElsewhereReport(productId, reportId).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
     });

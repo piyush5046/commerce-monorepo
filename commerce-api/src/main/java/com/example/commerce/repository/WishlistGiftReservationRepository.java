@@ -100,6 +100,48 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
     );
 
     @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.user.id = :userId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = true
+        order by reservation.createdAt desc
+        """)
+    List<WishlistGiftReservation> findActivePurchasedElsewhereByUserId(
+        @Param("userId") Long userId
+    );
+
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.user.id = :userId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = true
+        order by reservation.createdAt desc
+        """)
+    List<WishlistGiftReservation> findActivePurchasedElsewhereByUserIdAndProductId(
+        @Param("userId") Long userId,
+        @Param("productId") Long productId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.id = :reportId
+          and reservation.shareLink.user.id = :userId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = true
+        """)
+    Optional<WishlistGiftReservation> findActivePurchasedElsewhereByUserIdAndProductIdForUpdate(
+        @Param("userId") Long userId,
+        @Param("productId") Long productId,
+        @Param("reportId") Long reportId
+    );
+
+    @Query("""
         select coalesce(sum(reservation.quantity), 0)
         from WishlistGiftReservation reservation
         where reservation.shareLink.user.id = :userId

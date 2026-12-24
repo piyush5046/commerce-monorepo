@@ -746,6 +746,60 @@ class WishlistIntegrationTest {
     }
 
     @Test
+    void ownersCanRemoveAnAnonymousPurchasedElsewhereReport() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(2);
+        String customerToken = bearer(customer.token());
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":2}"))
+            .andExpect(status().isOk());
+        String shareToken = objectMapper.readTree(mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get("token").asText();
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
+                shareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
+
+        MvcResult ownerWishlist = mockMvc.perform(get("/api/wishlist").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].giftPurchasedElsewhereReports.length()").value(1))
+            .andExpect(jsonPath("$[0].giftPurchasedElsewhereReports[0].quantity").value(1))
+            .andExpect(jsonPath("$[0].giftPurchasedElsewhereReports[0].reportedAt").isNotEmpty())
+            .andExpect(jsonPath("$[0].giftPurchasedElsewhereReports[0].reporterEmail").doesNotExist())
+            .andReturn();
+        long reportId = objectMapper.readTree(ownerWishlist.getResponse().getContentAsString())
+            .get(0).get("giftPurchasedElsewhereReports").get(0).get("id").asLong();
+
+        mockMvc.perform(delete(
+                "/api/wishlist/{productId}/purchased-elsewhere/{reportId}",
+                product.id(),
+                reportId
+            ).header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftPurchasedQuantity").value(0))
+            .andExpect(jsonPath("$.giftPurchasedElsewhereReports").isEmpty())
+            .andExpect(jsonPath("$.giftRemainingQuantity").value(2));
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(2));
+        mockMvc.perform(delete(
+                "/api/wishlist/{productId}/purchased-elsewhere/{reportId}",
+                product.id(),
+                reportId
+            ).header("Authorization", customerToken))
+            .andExpect(status().isNotFound());
+    }
+
+    @Test
     void closedGiftRegistryBlocksNewReservationsButAllowsExistingClaimsAndReopening() throws Exception {
         AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = createProduct(4);
@@ -987,6 +1041,12 @@ class WishlistIntegrationTest {
             .findAllByUserIdAndProductId(userId(customer), product.id()).get(0);
         assertThat(reservation.getOrderId()).isEqualTo(orderId);
         assertThat(reservation.isPurchased()).isFalse();
+        mockMvc.perform(delete(
+                "/api/wishlist/{productId}/purchased-elsewhere/{reportId}",
+                product.id(),
+                reservation.getId()
+            ).header("Authorization", customerToken))
+            .andExpect(status().isNotFound());
         assertThat(productService.getProductById(variant.id()).stockQuantity()).isEqualTo(2);
         MvcResult extraReservationResult = mockMvc.perform(post(
                 "/api/shared-wishlists/{token}/products/{productId}/reservation",
