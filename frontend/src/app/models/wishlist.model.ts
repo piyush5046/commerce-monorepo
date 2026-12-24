@@ -61,6 +61,14 @@ export interface WishlistRegistryCollaborator {
   acceptedAt: string | null;
 }
 
+export interface WishlistRegistryActivity {
+  id: number;
+  actorName: string;
+  action: string;
+  summary: string;
+  occurredAt: string;
+}
+
 export interface WishlistShareToken {
   token: string;
 }

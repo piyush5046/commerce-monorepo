@@ -23,6 +23,7 @@ import com.example.commerce.repository.WishlistItemRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -45,6 +46,7 @@ public class WishlistService {
     private final WishlistGiftReservationRepository giftReservationRepository;
     private final WishlistShareLinkRepository shareRepository;
     private final WishlistRegistryAccessService registryAccess;
+    private final WishlistRegistryActivityService registryActivity;
 
     public WishlistService(
         WishlistItemRepository wishlistRepository,
@@ -54,7 +56,8 @@ public class WishlistService {
         PriceDropAlertService priceDropAlertService,
         WishlistGiftReservationRepository giftReservationRepository,
         WishlistShareLinkRepository shareRepository,
-        WishlistRegistryAccessService registryAccess
+        WishlistRegistryAccessService registryAccess,
+        WishlistRegistryActivityService registryActivity
     ) {
         this.wishlistRepository = wishlistRepository;
         this.alertRepository = alertRepository;
@@ -64,6 +67,7 @@ public class WishlistService {
         this.giftReservationRepository = giftReservationRepository;
         this.shareRepository = shareRepository;
         this.registryAccess = registryAccess;
+        this.registryActivity = registryActivity;
     }
 
     public List<WishlistItemResponseDTO> getWishlist(Authentication auth, Long registryId) {
@@ -110,14 +114,22 @@ public class WishlistService {
         Product product = findProductOrThrow(productId);
         WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         User owner = registry.getUser();
-        WishlistItem item = wishlistRepository.findByRegistryIdAndProductId(registry.getId(), productId)
-            .orElseGet(() -> {
-                WishlistItem newItem = new WishlistItem();
-                newItem.setUser(owner);
-                newItem.setRegistry(registry);
-                newItem.setProduct(product);
-                return wishlistRepository.save(newItem);
-            });
+        var existingItem = wishlistRepository.findByRegistryIdAndProductId(registry.getId(), productId);
+        WishlistItem item = existingItem.orElseGet(() -> {
+            WishlistItem newItem = new WishlistItem();
+            newItem.setUser(owner);
+            newItem.setRegistry(registry);
+            newItem.setProduct(product);
+            return wishlistRepository.save(newItem);
+        });
+        if (existingItem.isEmpty()) {
+            registryActivity.record(
+                registry,
+                user,
+                "ITEM_ADDED",
+                "Added \"" + product.getName() + "\" to the registry."
+            );
+        }
         boolean notify = alertRepository.findByUserIdAndProductId(owner.getId(), productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
@@ -134,7 +146,10 @@ public class WishlistService {
         User user = resolveUser(auth);
         WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
         Long ownerId = registry.getUser().getId();
-        wishlistRepository.findByRegistryIdAndProductIdForUpdate(registry.getId(), productId);
+        WishlistItem item = wishlistRepository.findByRegistryIdAndProductIdForUpdate(
+            registry.getId(),
+            productId
+        ).orElse(null);
         List<WishlistGiftReservation> reservations =
             giftReservationRepository.findAllByRegistryIdAndProductId(registry.getId(), productId);
         if (reservations.stream().anyMatch(reservation ->
@@ -147,6 +162,14 @@ public class WishlistService {
         giftReservationRepository.deleteAll(reservations);
         giftReservationRepository.flush();
         wishlistRepository.deleteByRegistryIdAndProductId(registry.getId(), productId);
+        if (item != null) {
+            registryActivity.record(
+                registry,
+                user,
+                "ITEM_REMOVED",
+                "Removed \"" + item.getProduct().getName() + "\" from the registry."
+            );
+        }
         if (!wishlistRepository.existsByUserIdAndProductId(ownerId, productId)) {
             alertRepository.findByUserIdAndProductId(ownerId, productId).ifPresent(subscription -> {
                 subscription.setActive(false);
@@ -243,8 +266,17 @@ public class WishlistService {
                 "Desired quantity cannot be lower than the quantity already reserved or purchased."
             );
         }
+        boolean changed = item.getDesiredGiftQuantity() != request.desiredQuantity();
         item.setDesiredGiftQuantity(request.desiredQuantity());
         wishlistRepository.save(item);
+        if (changed) {
+            registryActivity.record(
+                registry,
+                user,
+                "GIFT_QUANTITY_UPDATED",
+                "Updated the desired quantity for \"" + item.getProduct().getName() + "\"."
+            );
+        }
         boolean notifyStock = alertRepository.findByUserIdAndProductId(ownerId, productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
@@ -271,8 +303,17 @@ public class WishlistService {
             .orElseThrow(() -> new ResourceNotFoundException(
                 "Wishlist item not found for product id: " + productId
             ));
+        boolean changed = item.getPriority() != request.priority();
         item.setPriority(request.priority());
         wishlistRepository.save(item);
+        if (changed) {
+            registryActivity.record(
+                registry,
+                user,
+                "GIFT_PRIORITY_UPDATED",
+                "Updated the gift priority for \"" + item.getProduct().getName() + "\"."
+            );
+        }
         boolean notifyStock = alertRepository.findByUserIdAndProductId(ownerId, productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
@@ -300,8 +341,18 @@ public class WishlistService {
                 "Wishlist item not found for product id: " + productId
             ));
         String giftNote = request.giftNote();
-        item.setGiftNote(giftNote == null || giftNote.isBlank() ? null : giftNote.strip());
+            String normalizedGiftNote = giftNote == null || giftNote.isBlank() ? null : giftNote.strip();
+            boolean changed = !Objects.equals(item.getGiftNote(), normalizedGiftNote);
+            item.setGiftNote(normalizedGiftNote);
         wishlistRepository.save(item);
+            if (changed) {
+                registryActivity.record(
+                    registry,
+                    user,
+                    "GIFT_NOTE_UPDATED",
+                    "Updated the gift preference for \"" + item.getProduct().getName() + "\"."
+                );
+            }
         boolean notifyStock = alertRepository.findByUserIdAndProductId(ownerId, productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
@@ -329,10 +380,20 @@ public class WishlistService {
                 "Wishlist item not found for product id: " + productId
             ));
         String giftCategory = request.giftCategory();
-        item.setGiftCategory(
-            giftCategory == null || giftCategory.isBlank() ? null : giftCategory.strip()
-        );
+            String normalizedGiftCategory = giftCategory == null || giftCategory.isBlank()
+                ? null
+                : giftCategory.strip();
+            boolean changed = !Objects.equals(item.getGiftCategory(), normalizedGiftCategory);
+            item.setGiftCategory(normalizedGiftCategory);
         wishlistRepository.save(item);
+            if (changed) {
+                registryActivity.record(
+                    registry,
+                    user,
+                    "GIFT_CATEGORY_UPDATED",
+                    "Updated the category for \"" + item.getProduct().getName() + "\"."
+                );
+            }
         boolean notifyStock = alertRepository.findByUserIdAndProductId(ownerId, productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
@@ -376,6 +437,12 @@ public class WishlistService {
             item.setRegistry(registry);
             item.setProduct(product);
             item = wishlistRepository.save(item);
+            registryActivity.record(
+                registry,
+                user,
+                "ITEM_ADDED",
+                "Added \"" + product.getName() + "\" to the registry."
+            );
         }
 
         StockAlertSubscription subscription = alertRepository
@@ -435,6 +502,12 @@ public class WishlistService {
             item.setRegistry(registry);
             item.setProduct(product);
             item = wishlistRepository.save(item);
+            registryActivity.record(
+                registry,
+                user,
+                "ITEM_ADDED",
+                "Added \"" + product.getName() + "\" to the registry."
+            );
         }
         boolean notifyStock = alertRepository.findByUserIdAndProductId(owner.getId(), productId)
             .map(StockAlertSubscription::isActive)
