@@ -3,6 +3,7 @@ import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AuthService } from './auth/auth.service';
 import { CartService } from './services/cart.service';
 import { StoreCurrencyService } from './services/store-currency.service';
+import { ProductComparisonService } from './catalog/product-comparison.service';
 
 @Component({
   selector: 'app-root',
@@ -13,6 +14,7 @@ import { StoreCurrencyService } from './services/store-currency.service';
       <a routerLink="/">Catalog</a>
       <a routerLink="/checkout">Checkout ({{ cart.totalCount() }})</a>
       <a routerLink="/track-order">Track order</a>
+      <a routerLink="/compare">Compare ({{ comparison.products().length }}/4)</a>
       <a routerLink="/addresses">Addresses</a>
       <a routerLink="/orders">Orders</a>
       @if (auth.isAuthenticated()) {
@@ -63,6 +65,7 @@ export class App {
   readonly cart = inject(CartService);
   readonly auth = inject(AuthService);
   readonly currency = inject(StoreCurrencyService);
+  readonly comparison = inject(ProductComparisonService);
   private readonly router = inject(Router);
 
   logout(): void {

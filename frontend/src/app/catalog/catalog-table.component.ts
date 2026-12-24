@@ -13,6 +13,7 @@ import { WishlistService } from '../services/wishlist.service';
 import { ProductFormComponent } from './product-form.component';
 import { Category } from '../models/category.model';
 import { CategoryService } from '../services/category.service';
+import { ProductComparisonService } from './product-comparison.service';
 
 @Component({
   selector: 'app-catalog-table',
@@ -54,6 +55,7 @@ import { CategoryService } from '../services/category.service';
     @if (wishlist.errorMessage()) {
       <p role="alert" style="color:#b91c1c;">{{ wishlist.errorMessage() }}</p>
     }
+    @if (comparison.error()) { <p role="alert">{{ comparison.error() }}</p> }
 
     <form (submit)="$event.preventDefault(); applyFilters(search.value, minPrice.value, maxPrice.value, inStock.checked, sort.value, categoryFilter.value)">
       <label>
@@ -183,6 +185,9 @@ import { CategoryService } from '../services/category.service';
               } @else if ((product.totalStock ?? product.stockQuantity) === 0) {
                 <a routerLink="/login">Sign in for a restock alert</a>
               }
+              <button type="button" (click)="comparison.toggle(product)">
+                {{ comparison.contains(product.id) ? 'Remove comparison' : 'Compare' }}
+              </button>
               @if (auth.isAdmin()) {
                 <button type="button" (click)="editingProduct.set(product)">Edit</button>
                 <button type="button" (click)="onDelete(product.id)">Delete</button>
@@ -212,6 +217,7 @@ export class CatalogTableComponent implements OnInit, OnDestroy {
   readonly cart = inject(CartService);
   readonly auth = inject(AuthService);
   readonly wishlist = inject(WishlistService);
+  readonly comparison = inject(ProductComparisonService);
 
   readonly products = signal<Product[]>([]);
   readonly categories = signal<Category[]>([]);

@@ -10,6 +10,7 @@ import { CartService } from '../services/cart.service';
 import { WishlistService } from '../services/wishlist.service';
 import { Product } from '../models/product.model';
 import { ProductReviewsResponse } from '../models/product-review.model';
+import { ProductComparisonService } from './product-comparison.service';
 
 @Component({
   selector: 'app-product-detail',
@@ -72,6 +73,10 @@ import { ProductReviewsResponse } from '../models/product-review.model';
         @if (wishlist.errorMessage()) {
           <p role="alert">{{ wishlist.errorMessage() }}</p>
         }
+        <button type="button" (click)="comparison.toggle(item)">
+          {{ comparison.contains(item.id) ? 'Remove comparison' : 'Compare' }}
+        </button>
+        @if (comparison.error()) { <p role="alert">{{ comparison.error() }}</p> }
       </article>
       @if (auth.isAdmin()) {
         <section aria-label="Manage product options">
@@ -161,6 +166,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly cart = inject(CartService);
   readonly wishlist = inject(WishlistService);
   readonly auth = inject(AuthService);
+  readonly comparison = inject(ProductComparisonService);
 
   readonly product = signal<Product | null>(null);
   readonly loading = signal(false);

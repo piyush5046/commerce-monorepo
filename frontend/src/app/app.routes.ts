@@ -5,6 +5,7 @@ import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { CatalogTableComponent } from './catalog/catalog-table.component';
 import { ProductDetailComponent } from './catalog/product-detail.component';
+import { ProductComparisonComponent } from './catalog/product-comparison.component';
 import { CheckoutPageComponent } from './checkout/checkout-page.component';
 import { OrdersHistoryComponent } from './orders/orders-history.component';
 import { AdminOrdersComponent } from './orders/admin-orders.component';
@@ -29,6 +30,7 @@ import { OrderTrackingComponent } from './orders/order-tracking.component';
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
   { path: 'products/:id', component: ProductDetailComponent },
+  { path: 'compare', component: ProductComparisonComponent },
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
   { path: 'forgot-password', component: ForgotPasswordComponent },
