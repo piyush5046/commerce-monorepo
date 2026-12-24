@@ -15,6 +15,7 @@ import {
   WishlistShareToken,
   WishlistRegistryInvitation,
   WishlistRegistryCollaborator,
+  WishlistRegistryActivity,
 } from '../models/wishlist.model';
 
 @Injectable({ providedIn: 'root' })
@@ -28,11 +29,15 @@ export class WishlistService {
   private shareStatusSubscription: Subscription | null = null;
   private invitationSubscription: Subscription | null = null;
   private collaboratorSubscription: Subscription | null = null;
+  private activitySubscription: Subscription | null = null;
 
   readonly items = signal<WishlistItem[]>([]);
   readonly registries = signal<WishlistRegistry[]>([]);
   readonly pendingInvitations = signal<WishlistRegistryInvitation[]>([]);
   readonly collaborators = signal<WishlistRegistryCollaborator[]>([]);
+  readonly activity = signal<WishlistRegistryActivity[]>([]);
+  readonly activityLoading = signal(false);
+  readonly activityError = signal<string | null>(null);
   readonly selectedRegistryId = signal<number | null>(null);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -188,6 +193,38 @@ export class WishlistService {
           this.fail(error, 'Could not revoke this co-manager.'),
         ),
       );
+  }
+
+  loadActivity(): void {
+    const session = this.currentSessionKey();
+    const registryId = this.selectedRegistryId();
+    this.activitySubscription?.unsubscribe();
+    this.activity.set([]);
+    this.activityError.set(null);
+    if (!session || registryId === null) {
+      this.activityLoading.set(false);
+      return;
+    }
+
+    this.activityLoading.set(true);
+    this.activitySubscription = this.http
+      .get<WishlistRegistryActivity[]>(`${this.apiUrl}/registries/${registryId}/activity`)
+      .subscribe({
+        next: (activities) => {
+          if (this.activeSession === session && this.selectedRegistryId() === registryId) {
+            this.activity.set(activities);
+            this.activityLoading.set(false);
+          }
+        },
+        error: (error: unknown) => {
+          if (this.activeSession === session && this.selectedRegistryId() === registryId) {
+            this.activityError.set(
+              this.getErrorMessage(error, 'Could not load registry activity.'),
+            );
+            this.activityLoading.set(false);
+          }
+        },
+      });
   }
 
   addProduct(productId: number): Observable<WishlistItem> {
@@ -503,8 +540,12 @@ export class WishlistService {
     this.stopShareStatusLoad();
     this.invitationSubscription?.unsubscribe();
     this.collaboratorSubscription?.unsubscribe();
+    this.activitySubscription?.unsubscribe();
     this.pendingInvitations.set([]);
     this.collaborators.set([]);
+    this.activity.set([]);
+    this.activityLoading.set(false);
+    this.activityError.set(null);
     this.items.set([]);
     this.registries.set([]);
     this.selectedRegistryId.set(null);

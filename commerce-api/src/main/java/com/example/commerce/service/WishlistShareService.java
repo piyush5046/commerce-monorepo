@@ -51,6 +51,7 @@ public class WishlistShareService {
     private final UserRepository userRepository;
     private final GiftRegistrySettingsService giftRegistrySettings;
     private final WishlistRegistryAccessService registryAccess;
+    private final WishlistRegistryActivityService registryActivity;
 
     public WishlistShareService(
         WishlistShareLinkRepository shareRepository,
@@ -59,7 +60,8 @@ public class WishlistShareService {
         ProductRepository productRepository,
         UserRepository userRepository,
         GiftRegistrySettingsService giftRegistrySettings,
-        WishlistRegistryAccessService registryAccess
+        WishlistRegistryAccessService registryAccess,
+        WishlistRegistryActivityService registryActivity
     ) {
         this.shareRepository = shareRepository;
         this.wishlistRepository = wishlistRepository;
@@ -68,6 +70,7 @@ public class WishlistShareService {
         this.userRepository = userRepository;
         this.giftRegistrySettings = giftRegistrySettings;
         this.registryAccess = registryAccess;
+        this.registryActivity = registryActivity;
     }
 
     @Transactional
@@ -83,10 +86,17 @@ public class WishlistShareService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add a product before sharing your wishlist.");
         }
 
+        boolean wasActive = link.isActive();
         String token = newShareToken();
         link.setTokenHash(GuestOrderService.hash(token));
         link.setActive(true);
         shareRepository.save(link);
+        registryActivity.record(
+            link,
+            user,
+            "SHARE_LINK_CREATED",
+            wasActive ? "Replaced the registry share link." : "Created a registry share link."
+        );
         return new WishlistShareTokenDTO(token);
     }
 
@@ -128,12 +138,19 @@ public class WishlistShareService {
         User user = resolveUserForUpdate(auth);
         WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
         String eventName = normalizeOptionalText(request.eventName());
+        String eventNote = normalizeOptionalText(request.eventNote());
+        boolean changed = !Objects.equals(link.getEventName(), eventName)
+            || !Objects.equals(link.getEventDate(), request.eventDate())
+            || !Objects.equals(link.getEventNote(), eventNote);
         if (!Objects.equals(link.getEventDate(), request.eventDate())) {
             link.invalidateEventReminder();
         }
         link.setEventName(eventName);
         link.setEventDate(request.eventDate());
-        link.setEventNote(normalizeOptionalText(request.eventNote()));
+        link.setEventNote(eventNote);
+        if (changed) {
+            registryActivity.record(link, user, "EVENT_DETAILS_UPDATED", "Updated registry event details.");
+        }
         return toShareStatus(shareRepository.save(link));
     }
 
@@ -151,12 +168,21 @@ public class WishlistShareService {
         }
         User user = resolveUserForUpdate(auth);
         WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
-        if (link.isEventReminderEnabled() != request.enabled()
-            || link.getEventReminderDaysBefore() != request.daysBefore()) {
+        boolean changed = link.isEventReminderEnabled() != request.enabled()
+            || link.getEventReminderDaysBefore() != request.daysBefore();
+        if (changed) {
             link.invalidateEventReminder();
         }
         link.setEventReminderEnabled(request.enabled());
         link.setEventReminderDaysBefore(request.daysBefore());
+        if (changed) {
+            registryActivity.record(
+                link,
+                user,
+                "REMINDER_SETTINGS_UPDATED",
+                "Updated registry reminder settings."
+            );
+        }
         return toShareStatus(shareRepository.save(link));
     }
 
@@ -168,7 +194,16 @@ public class WishlistShareService {
     ) {
         User user = resolveUserForUpdate(auth);
         WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
+        boolean changed = link.isClosed() != request.closed();
         link.setClosed(request.closed());
+        if (changed) {
+            registryActivity.record(
+                link,
+                user,
+                request.closed() ? "REGISTRY_CLOSED" : "REGISTRY_REOPENED",
+                request.closed() ? "Closed the registry to new reservations." : "Reopened the registry."
+            );
+        }
         return toShareStatus(shareRepository.save(link));
     }
 
@@ -176,7 +211,11 @@ public class WishlistShareService {
     public void revokeShareLink(Authentication auth, Long registryId) {
         User user = resolveUserForUpdate(auth);
         WishlistShareLink link = resolveRegistryForUpdate(user, registryId);
+        boolean wasActive = link.isActive();
         link.setActive(false);
+        if (wasActive) {
+            registryActivity.record(link, user, "SHARE_LINK_REVOKED", "Revoked the registry share link.");
+        }
         shareRepository.save(link);
     }
 

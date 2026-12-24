@@ -2,7 +2,11 @@ import { of } from 'rxjs';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { WishlistItem } from '../models/wishlist.model';
+import {
+  WishlistItem,
+  WishlistRegistry,
+  WishlistRegistryActivity,
+} from '../models/wishlist.model';
 import { StoreCurrencyService } from '../services/store-currency.service';
 import { WishlistService } from '../services/wishlist.service';
 import { WishlistComponent } from './wishlist.component';
@@ -91,6 +95,10 @@ describe('WishlistComponent', () => {
       ...items()[0],
       giftPurchasedElsewhereReports: [],
     }));
+    const registries = signal<WishlistRegistry[]>([]);
+    const selectedRegistryId = signal<number | null>(null);
+    const activity = signal<WishlistRegistryActivity[]>([]);
+    const loadActivity = vi.fn();
     TestBed.configureTestingModule({
       imports: [WishlistComponent],
       providers: [
@@ -99,10 +107,14 @@ describe('WishlistComponent', () => {
           provide: WishlistService,
           useValue: {
             items,
-            registries: signal([]),
+            registries,
             pendingInvitations: signal([]),
             collaborators: signal([]),
-            selectedRegistryId: signal(null),
+            selectedRegistryId,
+            activity,
+            activityLoading: signal(false),
+            activityError: signal(null),
+            loadActivity,
             errorMessage: signal(null),
             loading: signal(false),
             shareActive: signal(false),
@@ -203,6 +215,32 @@ describe('WishlistComponent', () => {
       .find((button: HTMLButtonElement) => button.textContent?.includes('Save reminder settings'));
     reminderButton?.click();
     expect(updateReminderSettings).toHaveBeenCalledWith(false, 14);
+
+    registries.set([{
+      id: 7,
+      name: 'Birthday',
+      defaultRegistry: true,
+      owner: true,
+      shareActive: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    }]);
+    selectedRegistryId.set(7);
+    activity.set([{
+      id: 1,
+      actorName: 'Co-manager',
+      action: 'EVENT_DETAILS_UPDATED',
+      summary: 'Updated registry event details.',
+      occurredAt: '2026-12-24T00:00:00Z',
+    }]);
+    fixture.detectChanges();
+    expect(loadActivity).toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Recent registry activity');
+    expect(fixture.nativeElement.textContent).toContain('Co-manager');
     fixture.destroy();
   });
 });

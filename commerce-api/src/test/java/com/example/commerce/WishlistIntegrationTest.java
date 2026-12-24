@@ -1319,6 +1319,39 @@ class WishlistIntegrationTest {
             .andExpect(status().isOk());
         assertThat(wishlistItemRepository.findByRegistryIdAndProductId(registryId, product.id())
             .orElseThrow().getUser().getId()).isEqualTo(userId(owner));
+        mockMvc.perform(put("/api/wishlist/{productId}/gift-quantity", product.id())
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":3}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"eventName":"Birthday","eventNote":"Private event note"}
+                    """))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/wishlist/registries/{registryId}/activity", registryId)
+                .header("Authorization", bearer(unrelatedUser.token())))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/wishlist/registries/{registryId}/activity", registryId)
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", containsString("no-store")))
+            .andExpect(jsonPath("$[0].actorName").value(coManager.email()))
+            .andExpect(jsonPath("$[0].action").value("EVENT_DETAILS_UPDATED"))
+            .andExpect(jsonPath("$[1].action").value("GIFT_QUANTITY_UPDATED"))
+            .andExpect(jsonPath("$[2].action").value("ITEM_ADDED"))
+            .andExpect(jsonPath("$[0].summary").value(containsString("event details")))
+            .andExpect(jsonPath("$[0].summary").value(org.hamcrest.Matchers.not(
+                containsString("Private event note")
+            )));
+        mockMvc.perform(get("/api/wishlist/registries/{registryId}/activity", registryId)
+                .header("Authorization", ownerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(3));
         mockMvc.perform(put("/api/wishlist/{productId}/stock-alert", product.id())
                 .param("registryId", Long.toString(registryId))
                 .header("Authorization", coManagerToken)
@@ -1334,6 +1367,9 @@ class WishlistIntegrationTest {
             .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/wishlist")
                 .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/wishlist/registries/{registryId}/activity", registryId)
                 .header("Authorization", coManagerToken))
             .andExpect(status().isNotFound());
     }

@@ -17,7 +17,9 @@ import com.example.commerce.dto.WishlistRegistryCreateRequestDTO;
 import com.example.commerce.dto.WishlistRegistryCollaboratorDTO;
 import com.example.commerce.dto.WishlistRegistryInvitationDTO;
 import com.example.commerce.dto.WishlistRegistryInviteRequestDTO;
+import com.example.commerce.dto.WishlistRegistryActivityDTO;
 import com.example.commerce.service.WishlistService;
+import com.example.commerce.service.WishlistRegistryActivityService;
 import com.example.commerce.service.WishlistRegistryCollaboratorService;
 import com.example.commerce.service.WishlistShareService;
 import jakarta.validation.Valid;
@@ -44,15 +46,18 @@ public class WishlistController {
     private final WishlistService wishlistService;
     private final WishlistShareService shareService;
     private final WishlistRegistryCollaboratorService collaboratorService;
+    private final WishlistRegistryActivityService activityService;
 
     public WishlistController(
         WishlistService wishlistService,
         WishlistShareService shareService,
-        WishlistRegistryCollaboratorService collaboratorService
+        WishlistRegistryCollaboratorService collaboratorService,
+        WishlistRegistryActivityService activityService
     ) {
         this.wishlistService = wishlistService;
         this.shareService = shareService;
         this.collaboratorService = collaboratorService;
+        this.activityService = activityService;
     }
 
     @GetMapping("/registries")
@@ -66,6 +71,16 @@ public class WishlistController {
         Authentication auth
     ) {
         return shareService.createRegistry(auth, request);
+    }
+
+    @GetMapping("/registries/{registryId}/activity")
+    public ResponseEntity<List<WishlistRegistryActivityDTO>> getRegistryActivity(
+        @PathVariable Long registryId,
+        Authentication auth
+    ) {
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(activityService.getActivity(auth, registryId));
     }
 
     @PostMapping("/registries/{registryId}/collaborators")

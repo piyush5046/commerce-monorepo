@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { MoneyPipe } from '../services/money.pipe';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -6,7 +7,7 @@ import { WishlistService } from '../services/wishlist.service';
 @Component({
   selector: 'app-wishlist',
   standalone: true,
-  imports: [MoneyPipe, RouterLink],
+  imports: [DatePipe, MoneyPipe, RouterLink],
   template: `
     <h2>Wishlist</h2>
     @if (wishlist.pendingInvitations().length > 0) {
@@ -64,6 +65,37 @@ import { WishlistService } from '../services/wishlist.service';
         {{ registryPending() ? 'Creating registry...' : 'Create registry' }}
       </button>
     </section>
+    @if (wishlist.selectedRegistryId() !== null) {
+      <section aria-label="Registry activity">
+        <h3>Recent registry activity</h3>
+        <button
+          type="button"
+          [disabled]="wishlist.activityLoading()"
+          (click)="wishlist.loadActivity()"
+        >
+          {{ wishlist.activityLoading() ? 'Refreshing activity...' : 'Refresh activity' }}
+        </button>
+        @if (wishlist.activityError()) {
+          <p role="alert">{{ wishlist.activityError() }}</p>
+        } @else if (wishlist.activityLoading()) {
+          <p>Loading recent activity...</p>
+        } @else {
+          <ol>
+            @for (entry of wishlist.activity(); track entry.id) {
+              <li>
+                <strong>{{ entry.actorName }}</strong>
+                {{ entry.summary }}
+                <time [attr.datetime]="entry.occurredAt">
+                  {{ entry.occurredAt | date: 'medium' }}
+                </time>
+              </li>
+            } @empty {
+              <li>No registry activity yet.</li>
+            }
+          </ol>
+        }
+      </section>
+    }
     @if (wishlist.errorMessage()) {
       <p role="alert" style="color:#b91c1c;">{{ wishlist.errorMessage() }}</p>
     }
@@ -492,6 +524,9 @@ export class WishlistComponent {
         this.wishlist.selectRegistry(requestedId);
       }
     });
+    effect(() => {
+      if (this.wishlist.selectedRegistryId() !== null) this.wishlist.loadActivity();
+    });
   }
   readonly registryProgress = computed(() => {
     const items = this.wishlist.items();
@@ -537,7 +572,10 @@ export class WishlistComponent {
   toggleAlert(productId: number, currentlyEnabled: boolean): void {
     this.pendingProductId.set(productId);
     this.wishlist.setStockAlert(productId, !currentlyEnabled).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -593,7 +631,10 @@ export class WishlistComponent {
   togglePriceDropAlert(productId: number, currentlyEnabled: boolean): void {
     this.pendingProductId.set(productId);
     this.wishlist.setPriceDropAlert(productId, !currentlyEnabled).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -601,7 +642,10 @@ export class WishlistComponent {
   remove(productId: number): void {
     this.pendingProductId.set(productId);
     this.wishlist.removeProduct(productId).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -614,6 +658,7 @@ export class WishlistComponent {
           `${window.location.origin}/wishlist/shared/${encodeURIComponent(token)}`,
         );
         this.sharePending.set(false);
+        this.wishlist.loadActivity();
       },
       error: () => this.sharePending.set(false),
     });
@@ -625,6 +670,7 @@ export class WishlistComponent {
       next: () => {
         this.shareUrl.set(null);
         this.sharePending.set(false);
+        this.wishlist.loadActivity();
       },
       error: () => this.sharePending.set(false),
     });
@@ -649,7 +695,10 @@ export class WishlistComponent {
   setGiftQuantity(productId: number, desiredQuantity: number): void {
     this.pendingProductId.set(productId);
     this.wishlist.setGiftQuantity(productId, desiredQuantity).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -658,7 +707,10 @@ export class WishlistComponent {
     if (value !== 'HIGH' && value !== 'NORMAL' && value !== 'LOW') return;
     this.pendingProductId.set(productId);
     this.wishlist.setPriority(productId, value).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -666,7 +718,10 @@ export class WishlistComponent {
   setGiftNote(productId: number, giftNote: string): void {
     this.pendingProductId.set(productId);
     this.wishlist.setGiftNote(productId, giftNote).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -674,7 +729,10 @@ export class WishlistComponent {
   setGiftCategory(productId: number, giftCategory: string): void {
     this.pendingProductId.set(productId);
     this.wishlist.setGiftCategory(productId, giftCategory).subscribe({
-      next: () => this.pendingProductId.set(null),
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }
@@ -682,7 +740,10 @@ export class WishlistComponent {
   saveRegistryEvent(eventName: string, eventDate: string, eventNote: string): void {
     this.eventPending.set(true);
     this.wishlist.updateRegistryEvent(eventName, eventDate, eventNote).subscribe({
-      next: () => this.eventPending.set(false),
+      next: () => {
+        this.eventPending.set(false);
+        this.wishlist.loadActivity();
+      },
       error: () => this.eventPending.set(false),
     });
   }
@@ -690,7 +751,10 @@ export class WishlistComponent {
   saveReminderSettings(enabled: boolean, daysBefore: string): void {
     this.eventPending.set(true);
     this.wishlist.updateRegistryReminderSettings(enabled, Number(daysBefore)).subscribe({
-      next: () => this.eventPending.set(false),
+      next: () => {
+        this.eventPending.set(false);
+        this.wishlist.loadActivity();
+      },
       error: () => this.eventPending.set(false),
     });
   }
@@ -698,7 +762,10 @@ export class WishlistComponent {
   setRegistryClosed(closed: boolean): void {
     this.eventPending.set(true);
     this.wishlist.setRegistryClosed(closed).subscribe({
-      next: () => this.eventPending.set(false),
+      next: () => {
+        this.eventPending.set(false);
+        this.wishlist.loadActivity();
+      },
       error: () => this.eventPending.set(false),
     });
   }

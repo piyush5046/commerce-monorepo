@@ -575,4 +575,45 @@ describe('WishlistService', () => {
     expect(wishlist.collaborators()).toHaveLength(1);
     expect(wishlist.collaborators()[0].status).toBe('PENDING');
   });
+
+  it('loads private activity for the selected registry', () => {
+    const wishlist = TestBed.inject(WishlistService);
+    TestBed.flushEffects();
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries`).flush([{
+      id: 7,
+      name: 'Birthday',
+      defaultRegistry: true,
+      owner: true,
+      shareActive: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    }]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/collaborator-invitations`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries/7/collaborators`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist?registryId=7`).flush([]);
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share?registryId=7`).flush({
+      active: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
+    });
+
+    wishlist.loadActivity();
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/registries/7/activity`).flush([{
+      id: 4,
+      actorName: 'Owner',
+      action: 'ITEM_ADDED',
+      summary: 'Added a gift to the registry.',
+      occurredAt: '2026-12-24T00:00:00Z',
+    }]);
+    expect(wishlist.activity()).toHaveLength(1);
+    expect(wishlist.activity()[0].actorName).toBe('Owner');
+  });
 });
