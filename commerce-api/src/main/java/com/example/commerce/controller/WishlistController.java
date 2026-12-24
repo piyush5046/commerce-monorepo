@@ -5,6 +5,7 @@ import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
 import com.example.commerce.dto.WishlistGiftCategoryRequestDTO;
+import com.example.commerce.dto.WishlistGiftThankYouRequestDTO;
 import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
 import com.example.commerce.dto.WishlistEventReminderSettingsRequestDTO;
 import com.example.commerce.dto.WishlistRegistryClosureRequestDTO;
@@ -176,6 +177,17 @@ public class WishlistController {
         Authentication auth
     ) {
         return wishlistService.removePurchasedElsewhereReport(auth, productId, reportId, registryId);
+    }
+
+    @PutMapping("/{productId}/gift-thank-you/{purchaseId}")
+    public WishlistItemResponseDTO updateGiftThankYou(
+        @PathVariable Long productId,
+        @PathVariable Long purchaseId,
+        @Valid @RequestBody WishlistGiftThankYouRequestDTO request,
+        @RequestParam(required = false) Long registryId,
+        Authentication auth
+    ) {
+        return wishlistService.updateGiftThankYou(auth, productId, purchaseId, request, registryId);
     }
 
     @PutMapping("/{productId}/gift-quantity")

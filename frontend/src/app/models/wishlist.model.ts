@@ -13,6 +13,7 @@ export interface WishlistItem {
   giftReservedQuantity: number;
   giftPurchasedQuantity: number;
   giftPurchasedElsewhereReports: WishlistGiftPurchaseReport[];
+  giftThankYouEntries?: WishlistGiftThankYouEntry[];
   giftRemainingQuantity: number;
   priority: WishlistPriority;
   giftNote: string | null;
@@ -88,6 +89,13 @@ export interface WishlistGiftPurchaseReport {
   id: number;
   quantity: number;
   reportedAt: string;
+}
+
+export interface WishlistGiftThankYouEntry {
+  id: number;
+  quantity: number;
+  thanked: boolean;
+  note: string | null;
 }
 
 export interface WishlistGiftReservationStatus {

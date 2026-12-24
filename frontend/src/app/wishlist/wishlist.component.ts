@@ -119,6 +119,26 @@ import { WishlistService } from '../services/wishlist.service';
             <p role="status">Complete — all desired gifts have been purchased.</p>
           }
         </section>
+        <section aria-label="Gift thank-you tracking">
+          <h3>Thank-you tracking</h3>
+          <p>
+            {{ thankYouProgress().thanked }} of {{ thankYouProgress().total }} purchased gift
+            {{ thankYouProgress().total === 1 ? 'purchase' : 'purchases' }} thanked.
+          </p>
+          <label>
+            <input
+              #needsThanksToggle
+              type="checkbox"
+              aria-label="Show gifts awaiting thanks only"
+              [checked]="onlyNeedsThanks()"
+              (change)="onlyNeedsThanks.set(needsThanksToggle.checked)"
+            />
+            Show gifts awaiting thanks only
+          </label>
+          @if (onlyNeedsThanks() && displayedWishlistItems().length === 0) {
+            <p role="status">No purchased gifts are awaiting thanks.</p>
+          }
+        </section>
         <section aria-label="Gift registry progress by category">
           <h3>Progress by category</h3>
           @for (category of categoryProgress(); track category.key) {
@@ -152,7 +172,7 @@ import { WishlistService } from '../services/wishlist.service';
           </tr>
         </thead>
         <tbody>
-          @for (item of wishlist.items(); track item.productId) {
+          @for (item of displayedWishlistItems(); track item.productId) {
             <tr>
               <td>{{ item.name }} ({{ item.sku }})</td>
               <td>{{ item.price | money }}</td>
@@ -281,6 +301,49 @@ import { WishlistService } from '../services/wishlist.service';
                           Remove report
                         </button>
                       </div>
+                    }
+                  </section>
+                }
+                @if (item.giftThankYouEntries?.length) {
+                  <section aria-label="Gift thank-you entries">
+                    <h4>Purchased gifts</h4>
+                    @for (entry of item.giftThankYouEntries; track entry.id; let index = $index) {
+                      <article>
+                        <p>
+                          Purchase {{ index + 1 }}: {{ entry.quantity }} gift(s) —
+                          {{ entry.thanked ? 'Thanked' : 'Awaiting thanks' }}
+                        </p>
+                        <label>
+                          Thank-you note
+                          <textarea
+                            #thankYouNote
+                            maxlength="500"
+                            [value]="entry.note ?? ''"
+                            [attr.aria-label]="'Thank-you note for ' + item.name + ', purchase ' + (index + 1)"
+                          ></textarea>
+                        </label>
+                        <button
+                          type="button"
+                          [disabled]="pendingProductId() === item.productId"
+                          (click)="updateGiftThankYou(
+                            item.productId,
+                            entry.id,
+                            true,
+                            thankYouNote.value
+                          )"
+                        >
+                          {{ entry.thanked ? 'Save thank-you' : 'Mark thanked' }}
+                        </button>
+                        @if (entry.thanked) {
+                          <button
+                            type="button"
+                            [disabled]="pendingProductId() === item.productId"
+                            (click)="updateGiftThankYou(item.productId, entry.id, false, '')"
+                          >
+                            Undo thank-you
+                          </button>
+                        }
+                      </article>
                     }
                   </section>
                 }
@@ -498,6 +561,7 @@ export class WishlistComponent {
   readonly wishlist = inject(WishlistService);
   private readonly requestedRegistryId = signal<number | null>(null);
   readonly pendingProductId = signal<number | null>(null);
+  readonly onlyNeedsThanks = signal(false);
   readonly sharePending = signal(false);
   readonly eventPending = signal(false);
   readonly registryPending = signal(false);
@@ -510,6 +574,20 @@ export class WishlistComponent {
       (registry) => registry.id === this.wishlist.selectedRegistryId(),
     )?.owner ?? false,
   );
+  readonly thankYouProgress = computed(() => {
+    const entries = this.wishlist.items().flatMap((item) => item.giftThankYouEntries ?? []);
+    return {
+      total: entries.length,
+      thanked: entries.filter((entry) => entry.thanked).length,
+    };
+  });
+  readonly displayedWishlistItems = computed(() => {
+    const items = this.wishlist.items();
+    if (!this.onlyNeedsThanks()) return items;
+    return items.filter((item) =>
+      item.giftThankYouEntries?.some((entry) => !entry.thanked),
+    );
+  });
 
   constructor() {
     const rawRegistryId = inject(ActivatedRoute).snapshot.queryParamMap.get('registryId');
@@ -688,6 +766,27 @@ export class WishlistComponent {
     this.pendingProductId.set(productId);
     this.wishlist.removePurchasedElsewhereReport(productId, reportId).subscribe({
       next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  updateGiftThankYou(
+    productId: number,
+    purchaseId: number,
+    thanked: boolean,
+    note: string,
+  ): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.updateGiftThankYou(
+      productId,
+      purchaseId,
+      thanked,
+      thanked ? note : null,
+    ).subscribe({
+      next: () => {
+        this.pendingProductId.set(null);
+        this.wishlist.loadActivity();
+      },
       error: () => this.pendingProductId.set(null),
     });
   }

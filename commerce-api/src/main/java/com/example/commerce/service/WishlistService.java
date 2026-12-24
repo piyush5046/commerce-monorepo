@@ -7,6 +7,8 @@ import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
 import com.example.commerce.dto.WishlistGiftCategoryRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.dto.WishlistGiftPurchaseReportDTO;
+import com.example.commerce.dto.WishlistGiftThankYouDTO;
+import com.example.commerce.dto.WishlistGiftThankYouRequestDTO;
 import com.example.commerce.dto.WishlistPriorityRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.StockAlertSubscription;
@@ -93,6 +95,12 @@ public class WishlistService {
                 report -> report.getWishlistItem().getProduct().getId(),
                 Collectors.mapping(this::toPurchaseReport, Collectors.toList())
             ));
+        Map<Long, List<WishlistGiftThankYouDTO>> thankYouEntries = giftReservationRepository
+            .findActivePurchasedByRegistryId(registry.getId()).stream()
+            .collect(Collectors.groupingBy(
+                purchase -> purchase.getWishlistItem().getProduct().getId(),
+                Collectors.mapping(this::toThankYouEntry, Collectors.toList())
+            ));
         Map<Long, Long> variantStock = items.isEmpty() ? Map.of() : productRepository.summarizeVariants(
             items.stream().map(item -> item.getProduct().getId()).toList()
         ).stream().collect(Collectors.toMap(row -> (Long) row[0], row -> ((Number) row[2]).longValue()));
@@ -104,8 +112,49 @@ public class WishlistService {
                 giftQuantities.getOrDefault(item.getProduct().getId(), new int[] {0, 0})[0],
                 giftQuantities.getOrDefault(item.getProduct().getId(), new int[] {0, 0})[1],
                 purchaseReports.getOrDefault(item.getProduct().getId(), List.of()),
+                thankYouEntries.getOrDefault(item.getProduct().getId(), List.of()),
                 stockTotal(item.getProduct(), variantStock.getOrDefault(item.getProduct().getId(), 0L))))
             .toList();
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO updateGiftThankYou(
+        Authentication auth,
+        Long productId,
+        Long purchaseId,
+        WishlistGiftThankYouRequestDTO request,
+        Long registryId
+    ) {
+        User user = resolveUser(auth);
+        WishlistShareLink registry = resolveRegistryForUpdate(user, registryId);
+        WishlistGiftReservation purchase = giftReservationRepository
+            .findActivePurchasedByRegistryIdAndProductIdForUpdate(registry.getId(), productId, purchaseId)
+            .orElseThrow(() -> new ResourceNotFoundException("Purchased gift not found."));
+        boolean thanked = Boolean.TRUE.equals(request.thanked());
+        String note = thanked && request.note() != null ? request.note().strip() : null;
+        if (note != null && note.isEmpty()) note = null;
+        if (purchase.isThanked() != thanked || !Objects.equals(purchase.getThankYouNote(), note)) {
+            purchase.setThanked(thanked);
+            purchase.setThankYouNote(note);
+            giftReservationRepository.save(purchase);
+            String productName = purchase.getWishlistItem().getProduct().getName();
+            registryActivity.record(
+                registry,
+                user,
+                "THANK_YOU_UPDATED",
+                (thanked ? "Marked \"" : "Reopened \"") + productName
+                    + "\" gift as " + (thanked ? "thanked." : "awaiting thanks.")
+            );
+        }
+        return wishlistRepository.findByRegistryIdAndProductId(registry.getId(), productId)
+            .map(item -> toResponse(
+                item,
+                alertRepository.findByUserIdAndProductId(registry.getUser().getId(), productId)
+                    .map(StockAlertSubscription::isActive).orElse(false),
+                priceDropAlertService.isActive(registry.getUser().getId(), productId),
+                giftReservedQuantity(registry.getId(), productId)
+            ))
+            .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
     }
 
     @Transactional
@@ -561,7 +610,24 @@ public class WishlistService {
             giftReservedQuantity,
             giftPurchasedQuantity,
             purchaseReports,
+            giftThankYouEntries(item.getRegistry().getId(), item.getProduct().getId()),
             stockTotal(item.getProduct(), stock)
+        );
+    }
+
+    private List<WishlistGiftThankYouDTO> giftThankYouEntries(Long registryId, Long productId) {
+        return giftReservationRepository
+            .findActivePurchasedByRegistryIdAndProductId(registryId, productId).stream()
+            .map(this::toThankYouEntry)
+            .toList();
+    }
+
+    private WishlistGiftThankYouDTO toThankYouEntry(WishlistGiftReservation purchase) {
+        return new WishlistGiftThankYouDTO(
+            purchase.getId(),
+            purchase.getQuantity(),
+            purchase.isThanked(),
+            purchase.getThankYouNote()
         );
     }
 

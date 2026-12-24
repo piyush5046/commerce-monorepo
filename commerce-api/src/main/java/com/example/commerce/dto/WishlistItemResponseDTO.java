@@ -24,7 +24,8 @@ public record WishlistItemResponseDTO(
     WishlistPriority priority,
     String giftNote,
     String giftCategory,
-    List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports
+    List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports,
+    List<WishlistGiftThankYouDTO> giftThankYouEntries
 ) {
     public WishlistItemResponseDTO(
         WishlistItem item,
@@ -33,6 +34,7 @@ public record WishlistItemResponseDTO(
         int giftReservedQuantity,
         int giftPurchasedQuantity,
         List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports,
+        List<WishlistGiftThankYouDTO> giftThankYouEntries,
         int totalStock
     ) {
         this(
@@ -47,7 +49,8 @@ public record WishlistItemResponseDTO(
             item.getPriority(),
             item.getGiftNote(),
             item.getGiftCategory(),
-            giftPurchasedElsewhereReports
+            giftPurchasedElsewhereReports,
+            giftThankYouEntries
         );
     }
 
@@ -63,7 +66,8 @@ public record WishlistItemResponseDTO(
         WishlistPriority priority,
         String giftNote,
         String giftCategory,
-        List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports
+        List<WishlistGiftPurchaseReportDTO> giftPurchasedElsewhereReports,
+        List<WishlistGiftThankYouDTO> giftThankYouEntries
     ) {
         this(
             product.getId(),
@@ -82,7 +86,8 @@ public record WishlistItemResponseDTO(
             priority,
             giftNote,
             giftCategory,
-            giftPurchasedElsewhereReports
+            giftPurchasedElsewhereReports,
+            giftThankYouEntries
         );
     }
 }
