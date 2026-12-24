@@ -329,6 +329,13 @@ class WishlistIntegrationTest {
         mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(true));
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("{\"desiredQuantity\":3}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftDesiredQuantity").value(3))
+            .andExpect(jsonPath("$.giftReservedQuantity").value(0));
         mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items.length()").value(1))
@@ -338,35 +345,60 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.email").doesNotExist())
             .andExpect(jsonPath("$.items[0].notifyWhenAvailable").doesNotExist())
             .andExpect(jsonPath("$.items[0].giftReserved").value(false))
+            .andExpect(jsonPath("$.items[0].giftDesiredQuantity").value(3))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(3))
             .andExpect(header().string("Cache-Control", containsString("no-store")));
 
         MvcResult reservationResult = mockMvc.perform(post(
                 "/api/shared-wishlists/{token}/products/{productId}/reservation",
                 firstToken,
                 product.id()
-            ))
+            ).contentType("application/json").content("{\"quantity\":2}"))
             .andExpect(status().isOk())
             .andExpect(header().string("Cache-Control", containsString("no-store")))
+            .andExpect(jsonPath("$.quantity").value(2))
             .andReturn();
         String reservationToken = objectMapper.readTree(
             reservationResult.getResponse().getContentAsString()
         ).get("token").asText();
         WishlistGiftReservation reservation = wishlistGiftReservationRepository.findAll().get(0);
         assertThat(reservation.getTokenHash()).hasSize(64).isNotEqualTo(reservationToken);
+        assertThat(reservation.getQuantity()).isEqualTo(2);
         assertThat(productService.getProductById(product.id()).stockQuantity()).isEqualTo(3);
         mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].giftReserved").value(true))
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(2))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(1))
             .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
         mockMvc.perform(post(
                 "/api/shared-wishlists/{token}/products/{productId}/reservation",
                 firstToken,
                 product.id()
-            ))
+            ).contentType("application/json").content("{\"quantity\":2}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("{\"desiredQuantity\":1}"))
             .andExpect(status().isConflict());
         mockMvc.perform(get("/api/wishlist").header("Authorization", customerToken))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].giftReserved").value(true));
+            .andExpect(jsonPath("$[0].giftReserved").value(true))
+            .andExpect(jsonPath("$[0].giftReservedQuantity").value(2));
+
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                firstToken,
+                product.id()
+            ).contentType("application/json").content("{}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quantity").value(1));
+        mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(3))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(0));
 
         MvcResult replacementResult = mockMvc.perform(post("/api/wishlist/share")
                 .header("Authorization", customerToken))
@@ -384,20 +416,14 @@ class WishlistIntegrationTest {
             .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.items[0].giftReserved").value(false));
-
-        mockMvc.perform(post(
-                "/api/shared-wishlists/{token}/products/{productId}/reservation",
-                replacementToken,
-                product.id()
-            ))
-            .andExpect(status().isOk())
-            .andExpect(header().string("Cache-Control", containsString("no-store")));
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(1))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(2));
 
         mockMvc.perform(delete("/api/wishlist/{id}/gift-reservation", product.id())
                 .header("Authorization", customerToken))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.giftReserved").value(false));
+            .andExpect(jsonPath("$.giftReserved").value(false))
+            .andExpect(jsonPath("$.giftReservedQuantity").value(0));
         mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].giftReserved").value(false));
@@ -406,8 +432,9 @@ class WishlistIntegrationTest {
                 "/api/shared-wishlists/{token}/products/{productId}/reservation",
                 replacementToken,
                 product.id()
-            ))
+            ).contentType("application/json").content("{\"quantity\":3}"))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quantity").value(3))
             .andReturn();
         String thirdReservationToken = objectMapper.readTree(
             thirdReservationResult.getResponse().getContentAsString()

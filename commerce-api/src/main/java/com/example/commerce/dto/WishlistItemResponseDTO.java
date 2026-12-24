@@ -14,20 +14,24 @@ public record WishlistItemResponseDTO(
     boolean notifyWhenAvailable,
     boolean notifyOnPriceDrop,
     boolean giftReserved,
+    int giftDesiredQuantity,
+    int giftReservedQuantity,
+    int giftRemainingQuantity,
     Instant addedAt
 ) {
     public WishlistItemResponseDTO(
         WishlistItem item,
         boolean notifyWhenAvailable,
         boolean notifyOnPriceDrop,
-        boolean giftReserved,
+        int giftReservedQuantity,
         int totalStock
     ) {
         this(
             item.getProduct(),
             notifyWhenAvailable,
             notifyOnPriceDrop,
-            giftReserved,
+            item.getDesiredGiftQuantity(),
+            giftReservedQuantity,
             item.getCreatedAt(),
             totalStock
         );
@@ -37,7 +41,8 @@ public record WishlistItemResponseDTO(
         Product product,
         boolean notifyWhenAvailable,
         boolean notifyOnPriceDrop,
-        boolean giftReserved,
+        int giftDesiredQuantity,
+        int giftReservedQuantity,
         Instant addedAt,
         int totalStock
     ) {
@@ -49,7 +54,10 @@ public record WishlistItemResponseDTO(
             totalStock,
             notifyWhenAvailable,
             notifyOnPriceDrop,
-            giftReserved,
+            giftReservedQuantity > 0,
+            giftDesiredQuantity,
+            giftReservedQuantity,
+            Math.max(0, giftDesiredQuantity - giftReservedQuantity),
             addedAt
         );
     }

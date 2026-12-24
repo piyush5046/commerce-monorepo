@@ -75,8 +75,25 @@ import { WishlistService } from '../services/wishlist.service';
                 <small>Tracks the default price. Re-arming uses the current price.</small>
               </td>
               <td>
+                Reserved {{ item.giftReservedQuantity }} of {{ item.giftDesiredQuantity }}
+                <label>
+                  Desired gifts
+                  <input
+                    #desiredGiftQuantity
+                    type="number"
+                    min="1"
+                    [value]="item.giftDesiredQuantity"
+                    aria-label="Desired gift quantity"
+                  />
+                </label>
+                <button
+                  type="button"
+                  [disabled]="pendingProductId() === item.productId"
+                  (click)="setGiftQuantity(item.productId, desiredGiftQuantity.valueAsNumber)"
+                >
+                  Set quantity
+                </button>
                 @if (item.giftReserved) {
-                  Reserved
                   <button
                     type="button"
                     [disabled]="pendingProductId() === item.productId"
@@ -199,6 +216,14 @@ export class WishlistComponent {
   clearGiftReservation(productId: number): void {
     this.pendingProductId.set(productId);
     this.wishlist.clearGiftReservation(productId).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  setGiftQuantity(productId: number, desiredQuantity: number): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.setGiftQuantity(productId, desiredQuantity).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
     });

@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MoneyPipe } from '../services/money.pipe';
 import { CartService } from '../services/cart.service';
 import { WishlistService } from '../services/wishlist.service';
-import { SharedWishlistItem } from '../models/wishlist.model';
+import { SharedWishlistItem, WishlistGiftReservationToken } from '../models/wishlist.model';
 
 const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
 
@@ -35,27 +35,43 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
             <p>SKU: {{ item.sku }}</p>
             <p>{{ item.price | money }}</p>
             <p>{{ item.totalStock > 0 ? 'In stock (' + item.totalStock + ')' : 'Out of stock' }}</p>
-            @if (item.giftReserved) {
-              <p>Reserved — buyer identity is private.</p>
-              @if (reservationTokens()[item.productId]) {
-                <button
-                  type="button"
-                  [disabled]="pendingProductId() === item.productId"
-                  (click)="cancelReservation(item)"
-                >
-                  {{ pendingProductId() === item.productId ? 'Saving...' : 'Cancel my reservation' }}
-                </button>
-              }
-            } @else {
+            <p>
+              Reserved {{ item.giftReservedQuantity }} of {{ item.giftDesiredQuantity }};
+              {{ item.giftRemainingQuantity }} remaining. Buyer identity is private.
+            </p>
+            @for (claim of reservationClaims()[item.productId] ?? []; track claim.token) {
               <button
                 type="button"
                 [disabled]="pendingProductId() === item.productId"
-                (click)="reserveGift(item)"
+                (click)="cancelReservation(item, claim)"
               >
-                {{ pendingProductId() === item.productId ? 'Saving...' : 'Reserve this gift' }}
+                {{ pendingProductId() === item.productId
+                  ? 'Saving...'
+                  : 'Cancel my reservation (' + claim.quantity + ')' }}
               </button>
             }
-            @if (!item.giftReserved || reservationTokens()[item.productId]) {
+            @if (item.giftRemainingQuantity > 0) {
+              <label>
+                Quantity to reserve
+                <input
+                  #claimQuantity
+                  type="number"
+                  min="1"
+                  [max]="item.giftRemainingQuantity"
+                  [value]="1"
+                />
+              </label>
+              <button
+                type="button"
+                [disabled]="pendingProductId() === item.productId"
+                (click)="reserveGift(item, claimQuantity.valueAsNumber)"
+              >
+                {{ pendingProductId() === item.productId ? 'Saving...' : 'Reserve selected quantity' }}
+              </button>
+            } @else {
+              <p>All requested gifts are reserved.</p>
+            }
+            @if (!item.giftReserved || (reservationClaims()[item.productId]?.length ?? 0) > 0) {
               @if (item.stockQuantity > 0) {
                 <button
                   type="button"
@@ -87,7 +103,7 @@ export class SharedWishlistComponent implements OnInit {
   readonly loading = signal(true);
   readonly errorMessage = signal<string | null>(null);
   readonly pendingProductId = signal<number | null>(null);
-  readonly reservationTokens = signal<Record<number, string>>({});
+  readonly reservationClaims = signal<Record<number, WishlistGiftReservationToken[]>>({});
   private currentShareToken: string | null = null;
   private loadGeneration = 0;
 
@@ -101,7 +117,7 @@ export class SharedWishlistComponent implements OnInit {
     const generation = ++this.loadGeneration;
     this.currentShareToken = token;
     this.pendingProductId.set(null);
-    this.reservationTokens.set({});
+    this.reservationClaims.set({});
     if (!token) {
       this.errorMessage.set('This wishlist link is invalid or has been revoked.');
       this.loading.set(false);
@@ -114,14 +130,12 @@ export class SharedWishlistComponent implements OnInit {
       next: (response) => {
         if (generation !== this.loadGeneration) return;
         this.items.set(response.items);
-        const reservationTokens: Record<number, string> = {};
+        const reservationClaims: Record<number, WishlistGiftReservationToken[]> = {};
         for (const item of response.items) {
-          const reservationToken = sessionStorage.getItem(
-            this.reservationStorageKey(token, item.productId),
-          );
-          if (reservationToken) reservationTokens[item.productId] = reservationToken;
+          const claims = this.readReservationClaims(token, item.productId);
+          if (claims.length) reservationClaims[item.productId] = claims;
         }
-        this.reservationTokens.set(reservationTokens);
+        this.reservationClaims.set(reservationClaims);
         this.loading.set(false);
       },
       error: (error: unknown) => {
@@ -146,15 +160,29 @@ export class SharedWishlistComponent implements OnInit {
     });
   }
 
-  reserveGift(item: SharedWishlistItem): void {
+  reserveGift(item: SharedWishlistItem, quantity: number): void {
     const shareToken = this.currentShareToken;
     if (!shareToken) return;
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      this.errorMessage.set('Enter a whole number of gifts to reserve.');
+      return;
+    }
+    if (quantity > item.giftRemainingQuantity) {
+      this.errorMessage.set('That quantity is no longer available. Refresh the wishlist and try again.');
+      return;
+    }
     this.pendingProductId.set(item.productId);
-    this.wishlist.reserveGift(shareToken, item.productId).subscribe({
-      next: ({ token }) => {
-        sessionStorage.setItem(this.reservationStorageKey(shareToken, item.productId), token);
+    this.wishlist.reserveGift(shareToken, item.productId, quantity).subscribe({
+      next: (claim) => {
+        sessionStorage.setItem(
+          this.reservationStorageKey(shareToken, item.productId, claim.token),
+          String(claim.quantity),
+        );
         if (this.currentShareToken !== shareToken) return;
-        this.reservationTokens.update((tokens) => ({ ...tokens, [item.productId]: token }));
+        this.reservationClaims.update((claims) => ({
+          ...claims,
+          [item.productId]: [...(claims[item.productId] ?? []), claim],
+        }));
         this.pendingProductId.set(null);
         this.loadWishlist();
       },
@@ -170,33 +198,80 @@ export class SharedWishlistComponent implements OnInit {
     });
   }
 
-  cancelReservation(item: SharedWishlistItem): void {
+  cancelReservation(item: SharedWishlistItem, claim: WishlistGiftReservationToken): void {
     const shareToken = this.currentShareToken;
-    const token = this.reservationTokens()[item.productId];
-    if (!shareToken || !token) return;
+    if (!shareToken) return;
     this.pendingProductId.set(item.productId);
-    this.wishlist.cancelGiftReservation(token).subscribe({
+    this.wishlist.cancelGiftReservation(claim.token).subscribe({
       next: () => {
-        sessionStorage.removeItem(this.reservationStorageKey(shareToken, item.productId));
+        sessionStorage.removeItem(
+          this.reservationStorageKey(shareToken, item.productId, claim.token),
+        );
         if (this.currentShareToken !== shareToken) return;
-        this.reservationTokens.update((tokens) => {
-          const next = { ...tokens };
-          delete next[item.productId];
-          return next;
-        });
+        this.reservationClaims.update((claims) => ({
+          ...claims,
+          [item.productId]: (claims[item.productId] ?? [])
+            .filter((storedClaim) => storedClaim.token !== claim.token),
+        }));
         this.pendingProductId.set(null);
         this.loadWishlist();
       },
-      error: () => {
+      error: (error: unknown) => {
         if (this.currentShareToken !== shareToken) return;
         this.pendingProductId.set(null);
-        this.errorMessage.set('Could not cancel this reservation. Please try again.');
+        if (this.errorStatus(error) === 404) {
+          sessionStorage.removeItem(
+            this.reservationStorageKey(shareToken, item.productId, claim.token),
+          );
+          this.reservationClaims.update((claims) => ({
+            ...claims,
+            [item.productId]: (claims[item.productId] ?? [])
+              .filter((storedClaim) => storedClaim.token !== claim.token),
+          }));
+          this.loadWishlist();
+        } else {
+          this.errorMessage.set('Could not cancel this reservation. Please try again.');
+        }
       },
     });
   }
 
-  private reservationStorageKey(shareToken: string, productId: number): string {
-    return `${RESERVATION_STORAGE_KEY}${shareToken}_${productId}`;
+  private reservationStoragePrefix(shareToken: string, productId: number): string {
+    return `${RESERVATION_STORAGE_KEY}${shareToken}_${productId}_`;
+  }
+
+  private reservationStorageKey(
+    shareToken: string,
+    productId: number,
+    reservationToken: string,
+  ): string {
+    return `${this.reservationStoragePrefix(shareToken, productId)}${reservationToken}`;
+  }
+
+  private readReservationClaims(
+    shareToken: string,
+    productId: number,
+  ): WishlistGiftReservationToken[] {
+    const prefix = this.reservationStoragePrefix(shareToken, productId);
+    const claims: WishlistGiftReservationToken[] = [];
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      const quantity = Number(sessionStorage.getItem(key));
+      claims.push({
+        token: key.slice(prefix.length),
+        quantity: Number.isInteger(quantity) && quantity > 0 ? quantity : 1,
+      });
+    }
+
+    const legacyKey = `${RESERVATION_STORAGE_KEY}${shareToken}_${productId}`;
+    const legacyToken = sessionStorage.getItem(legacyKey);
+    if (legacyToken) {
+      sessionStorage.removeItem(legacyKey);
+      sessionStorage.setItem(this.reservationStorageKey(shareToken, productId, legacyToken), '1');
+      claims.push({ token: legacyToken, quantity: 1 });
+    }
+    return claims;
   }
 
   private errorStatus(error: unknown): number | null {

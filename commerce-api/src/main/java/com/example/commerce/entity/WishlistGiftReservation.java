@@ -16,13 +16,10 @@ import java.time.Instant;
 @Entity
 @Table(
     name = "wishlist_gift_reservations",
-    uniqueConstraints = {
-        @UniqueConstraint(
-            name = "uq_wishlist_gift_reservation_item",
-            columnNames = {"share_link_id", "wishlist_item_id"}
-        ),
-        @UniqueConstraint(name = "uq_wishlist_gift_reservation_token", columnNames = "token_hash")
-    }
+    uniqueConstraints = @UniqueConstraint(
+        name = "uq_wishlist_gift_reservation_token",
+        columnNames = "token_hash"
+    )
 )
 public class WishlistGiftReservation {
 
@@ -42,6 +39,9 @@ public class WishlistGiftReservation {
     private String tokenHash;
 
     @Column(nullable = false)
+    private int quantity = 1;
+
+    @Column(nullable = false)
     private boolean active = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -59,6 +59,8 @@ public class WishlistGiftReservation {
     public void setWishlistItem(WishlistItem wishlistItem) { this.wishlistItem = wishlistItem; }
     public String getTokenHash() { return tokenHash; }
     public void setTokenHash(String tokenHash) { this.tokenHash = tokenHash; }
+    public int getQuantity() { return quantity; }
+    public void setQuantity(int quantity) { this.quantity = quantity; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public Instant getCreatedAt() { return createdAt; }

@@ -2,6 +2,7 @@ package com.example.commerce.controller;
 
 import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
+import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
@@ -57,6 +58,15 @@ public class WishlistController {
         Authentication auth
     ) {
         return wishlistService.clearGiftReservation(auth, productId);
+    }
+
+    @PutMapping("/{productId}/gift-quantity")
+    public WishlistItemResponseDTO setGiftQuantity(
+        @PathVariable Long productId,
+        @Valid @RequestBody WishlistGiftQuantityRequestDTO request,
+        Authentication auth
+    ) {
+        return wishlistService.setGiftQuantity(auth, productId, request);
     }
 
     @PutMapping("/{productId}/stock-alert")
