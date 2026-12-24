@@ -116,7 +116,7 @@ describe('CartService', () => {
       id: 2,
       sku: 'TWO',
       name: 'New item',
-      price: 20,
+      price: 18,
       stockQuantity: 5,
     });
     http
@@ -161,10 +161,10 @@ describe('CartService', () => {
             productId: 2,
             sku: 'TWO',
             productName: 'New item',
-            unitPrice: 20,
+            unitPrice: 18,
             availableStock: 5,
             quantity: 5,
-            lineTotal: 100,
+            lineTotal: 90,
           },
         ]),
       );
@@ -183,10 +183,10 @@ describe('CartService', () => {
           productId: 2,
           sku: 'TWO',
           productName: 'New item',
-          unitPrice: 20,
+          unitPrice: 18,
           availableStock: 5,
           quantity: 5,
-          lineTotal: 100,
+          lineTotal: 90,
         },
       ]),
     );
@@ -199,6 +199,7 @@ describe('CartService', () => {
     expect(localStorage.getItem(CART_KEY)).toBeNull();
     expect(cart.syncing()).toBe(false);
     expect(cart.syncNotice()).toContain('reduced to match current stock');
+    expect(cart.syncNotice()).toContain('guest-cart prices changed');
   });
 
   it('merges a guest option without combining it with the default product', () => {
@@ -221,7 +222,11 @@ describe('CartService', () => {
       availableStock: 2, quantity: 1, lineTotal: 20, variantSize: 'M', variantColor: 'Blue',
     };
     http.expectOne(`${environment.apiBaseUrl}/cart`).flush(apiCart([defaultItem]));
-    http.expectOne(`${environment.apiBaseUrl}/products/2`).flush({ id: 2, stockQuantity: 2 });
+    http.expectOne(`${environment.apiBaseUrl}/products/2`).flush({
+      id: 2,
+      price: 20,
+      stockQuantity: 2,
+    });
     const add = http.expectOne(`${environment.apiBaseUrl}/cart/items/2`);
     expect(add.request.body).toEqual({ quantity: 1 });
     add.flush(apiCart([defaultItem, variantItem]));
@@ -229,6 +234,7 @@ describe('CartService', () => {
     expect(cart.items().map((item) => [item.productId, item.size, item.color])).toEqual([
       [1, undefined, undefined], [2, 'M', 'Blue'],
     ]);
+    expect(cart.syncNotice()).toBeNull();
   });
 
   it('retries a partially completed guest merge without adding completed items twice', () => {
