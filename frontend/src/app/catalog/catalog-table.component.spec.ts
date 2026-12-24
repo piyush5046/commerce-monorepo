@@ -12,6 +12,7 @@ import { WishlistService } from '../services/wishlist.service';
 import { CategoryService } from '../services/category.service';
 import { Category } from '../models/category.model';
 import { CatalogTableComponent } from './catalog-table.component';
+import { ProductComparisonService } from './product-comparison.service';
 
 describe('CatalogTableComponent role controls', () => {
   const product: Product = {
@@ -95,6 +96,21 @@ describe('CatalogTableComponent role controls', () => {
     expect(element.textContent).not.toContain('Edit');
     expect(element.textContent).not.toContain('Delete');
     expect(element.textContent).toContain('Add to Cart');
+  });
+
+  it('allows shoppers to add catalog products to comparison', async () => {
+    const fixture = await renderAs(false);
+    const element = fixture.nativeElement as HTMLElement;
+    const compareButton = Array.from(element.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'Compare');
+
+    expect(compareButton).toBeDefined();
+    compareButton?.click();
+    fixture.detectChanges();
+
+    const comparison = TestBed.inject(ProductComparisonService);
+    expect(comparison.products().map(item => item.id)).toEqual([product.id]);
+    expect(element.textContent).toContain('Remove comparison');
   });
 
   it('lets admins create categories for product assignment', async () => {
