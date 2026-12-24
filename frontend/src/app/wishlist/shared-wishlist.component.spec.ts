@@ -59,6 +59,45 @@ describe('SharedWishlistComponent reservation expiry', () => {
     expect(fixture.nativeElement.textContent).toContain('expired and have been released');
     fixture.destroy();
   });
+
+  it('sorts shared gifts by priority without changing the source order', () => {
+    const fixture = createFixture();
+    fixture.detectChanges();
+
+    const sort = fixture.nativeElement.querySelector(
+      '[aria-label="Sort registry gifts"]',
+    ) as HTMLSelectElement;
+    sort.value = 'priority';
+    sort.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const giftNames = [...fixture.nativeElement.querySelectorAll('ul > li h3')]
+      .map((heading: HTMLHeadingElement) => heading.textContent?.trim());
+    expect(giftNames).toEqual(['High priority gift', 'Registry gift', 'Low priority gift']);
+    expect(fixture.componentInstance.items().map((item) => item.name)).toEqual([
+      'Registry gift',
+      'High priority gift',
+      'Low priority gift',
+    ]);
+    fixture.destroy();
+  });
+
+  it('filters out gifts with no remaining quantity', () => {
+    const fixture = createFixture();
+    fixture.detectChanges();
+
+    const filter = fixture.nativeElement.querySelector(
+      '[aria-label="Show only gifts still needed"]',
+    ) as HTMLInputElement;
+    filter.checked = true;
+    filter.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const giftNames = [...fixture.nativeElement.querySelectorAll('ul > li h3')]
+      .map((heading: HTMLHeadingElement) => heading.textContent?.trim());
+    expect(giftNames).toEqual(['High priority gift', 'Low priority gift']);
+    fixture.destroy();
+  });
 });
 
 function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) {
@@ -78,6 +117,36 @@ function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) 
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 0,
       priority: 'NORMAL',
+    }, {
+      productId: 13,
+      sku: 'GIFT-13',
+      name: 'High priority gift',
+      price: 30,
+      stockQuantity: 2,
+      totalStock: 2,
+      hasVariants: false,
+      imageUrl: null,
+      giftReserved: false,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
+      giftRemainingQuantity: 1,
+      priority: 'HIGH',
+    }, {
+      productId: 14,
+      sku: 'GIFT-14',
+      name: 'Low priority gift',
+      price: 15,
+      stockQuantity: 2,
+      totalStock: 2,
+      hasVariants: false,
+      imageUrl: null,
+      giftReserved: false,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
+      giftRemainingQuantity: 1,
+      priority: 'LOW',
     }],
     closed: false,
     eventName: null,
