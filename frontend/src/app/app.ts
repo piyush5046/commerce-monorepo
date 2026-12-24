@@ -32,6 +32,7 @@ import { ProductComparisonService } from './catalog/product-comparison.service';
         <a routerLink="/admin/sales">Admin Sales</a>
         <a routerLink="/admin/notifications">Admin Notifications</a>
         <a routerLink="/admin/shipment-exceptions">Shipment Exceptions</a>
+        <a routerLink="/admin/gift-registry">Gift Registry Settings</a>
       }
 
       @if (auth.isAuthenticated()) {
