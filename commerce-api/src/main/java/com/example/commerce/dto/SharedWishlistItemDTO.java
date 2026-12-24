@@ -11,5 +11,8 @@ public record SharedWishlistItemDTO(
     int totalStock,
     boolean hasVariants,
     String imageUrl,
-    boolean giftReserved
+    boolean giftReserved,
+    int giftDesiredQuantity,
+    int giftReservedQuantity,
+    int giftRemainingQuantity
 ) {}

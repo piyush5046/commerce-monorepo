@@ -7,6 +7,9 @@ export interface WishlistItem {
   notifyWhenAvailable: boolean;
   notifyOnPriceDrop: boolean;
   giftReserved: boolean;
+  giftDesiredQuantity: number;
+  giftReservedQuantity: number;
+  giftRemainingQuantity: number;
   addedAt: string;
 }
 
@@ -20,6 +23,7 @@ export interface WishlistShareToken {
 
 export interface WishlistGiftReservationToken {
   token: string;
+  quantity: number;
 }
 
 export interface SharedWishlistItem {
@@ -32,6 +36,9 @@ export interface SharedWishlistItem {
   hasVariants: boolean;
   imageUrl: string | null;
   giftReserved: boolean;
+  giftDesiredQuantity: number;
+  giftReservedQuantity: number;
+  giftRemainingQuantity: number;
 }
 
 export interface SharedWishlistResponse {

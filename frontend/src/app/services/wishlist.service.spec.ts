@@ -44,6 +44,9 @@ describe('WishlistService', () => {
       notifyWhenAvailable: false,
       notifyOnPriceDrop: false,
       giftReserved: false,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 0,
+      giftRemainingQuantity: 1,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(savedName).toBe('Restock item');
@@ -62,6 +65,9 @@ describe('WishlistService', () => {
       notifyWhenAvailable: true,
       notifyOnPriceDrop: false,
       giftReserved: false,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 0,
+      giftRemainingQuantity: 1,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isSubscribed(12)).toBe(true);
@@ -79,9 +85,32 @@ describe('WishlistService', () => {
       notifyWhenAvailable: true,
       notifyOnPriceDrop: true,
       giftReserved: false,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 0,
+      giftRemainingQuantity: 1,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isPriceDropSubscribed(12)).toBe(true);
+
+    wishlist.setGiftQuantity(12, 3).subscribe();
+    http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-quantity`,
+    }).flush({
+      productId: 12,
+      sku: 'RESTOCK-12',
+      name: 'Restock item',
+      price: 25,
+      stockQuantity: 0,
+      notifyWhenAvailable: true,
+      notifyOnPriceDrop: true,
+      giftReserved: false,
+      giftDesiredQuantity: 3,
+      giftReservedQuantity: 0,
+      giftRemainingQuantity: 3,
+      addedAt: '2026-12-21T00:00:00Z',
+    });
+    expect(wishlist.items()[0].giftDesiredQuantity).toBe(3);
 
     let shareToken = '';
     wishlist.createShareLink().subscribe((response) => (shareToken = response.token));
@@ -108,16 +137,21 @@ describe('WishlistService', () => {
         hasVariants: false,
         imageUrl: null,
         giftReserved: false,
+        giftDesiredQuantity: 3,
+        giftReservedQuantity: 0,
+        giftRemainingQuantity: 3,
       }],
     });
     expect(sharedItemName).toBe('Restock item');
 
     let reservationToken = '';
-    wishlist.reserveGift(shareToken, 12).subscribe((response) => (reservationToken = response.token));
-    http.expectOne({
+    wishlist.reserveGift(shareToken, 12, 2).subscribe((response) => (reservationToken = response.token));
+    const reservationRequest = http.expectOne({
       method: 'POST',
       url: `${environment.apiBaseUrl}/shared-wishlists/share-token/products/12/reservation`,
-    }).flush({ token: 'reservation-token' });
+    });
+    expect(reservationRequest.request.body).toEqual({ quantity: 2 });
+    reservationRequest.flush({ token: 'reservation-token', quantity: 2 });
     expect(reservationToken).toBe('reservation-token');
 
     wishlist.cancelGiftReservation(reservationToken).subscribe();
@@ -139,6 +173,9 @@ describe('WishlistService', () => {
       notifyWhenAvailable: false,
       notifyOnPriceDrop: false,
       giftReserved: false,
+      giftDesiredQuantity: 3,
+      giftReservedQuantity: 0,
+      giftRemainingQuantity: 3,
       addedAt: '2026-12-21T00:00:00Z',
     });
 

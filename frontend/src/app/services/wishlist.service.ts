@@ -104,6 +104,23 @@ export class WishlistService {
       );
   }
 
+  setGiftQuantity(productId: number, desiredQuantity: number): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http
+      .put<WishlistItem>(`${this.apiUrl}/${productId}/gift-quantity`, { desiredQuantity })
+      .pipe(
+        tap((item) => {
+          if (this.activeSession === session) this.upsert(item);
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not update the desired gift quantity.'),
+        ),
+      );
+  }
+
   setStockAlert(productId: number, notifyWhenAvailable: boolean): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
@@ -173,11 +190,15 @@ export class WishlistService {
     );
   }
 
-  reserveGift(token: string, productId: number): Observable<WishlistGiftReservationToken> {
+  reserveGift(
+    token: string,
+    productId: number,
+    quantity = 1,
+  ): Observable<WishlistGiftReservationToken> {
     return this.http.post<WishlistGiftReservationToken>(
       `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`
         + `/products/${productId}/reservation`,
-      {},
+      { quantity },
     );
   }
 

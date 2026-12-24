@@ -2,19 +2,20 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.SharedWishlistItemDTO;
 import com.example.commerce.dto.SharedWishlistResponseDTO;
+import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.User;
-import com.example.commerce.entity.WishlistItem;
 import com.example.commerce.entity.WishlistGiftReservation;
+import com.example.commerce.entity.WishlistItem;
 import com.example.commerce.entity.WishlistShareLink;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.UserRepository;
-import com.example.commerce.repository.WishlistItemRepository;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
+import com.example.commerce.repository.WishlistItemRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -99,9 +100,12 @@ public class WishlistShareService {
             link.getUser().getId()
         );
         if (items.isEmpty()) return new SharedWishlistResponseDTO(List.of());
-        var reservedItems = java.util.Set.copyOf(
-            giftReservationRepository.findActiveWishlistItemIdsByShareLinkId(link.getId())
-        );
+        Map<Long, Integer> reservedQuantities = giftReservationRepository
+            .findActiveQuantitiesByShareLinkId(link.getId()).stream()
+            .collect(Collectors.toMap(
+                row -> (Long) row[0],
+                row -> Math.toIntExact(((Number) row[1]).longValue())
+            ));
 
         Map<Long, long[]> variantStats = productRepository.summarizeVariants(
             items.stream().map(item -> item.getProduct().getId()).toList()
@@ -114,6 +118,8 @@ public class WishlistShareService {
             Product product = item.getProduct();
             long[] stats = variantStats.getOrDefault(product.getId(), new long[] {0, 0});
             int totalStock = (int) Math.min(Integer.MAX_VALUE, product.getStockQuantity() + stats[1]);
+            int reservedQuantity = reservedQuantities.getOrDefault(item.getId(), 0);
+            int desiredQuantity = item.getDesiredGiftQuantity();
             return new SharedWishlistItemDTO(
                 product.getId(),
                 product.getSku(),
@@ -123,36 +129,53 @@ public class WishlistShareService {
                 totalStock,
                 stats[0] > 0,
                 product.getImageUrl(),
-                reservedItems.contains(item.getId())
+                reservedQuantity > 0,
+                desiredQuantity,
+                reservedQuantity,
+                Math.max(0, desiredQuantity - reservedQuantity)
             );
         }).toList());
     }
 
     @Transactional
-    public WishlistGiftReservationTokenDTO reserveGift(String token, Long productId) {
+    public WishlistGiftReservationTokenDTO reserveGift(
+        String token,
+        Long productId,
+        WishlistGiftReservationRequestDTO request
+    ) {
         WishlistShareLink link = shareRepository
             .findActiveByTokenHashForUpdate(GuestOrderService.hash(token))
             .orElseThrow(() -> new ResourceNotFoundException("Shared wishlist not found."));
         WishlistItem item = wishlistRepository
             .findByUserIdAndProductIdForUpdate(link.getUser().getId(), productId)
             .orElseThrow(() -> new ResourceNotFoundException("Wishlist item not found."));
-        WishlistGiftReservation reservation = giftReservationRepository
-            .findByShareLinkIdAndWishlistItemIdForUpdate(link.getId(), item.getId())
-            .orElse(null);
-        if (reservation != null && reservation.isActive()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gift has already been reserved.");
+        int requestedQuantity = request == null || request.quantity() == null ? 1 : request.quantity();
+        if (requestedQuantity < 1) {
+            throw new IllegalArgumentException("Gift reservation quantity must be at least one.");
         }
-        if (reservation == null) {
-            reservation = new WishlistGiftReservation();
-            reservation.setShareLink(link);
-            reservation.setWishlistItem(item);
+        int reservedQuantity = Math.toIntExact(
+            giftReservationRepository.sumActiveQuantityByUserIdAndProductId(
+                link.getUser().getId(),
+                productId
+            )
+        );
+        int remainingQuantity = item.getDesiredGiftQuantity() - reservedQuantity;
+        if (requestedQuantity > remainingQuantity) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "The requested quantity exceeds the remaining gift quantity."
+            );
         }
 
+        WishlistGiftReservation reservation = new WishlistGiftReservation();
+        reservation.setShareLink(link);
+        reservation.setWishlistItem(item);
         String reservationToken = newReservationToken();
         reservation.setTokenHash(GuestOrderService.hash(reservationToken));
+        reservation.setQuantity(requestedQuantity);
         reservation.setActive(true);
         giftReservationRepository.save(reservation);
-        return new WishlistGiftReservationTokenDTO(reservationToken);
+        return new WishlistGiftReservationTokenDTO(reservationToken, requestedQuantity);
     }
 
     @Transactional

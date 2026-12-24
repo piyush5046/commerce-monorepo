@@ -14,17 +14,6 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select reservation from WishlistGiftReservation reservation
-        where reservation.shareLink.id = :shareLinkId
-          and reservation.wishlistItem.id = :wishlistItemId
-        """)
-    Optional<WishlistGiftReservation> findByShareLinkIdAndWishlistItemIdForUpdate(
-        @Param("shareLinkId") Long shareLinkId,
-        @Param("wishlistItemId") Long wishlistItemId
-    );
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        select reservation from WishlistGiftReservation reservation
         where reservation.tokenHash = :tokenHash and reservation.active = true
         """)
     Optional<WishlistGiftReservation> findActiveByTokenHashForUpdate(
@@ -38,31 +27,35 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
           and reservation.wishlistItem.product.id = :productId
           and reservation.active = true
         """)
-    Optional<WishlistGiftReservation> findActiveByUserIdAndProductIdForUpdate(
+    List<WishlistGiftReservation> findActiveByUserIdAndProductIdForUpdate(
         @Param("userId") Long userId,
         @Param("productId") Long productId
     );
 
     @Query("""
-        select reservation.wishlistItem.id from WishlistGiftReservation reservation
+        select reservation.wishlistItem.id, sum(reservation.quantity)
+        from WishlistGiftReservation reservation
         where reservation.shareLink.id = :shareLinkId and reservation.active = true
+        group by reservation.wishlistItem.id
         """)
-    List<Long> findActiveWishlistItemIdsByShareLinkId(@Param("shareLinkId") Long shareLinkId);
+    List<Object[]> findActiveQuantitiesByShareLinkId(@Param("shareLinkId") Long shareLinkId);
 
     @Query("""
-        select reservation.wishlistItem.product.id from WishlistGiftReservation reservation
+        select reservation.wishlistItem.product.id, sum(reservation.quantity)
+        from WishlistGiftReservation reservation
         where reservation.shareLink.user.id = :userId and reservation.active = true
+        group by reservation.wishlistItem.product.id
         """)
-    List<Long> findActiveProductIdsByUserId(@Param("userId") Long userId);
+    List<Object[]> findActiveQuantitiesByUserId(@Param("userId") Long userId);
 
     @Query("""
-        select case when count(reservation) > 0 then true else false end
+        select coalesce(sum(reservation.quantity), 0)
         from WishlistGiftReservation reservation
         where reservation.shareLink.user.id = :userId
           and reservation.wishlistItem.product.id = :productId
           and reservation.active = true
         """)
-    boolean existsActiveByUserIdAndProductId(
+    Long sumActiveQuantityByUserIdAndProductId(
         @Param("userId") Long userId,
         @Param("productId") Long productId
     );
