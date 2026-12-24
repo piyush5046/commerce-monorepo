@@ -28,7 +28,12 @@ describe('WishlistService', () => {
     const wishlist = TestBed.inject(WishlistService);
     TestBed.flushEffects();
     http.expectOne(`${environment.apiBaseUrl}/wishlist`).flush([]);
-    http.expectOne(`${environment.apiBaseUrl}/wishlist/share`).flush({ active: false });
+    http.expectOne(`${environment.apiBaseUrl}/wishlist/share`).flush({
+      active: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+    });
 
     let savedName = '';
     wishlist.addProduct(12).subscribe((item) => (savedName = item.name));
@@ -112,6 +117,25 @@ describe('WishlistService', () => {
     });
     expect(wishlist.items()[0].giftDesiredQuantity).toBe(3);
 
+    wishlist.updateRegistryEvent('Wedding', '2027-06-05', 'Please celebrate with us.').subscribe();
+    const eventRequest = http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/share/event`,
+    });
+    expect(eventRequest.request.body).toEqual({
+      eventName: 'Wedding',
+      eventDate: '2027-06-05',
+      eventNote: 'Please celebrate with us.',
+    });
+    eventRequest.flush({
+      active: false,
+      eventName: 'Wedding',
+      eventDate: '2027-06-05',
+      eventNote: 'Please celebrate with us.',
+    });
+    expect(wishlist.registryEventName()).toBe('Wedding');
+    expect(wishlist.registryEventDate()).toBe('2027-06-05');
+
     let shareToken = '';
     wishlist.createShareLink().subscribe((response) => (shareToken = response.token));
     http.expectOne({
@@ -123,8 +147,10 @@ describe('WishlistService', () => {
     expect(wishlist.shareToken()).toBe('share-token');
 
     let sharedItemName = '';
+    let sharedEventName: string | null = null;
     wishlist.getSharedWishlist(shareToken).subscribe((response) => {
       sharedItemName = response.items[0].name;
+      sharedEventName = response.eventName;
     });
     http.expectOne(`${environment.apiBaseUrl}/shared-wishlists/share-token`).flush({
       items: [{
@@ -141,8 +167,12 @@ describe('WishlistService', () => {
         giftReservedQuantity: 0,
         giftRemainingQuantity: 3,
       }],
+      eventName: 'Wedding',
+      eventDate: '2027-06-05',
+      eventNote: 'Please celebrate with us.',
     });
     expect(sharedItemName).toBe('Restock item');
+    expect(sharedEventName).toBe('Wedding');
 
     let reservationToken = '';
     wishlist.reserveGift(shareToken, 12, 2).subscribe((response) => (reservationToken = response.token));

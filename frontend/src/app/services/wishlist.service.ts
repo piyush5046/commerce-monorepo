@@ -28,6 +28,9 @@ export class WishlistService {
   readonly shareStatusLoading = signal(false);
   readonly shareError = signal<string | null>(null);
   readonly shareToken = signal<string | null>(null);
+  readonly registryEventName = signal<string | null>(null);
+  readonly registryEventDate = signal<string | null>(null);
+  readonly registryEventNote = signal<string | null>(null);
 
   constructor() {
     effect(() => this.activateSession(this.auth.token(), this.auth.email()));
@@ -184,6 +187,29 @@ export class WishlistService {
     );
   }
 
+  updateRegistryEvent(
+    eventName: string,
+    eventDate: string,
+    eventNote: string,
+  ): Observable<WishlistShareStatus> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
+    this.stopShareStatusLoad();
+    this.shareError.set(null);
+    return this.http.put<WishlistShareStatus>(`${this.apiUrl}/share/event`, {
+      eventName,
+      eventDate: eventDate || null,
+      eventNote,
+    }).pipe(
+      tap((status) => {
+        if (this.activeSession === session) this.applyShareStatus(status);
+      }),
+      catchError((error: unknown) =>
+        this.failShare(error, 'Could not save gift registry event details.'),
+      ),
+    );
+  }
+
   getSharedWishlist(token: string): Observable<SharedWishlistResponse> {
     return this.http.get<SharedWishlistResponse>(
       `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`,
@@ -222,6 +248,9 @@ export class WishlistService {
     this.shareActive.set(false);
     this.shareError.set(null);
     this.shareToken.set(null);
+    this.registryEventName.set(null);
+    this.registryEventDate.set(null);
+    this.registryEventNote.set(null);
     if (session) {
       this.loadForSession(session);
     } else {
@@ -264,9 +293,9 @@ export class WishlistService {
     this.shareStatusSubscription = this.http
       .get<WishlistShareStatus>(`${this.apiUrl}/share`)
       .subscribe({
-        next: ({ active }) => {
+        next: (status) => {
           if (this.activeSession !== session) return;
-          this.shareActive.set(active);
+          this.applyShareStatus(status);
           this.shareStatusLoading.set(false);
         },
         error: (error: unknown) => {
@@ -281,6 +310,13 @@ export class WishlistService {
     this.shareStatusSubscription?.unsubscribe();
     this.shareStatusSubscription = null;
     this.shareStatusLoading.set(false);
+  }
+
+  private applyShareStatus(status: WishlistShareStatus): void {
+    this.shareActive.set(status.active);
+    this.registryEventName.set(status.eventName);
+    this.registryEventDate.set(status.eventDate);
+    this.registryEventNote.set(status.eventNote);
   }
 
   private upsert(item: WishlistItem): void {

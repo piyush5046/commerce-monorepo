@@ -19,6 +19,19 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
       Reserve an unclaimed item to avoid duplicate gifts. Reservations do not change inventory,
       and the buyer's identity stays private.
     </p>
+    @if (eventName() || eventDate() || eventNote()) {
+      <section aria-label="Gift registry event">
+        @if (eventName()) {
+          <h3>{{ eventName() }}</h3>
+        }
+        @if (eventDate()) {
+          <p>Event date: {{ eventDate() }}</p>
+        }
+        @if (eventNote()) {
+          <p>{{ eventNote() }}</p>
+        }
+      </section>
+    }
     @if (loading()) {
       <p>Loading wishlist...</p>
     } @else if (errorMessage()) {
@@ -104,6 +117,9 @@ export class SharedWishlistComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly pendingProductId = signal<number | null>(null);
   readonly reservationClaims = signal<Record<number, WishlistGiftReservationToken[]>>({});
+  readonly eventName = signal<string | null>(null);
+  readonly eventDate = signal<string | null>(null);
+  readonly eventNote = signal<string | null>(null);
   private currentShareToken: string | null = null;
   private loadGeneration = 0;
 
@@ -118,6 +134,9 @@ export class SharedWishlistComponent implements OnInit {
     this.currentShareToken = token;
     this.pendingProductId.set(null);
     this.reservationClaims.set({});
+    this.eventName.set(null);
+    this.eventDate.set(null);
+    this.eventNote.set(null);
     if (!token) {
       this.errorMessage.set('This wishlist link is invalid or has been revoked.');
       this.loading.set(false);
@@ -130,6 +149,9 @@ export class SharedWishlistComponent implements OnInit {
       next: (response) => {
         if (generation !== this.loadGeneration) return;
         this.items.set(response.items);
+        this.eventName.set(response.eventName);
+        this.eventDate.set(response.eventDate);
+        this.eventNote.set(response.eventNote);
         const reservationClaims: Record<number, WishlistGiftReservationToken[]> = {};
         for (const item of response.items) {
           const claims = this.readReservationClaims(token, item.productId);

@@ -1,5 +1,11 @@
 package com.example.commerce.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 
-public record SharedWishlistResponseDTO(List<SharedWishlistItemDTO> items) {}
+public record SharedWishlistResponseDTO(
+    List<SharedWishlistItemDTO> items,
+    String eventName,
+    LocalDate eventDate,
+    String eventNote
+) {}

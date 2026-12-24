@@ -12,6 +12,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(
@@ -37,6 +38,15 @@ public class WishlistShareLink {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "event_name", length = 120)
+    private String eventName;
+
+    @Column(name = "event_date")
+    private LocalDate eventDate;
+
+    @Column(name = "event_note", length = 500)
+    private String eventNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -52,5 +62,11 @@ public class WishlistShareLink {
     public void setTokenHash(String tokenHash) { this.tokenHash = tokenHash; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public String getEventName() { return eventName; }
+    public void setEventName(String eventName) { this.eventName = eventName; }
+    public LocalDate getEventDate() { return eventDate; }
+    public void setEventDate(LocalDate eventDate) { this.eventDate = eventDate; }
+    public String getEventNote() { return eventNote; }
+    public void setEventNote(String eventNote) { this.eventNote = eventNote; }
     public Instant getCreatedAt() { return createdAt; }
 }

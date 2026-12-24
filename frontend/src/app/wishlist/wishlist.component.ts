@@ -126,6 +126,46 @@ import { WishlistService } from '../services/wishlist.service';
     <section aria-label="Share wishlist">
       <h3>Share your wishlist</h3>
       <p>Anyone with the link can view the current products and prices. Your account details stay private.</p>
+      <fieldset>
+        <legend>Gift registry event details</legend>
+        <p>These optional details appear on the shared wishlist.</p>
+        <label>
+          Occasion
+          <input
+            #registryEventName
+            type="text"
+            maxlength="120"
+            [value]="wishlist.registryEventName() ?? ''"
+          />
+        </label>
+        <label>
+          Event date
+          <input
+            #registryEventDate
+            type="date"
+            [value]="wishlist.registryEventDate() ?? ''"
+          />
+        </label>
+        <label>
+          Note
+          <textarea
+            #registryEventNote
+            maxlength="500"
+            [value]="wishlist.registryEventNote() ?? ''"
+          ></textarea>
+        </label>
+        <button
+          type="button"
+          [disabled]="eventPending()"
+          (click)="saveRegistryEvent(
+            registryEventName.value,
+            registryEventDate.value,
+            registryEventNote.value
+          )"
+        >
+          {{ eventPending() ? 'Saving event...' : 'Save event details' }}
+        </button>
+      </fieldset>
       @if (wishlist.shareError()) {
         <p role="alert">{{ wishlist.shareError() }}</p>
       }
@@ -163,6 +203,7 @@ export class WishlistComponent {
   readonly wishlist = inject(WishlistService);
   readonly pendingProductId = signal<number | null>(null);
   readonly sharePending = signal(false);
+  readonly eventPending = signal(false);
   readonly shareUrl = signal<string | null>(null);
 
   toggleAlert(productId: number, currentlyEnabled: boolean): void {
@@ -226,6 +267,14 @@ export class WishlistComponent {
     this.wishlist.setGiftQuantity(productId, desiredQuantity).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  saveRegistryEvent(eventName: string, eventDate: string, eventNote: string): void {
+    this.eventPending.set(true);
+    this.wishlist.updateRegistryEvent(eventName, eventDate, eventNote).subscribe({
+      next: () => this.eventPending.set(false),
+      error: () => this.eventPending.set(false),
     });
   }
 }
