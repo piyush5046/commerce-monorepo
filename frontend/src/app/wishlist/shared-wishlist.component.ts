@@ -1,10 +1,11 @@
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MoneyPipe } from '../services/money.pipe';
 import { CartService } from '../services/cart.service';
 import { WishlistService } from '../services/wishlist.service';
 import { SharedWishlistItem, WishlistGiftReservationToken } from '../models/wishlist.model';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
 
@@ -49,19 +50,39 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
             <p>{{ item.price | money }}</p>
             <p>{{ item.totalStock > 0 ? 'In stock (' + item.totalStock + ')' : 'Out of stock' }}</p>
             <p>
-              Reserved {{ item.giftReservedQuantity }} of {{ item.giftDesiredQuantity }};
+              Reserved {{ item.giftReservedQuantity }} · Purchased {{ item.giftPurchasedQuantity }}
+              of {{ item.giftDesiredQuantity }};
               {{ item.giftRemainingQuantity }} remaining. Buyer identity is private.
             </p>
             @for (claim of reservationClaims()[item.productId] ?? []; track claim.token) {
-              <button
-                type="button"
-                [disabled]="pendingProductId() === item.productId"
-                (click)="cancelReservation(item, claim)"
-              >
-                {{ pendingProductId() === item.productId
-                  ? 'Saving...'
-                  : 'Cancel my reservation (' + claim.quantity + ')' }}
-              </button>
+              <div>
+                <button
+                  type="button"
+                  [disabled]="pendingProductId() === item.productId"
+                  (click)="cancelReservation(item, claim)"
+                >
+                  {{ pendingProductId() === item.productId
+                    ? 'Saving...'
+                    : 'Cancel my reservation (' + claim.quantity + ')' }}
+                </button>
+                @if (item.stockQuantity >= claim.quantity) {
+                  <button
+                    type="button"
+                    [disabled]="cart.loading() || cart.syncing() || cart.updating()"
+                    (click)="addClaimToCart(item, claim)"
+                  >
+                    Add reserved gift to cart ({{ claim.quantity }})
+                  </button>
+                } @else if (item.hasVariants && item.totalStock >= claim.quantity) {
+                  <button
+                    type="button"
+                    [disabled]="pendingProductId() === item.productId"
+                    (click)="chooseOptionToBuy(item, claim)"
+                  >
+                    Choose an option to buy this gift
+                  </button>
+                }
+              </div>
             }
             @if (item.giftRemainingQuantity > 0) {
               <label>
@@ -82,9 +103,9 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
                 {{ pendingProductId() === item.productId ? 'Saving...' : 'Reserve selected quantity' }}
               </button>
             } @else {
-              <p>All requested gifts are reserved.</p>
+              <p>All requested gifts are reserved or purchased.</p>
             }
-            @if (!item.giftReserved || (reservationClaims()[item.productId]?.length ?? 0) > 0) {
+            @if (!item.giftReserved) {
               @if (item.stockQuantity > 0) {
                 <button
                   type="button"
@@ -109,8 +130,10 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
 })
 export class SharedWishlistComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly wishlist = inject(WishlistService);
+  private readonly giftRegistryCheckout = inject(GiftRegistryCheckoutService);
   readonly cart = inject(CartService);
   readonly items = signal<SharedWishlistItem[]>([]);
   readonly loading = signal(true);
@@ -182,6 +205,32 @@ export class SharedWishlistComponent implements OnInit {
     });
   }
 
+  addClaimToCart(item: SharedWishlistItem, claim: WishlistGiftReservationToken): void {
+    this.errorMessage.set(null);
+    this.cart.addProduct({
+      id: item.productId,
+      sku: item.sku,
+      name: item.name,
+      price: item.price,
+      stockQuantity: item.stockQuantity,
+    }, claim.quantity);
+    this.giftRegistryCheckout.queueClaim(claim.token, item.productId, claim.quantity);
+  }
+
+  chooseOptionToBuy(item: SharedWishlistItem, claim: WishlistGiftReservationToken): void {
+    this.pendingProductId.set(item.productId);
+    this.giftRegistryCheckout.stageClaim(item.productId, claim);
+    void this.router.navigate(['/products', item.productId]).then((navigated) => {
+      if (!navigated) {
+        this.pendingProductId.set(null);
+        this.errorMessage.set('Could not open product options. Please try again.');
+      }
+    }).catch(() => {
+      this.pendingProductId.set(null);
+      this.errorMessage.set('Could not open product options. Please try again.');
+    });
+  }
+
   reserveGift(item: SharedWishlistItem, quantity: number): void {
     const shareToken = this.currentShareToken;
     if (!shareToken) return;
@@ -229,6 +278,7 @@ export class SharedWishlistComponent implements OnInit {
         sessionStorage.removeItem(
           this.reservationStorageKey(shareToken, item.productId, claim.token),
         );
+        this.giftRegistryCheckout.removeClaim(claim.token);
         if (this.currentShareToken !== shareToken) return;
         this.reservationClaims.update((claims) => ({
           ...claims,
@@ -252,7 +302,11 @@ export class SharedWishlistComponent implements OnInit {
           }));
           this.loadWishlist();
         } else {
-          this.errorMessage.set('Could not cancel this reservation. Please try again.');
+          this.errorMessage.set(
+            this.errorStatus(error) === 409
+              ? 'This reservation is attached to an order or already purchased and can no longer be canceled.'
+              : 'Could not cancel this reservation. Please try again.',
+          );
         }
       },
     });

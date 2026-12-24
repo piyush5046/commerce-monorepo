@@ -75,7 +75,8 @@ import { WishlistService } from '../services/wishlist.service';
                 <small>Tracks the default price. Re-arming uses the current price.</small>
               </td>
               <td>
-                Reserved {{ item.giftReservedQuantity }} of {{ item.giftDesiredQuantity }}
+                Reserved {{ item.giftReservedQuantity }} · Purchased {{ item.giftPurchasedQuantity }}
+                of {{ item.giftDesiredQuantity }}
                 <label>
                   Desired gifts
                   <input

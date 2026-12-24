@@ -10,6 +10,7 @@ import { ProductReviewService } from '../services/product-review.service';
 import { ProductService } from '../services/product.service';
 import { WishlistService } from '../services/wishlist.service';
 import { ProductQuestionService } from '../services/product-question.service';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 import { ProductDetailComponent } from './product-detail.component';
 
 describe('ProductDetailComponent', () => {
@@ -178,6 +179,7 @@ describe('ProductDetailComponent', () => {
   });
 
   it('selects an option and adds its SKU and stock to the cart', async () => {
+    sessionStorage.clear();
     const root = { ...product, hasVariants: true };
     const option = { ...product, id: 2, sku: 'CHAIR-BLUE', price: 25, stockQuantity: 2,
       parentProductId: 1, variantSize: 'M', variantColor: 'Blue' };
@@ -203,6 +205,8 @@ describe('ProductDetailComponent', () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(ProductDetailComponent);
     fixture.detectChanges();
+    const giftCheckout = TestBed.inject(GiftRegistryCheckoutService);
+    giftCheckout.stageClaim(1, { token: 'variant-gift-token', quantity: 2 });
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain('CHAIR-BLUE');
     const select = element.querySelector<HTMLSelectElement>('select')!;
@@ -212,7 +216,11 @@ describe('ProductDetailComponent', () => {
     expect(element.textContent).toContain('CHAIR-BLUE');
     expect(element.textContent).toContain('In stock (2)');
     element.querySelector<HTMLButtonElement>('article button')!.click();
-    expect(cart.addProduct).toHaveBeenCalledWith(option);
+    expect(cart.addProduct).toHaveBeenCalledWith(option, 2);
+    expect(giftCheckout.tokensForCart([{ productId: option.id, quantity: 2 }])).toEqual([
+      'variant-gift-token',
+    ]);
+    sessionStorage.clear();
   });
 
   it('lets an administrator create an option and reloads the choices', async () => {

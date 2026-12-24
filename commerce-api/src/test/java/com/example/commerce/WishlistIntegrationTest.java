@@ -478,6 +478,118 @@ class WishlistIntegrationTest {
             .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void giftReservationsAttachToOrdersAndReleaseWhenTheOrderIsCancelled() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(4);
+        ProductResponseDTO variant = productService.createVariant(product.id(), new ProductVariantRequestDTO(
+            "WISHLIST-VARIANT-" + UUID.randomUUID(),
+            "M",
+            "Blue",
+            new BigDecimal("19.99"),
+            4
+        ));
+        String customerToken = bearer(customer.token());
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("{\"desiredQuantity\":3}"))
+            .andExpect(status().isOk());
+        MvcResult shareResult = mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String shareToken = objectMapper.readTree(shareResult.getResponse().getContentAsString())
+            .get("token").asText();
+        MvcResult reservationResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":2}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String reservationToken = objectMapper.readTree(reservationResult.getResponse().getContentAsString())
+            .get("token").asText();
+
+        CreateOrderRequestDTO request = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(variant.id(), 2)),
+            createAddress(customer),
+            null,
+            null,
+            null,
+            null,
+            List.of(reservationToken)
+        );
+        MvcResult orderResult = mockMvc.perform(post("/api/orders")
+                .header("Authorization", customerToken)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long orderId = objectMapper.readTree(orderResult.getResponse().getContentAsString()).get("id").asLong();
+
+        WishlistGiftReservation reservation = wishlistGiftReservationRepository
+            .findAllByUserIdAndProductId(userId(customer), product.id()).get(0);
+        assertThat(reservation.getOrderId()).isEqualTo(orderId);
+        assertThat(reservation.isPurchased()).isFalse();
+        assertThat(productService.getProductById(variant.id()).stockQuantity()).isEqualTo(2);
+        MvcResult extraReservationResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":1}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String extraReservationToken = objectMapper.readTree(
+            extraReservationResult.getResponse().getContentAsString()
+        ).get("token").asText();
+        ProductResponseDTO unrelatedProduct = createProduct(2);
+        CreateOrderRequestDTO mismatchedRequest = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(unrelatedProduct.id(), 1)),
+            createAddress(customer),
+            null,
+            null,
+            null,
+            null,
+            List.of(extraReservationToken)
+        );
+        mockMvc.perform(post("/api/orders")
+                .header("Authorization", customerToken)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(mismatchedRequest)))
+            .andExpect(status().isConflict());
+        assertThat(productService.getProductById(unrelatedProduct.id()).stockQuantity()).isEqualTo(2);
+
+        mockMvc.perform(delete("/api/shared-wishlists/reservations/{token}", reservationToken))
+            .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/wishlist/{id}/gift-reservation", product.id())
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftReservedQuantity").value(2));
+        mockMvc.perform(delete("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(2))
+            .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(1));
+
+        mockMvc.perform(post("/api/orders/{id}/cancel", orderId).header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(reservation.isActive()).isFalse();
+        assertThat(reservation.getOrderId()).isNull();
+        assertThat(productService.getProductById(variant.id()).stockQuantity()).isEqualTo(4);
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(3));
+    }
+
     private ProductResponseDTO createProduct(int stock) {
         return productService.createProduct(new ProductRequestDTO(
             "WISHLIST-" + UUID.randomUUID(),

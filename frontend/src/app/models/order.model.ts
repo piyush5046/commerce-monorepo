@@ -24,6 +24,7 @@ export interface GuestCheckoutRequest {
   shippingOptionCode: string;
   quotedTotalAmount?: number;
   quotedCurrency?: string;
+  giftReservationTokens?: string[];
 }
 
 export interface GuestCheckoutResponse {

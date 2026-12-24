@@ -18,5 +18,18 @@ public record GuestCheckoutRequestDTO(
     @Pattern(regexp = "(?i)STANDARD|EXPRESS") String shippingOptionCode,
     @jakarta.validation.constraints.DecimalMin("0.00")
     @jakarta.validation.constraints.Digits(integer = 10, fraction = 2) BigDecimal quotedTotalAmount,
-    @Pattern(regexp = "[A-Z]{3}") String quotedCurrency
-) {}
+    @Pattern(regexp = "[A-Z]{3}") String quotedCurrency,
+    @Size(max = 50) List<@NotBlank @Size(max = 128) String> giftReservationTokens
+) {
+    public GuestCheckoutRequestDTO(
+        String email,
+        ShippingAddressRequestDTO shippingAddress,
+        List<OrderItemRequestDTO> items,
+        String couponCode,
+        String shippingOptionCode,
+        BigDecimal quotedTotalAmount,
+        String quotedCurrency
+    ) {
+        this(email, shippingAddress, items, couponCode, shippingOptionCode, quotedTotalAmount, quotedCurrency, List.of());
+    }
+}

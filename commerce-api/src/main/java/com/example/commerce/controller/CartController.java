@@ -114,7 +114,8 @@ public class CartController {
             request.couponCode(),
             request.shippingOptionCode(),
             request.quotedTotalAmount(),
-            request.quotedCurrency()
+            request.quotedCurrency(),
+            request.giftReservationTokens()
         );
         return ResponseEntity
             .created(URI.create("/api/orders/" + created.id()))

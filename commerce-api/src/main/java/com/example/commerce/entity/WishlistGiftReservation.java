@@ -44,6 +44,12 @@ public class WishlistGiftReservation {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "order_id")
+    private Long orderId;
+
+    @Column(nullable = false)
+    private boolean purchased;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -63,5 +69,9 @@ public class WishlistGiftReservation {
     public void setQuantity(int quantity) { this.quantity = quantity; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public Long getOrderId() { return orderId; }
+    public void setOrderId(Long orderId) { this.orderId = orderId; }
+    public boolean isPurchased() { return purchased; }
+    public void setPurchased(boolean purchased) { this.purchased = purchased; }
     public Instant getCreatedAt() { return createdAt; }
 }

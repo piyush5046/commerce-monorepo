@@ -8,6 +8,7 @@ import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
 import { ShippingAddressService } from '../services/shipping-address.service';
 import { StoreCurrencyService } from '../services/store-currency.service';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 describe('CheckoutComponent', () => {
   it('requires review when refreshed cart details change, then checks out with the selected address', async () => {
@@ -63,7 +64,7 @@ describe('CheckoutComponent', () => {
         cartItems.set(items);
         return of(items);
       }),
-      checkout: vi.fn((_addressId: number, _key: string, _coupon: string | null, _option: string, _total: number, _currency: string) =>
+      checkout: vi.fn((_addressId: number, _key: string, _coupon: string | null, _option: string, _total: number, _currency: string, _giftTokens: string[]) =>
         of({
           id: 21,
           orderNumber: 'ORD-21',
@@ -119,6 +120,8 @@ describe('CheckoutComponent', () => {
     const fixture = TestBed.createComponent(CheckoutComponent);
     fixture.detectChanges();
     const component = fixture.componentInstance;
+    const giftCheckout = TestBed.inject(GiftRegistryCheckoutService);
+    giftCheckout.queueClaim('reserved-gift-token', 7, 2);
 
     cart.quoteCheckout.mockReturnValueOnce(throwError(() => ({
       error: { message: 'Tax service unavailable.' },
@@ -156,12 +159,22 @@ describe('CheckoutComponent', () => {
     component.placeOrder();
 
     expect(cart.refresh).toHaveBeenCalledTimes(2);
-    expect(cart.checkout).toHaveBeenCalledWith(42, expect.any(String), 'SAVE10', 'STANDARD', 21.6, 'EUR');
+    expect(cart.checkout).toHaveBeenCalledWith(
+      42,
+      expect.any(String),
+      'SAVE10',
+      'STANDARD',
+      21.6,
+      'EUR',
+      ['reserved-gift-token'],
+    );
     expect(component.errorMessage()).toContain('Checkout pricing changed');
     expect(cart.quoteCheckout).toHaveBeenCalledTimes(quotesBeforeConflict + 1);
     const firstKey = cart.checkout.mock.calls[0][1];
     component.placeOrder();
     expect(cart.checkout.mock.calls[1][1]).toBe(firstKey);
     expect(component.confirmedOrder()?.orderNumber).toBe('ORD-21');
+    expect(giftCheckout.tokensForCart(cartItems())).toEqual([]);
+    sessionStorage.clear();
   });
 });

@@ -156,7 +156,8 @@ public class CartService {
         String couponCode,
         String shippingOptionCode,
         BigDecimal quotedTotalAmount,
-        String quotedCurrency
+        String quotedCurrency,
+        List<String> giftReservationTokens
     ) {
         User user = resolveUserForUpdate(auth);
         var existingOrder = orderService.findOrderByIdempotencyKey(auth, idempotencyKey);
@@ -177,7 +178,7 @@ public class CartService {
             auth,
             idempotencyKey,
             new CreateOrderRequestDTO(orderItems, shippingAddressId, couponCode, shippingOptionCode,
-                quotedTotalAmount, quotedCurrency)
+                quotedTotalAmount, quotedCurrency, giftReservationTokens)
         );
         cartItemRepository.deleteAllByUserId(user.getId());
         abandonedCartReminders.recordCartChange(user);

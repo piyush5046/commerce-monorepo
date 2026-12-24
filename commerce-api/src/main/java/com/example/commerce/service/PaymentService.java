@@ -46,6 +46,7 @@ public class PaymentService {
     private final EntityManager entityManager;
     private final OrderActivityService activity;
     private final String returnBaseUrl;
+    private final GiftRegistryPurchaseService giftRegistryPurchases;
 
     public PaymentService(
         PaymentRepository paymentRepository,
@@ -58,7 +59,8 @@ public class PaymentService {
         NotificationOutboxService notificationOutboxService,
         EntityManager entityManager,
         OrderActivityService activity,
-        @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl
+        @Value("${app.payment.return-base-url:http://localhost:4200}") String returnBaseUrl,
+        GiftRegistryPurchaseService giftRegistryPurchases
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
@@ -71,6 +73,7 @@ public class PaymentService {
         this.entityManager = entityManager;
         this.activity = activity;
         this.returnBaseUrl = returnBaseUrl;
+        this.giftRegistryPurchases = giftRegistryPurchases;
     }
 
     @Transactional
@@ -142,6 +145,9 @@ public class PaymentService {
         payment.setStatus(result.status());
 
         Payment savedPayment = paymentRepository.save(payment);
+        if (savedPayment.getStatus() == PaymentStatus.SUCCEEDED) {
+            giftRegistryPurchases.markClaimsPurchased(order.getId());
+        }
         activity.record(order, "PAYMENT", savedPayment.getStatus().name(), InventoryMovementService.actor(auth));
         notificationOutboxService.enqueuePaymentStatus(savedPayment);
         return toResponse(savedPayment);
@@ -192,6 +198,9 @@ public class PaymentService {
                 payment.setPaymentIntentReference(event.paymentIntentReference());
             }
             paymentRepository.save(payment);
+            if (event.status() == PaymentStatus.SUCCEEDED) {
+                giftRegistryPurchases.markClaimsPurchased(payment.getOrder().getId());
+            }
             activity.record(payment.getOrder(), "PAYMENT", event.status().name(), null);
             notificationOutboxService.enqueuePaymentStatus(payment);
             if (event.status() == PaymentStatus.FAILED

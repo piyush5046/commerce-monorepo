@@ -9,6 +9,7 @@ export interface WishlistItem {
   giftReserved: boolean;
   giftDesiredQuantity: number;
   giftReservedQuantity: number;
+  giftPurchasedQuantity: number;
   giftRemainingQuantity: number;
   addedAt: string;
 }
@@ -41,6 +42,7 @@ export interface SharedWishlistItem {
   giftReserved: boolean;
   giftDesiredQuantity: number;
   giftReservedQuantity: number;
+  giftPurchasedQuantity: number;
   giftRemainingQuantity: number;
 }
 
