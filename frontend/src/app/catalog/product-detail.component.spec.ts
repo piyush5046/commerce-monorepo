@@ -23,6 +23,7 @@ describe('ProductDetailComponent', () => {
     category: { id: 8, name: 'Furniture' },
     averageRating: 5, reviewCount: 1,
   };
+  const searchPage = { products: [], page: 0, size: 20, totalElements: 0, totalPages: 0 };
 
   it('displays details and approved reviews and supports cart and wishlist actions', async () => {
     const saved = signal(false);
@@ -36,12 +37,24 @@ describe('ProductDetailComponent', () => {
       addProduct: vi.fn(() => { saved.set(true); return of({}); }),
       removeProduct: vi.fn(() => { saved.set(false); return of(undefined); }),
     };
+    const searchProducts = vi.fn().mockReturnValue(of({
+      ...searchPage,
+      products: [
+        product,
+        { ...product, id: 2, sku: 'SIDE-TABLE', name: 'Side Table', averageRating: 3 },
+        { ...product, id: 3, sku: 'LAMP', name: 'Lamp', averageRating: 4.8, reviewCount: 4 },
+        { ...product, id: 4, sku: 'OUT-OF-STOCK', name: 'Unavailable Lamp', stockQuantity: 0, totalStock: 0 },
+      ],
+    }));
     await TestBed.configureTestingModule({
       imports: [ProductDetailComponent],
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
-        { provide: ProductService, useValue: { getProduct: () => of(product) } },
+        { provide: ProductService, useValue: {
+          getProduct: () => of(product),
+          searchProducts,
+        } },
         { provide: CartService, useValue: cart },
         { provide: WishlistService, useValue: wishlist },
         { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
@@ -62,6 +75,17 @@ describe('ProductDetailComponent', () => {
     expect(element.textContent).toContain('Category: Furniture');
     expect(element.textContent).toContain('Excellent');
     expect(element.textContent).toContain('Verified purchase');
+    expect(searchProducts).toHaveBeenCalledWith({
+      q: '', inStock: true, categoryId: 8, sort: 'name_asc', page: 0, size: 20,
+    });
+    expect(element.textContent).toContain('You may also like');
+    expect(element.textContent).toContain('Lamp');
+    expect(element.textContent).toContain('Side Table');
+    expect(element.textContent).not.toContain('Unavailable Lamp');
+    const recommendationNames = Array.from(
+      element.querySelectorAll('section[aria-label="Related products"] a strong'),
+    ).map((name) => name.textContent);
+    expect(recommendationNames).toEqual(['Lamp', 'Side Table']);
     expect(element.querySelector('img')?.getAttribute('src')).toBe(product.imageUrl);
     const buttons = element.querySelectorAll<HTMLButtonElement>('article button');
     buttons[0].click();
@@ -93,7 +117,7 @@ describe('ProductDetailComponent', () => {
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: params } },
-        { provide: ProductService, useValue: { getProduct } },
+        { provide: ProductService, useValue: { getProduct, searchProducts: () => of(searchPage) } },
         { provide: CartService, useValue: {
           addProduct: vi.fn(), loading: signal(false), syncing: signal(false),
           updating: signal(false), errorMessage: signal(null),
@@ -140,7 +164,11 @@ describe('ProductDetailComponent', () => {
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '2' })) } },
-        { provide: ProductService, useValue: { getProduct: (id: number) => of(id === 2 ? option : root), getVariants: () => of([root, option]) } },
+        { provide: ProductService, useValue: {
+          getProduct: (id: number) => of(id === 2 ? option : root),
+          getVariants: () => of([root, option]),
+          searchProducts: () => of(searchPage),
+        } },
         { provide: CartService, useValue: cart },
         { provide: WishlistService, useValue: { errorMessage: signal(null) } },
         { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
@@ -171,7 +199,9 @@ describe('ProductDetailComponent', () => {
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
-        { provide: ProductService, useValue: { getProduct: () => of(product), getVariants, createVariant } },
+        { provide: ProductService, useValue: {
+          getProduct: () => of(product), getVariants, createVariant, searchProducts: () => of(searchPage),
+        } },
         { provide: CartService, useValue: {
           addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
         } },
