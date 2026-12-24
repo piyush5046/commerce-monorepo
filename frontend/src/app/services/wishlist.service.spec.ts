@@ -34,6 +34,8 @@ describe('WishlistService', () => {
       eventName: null,
       eventDate: null,
       eventNote: null,
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
     });
 
     let savedName = '';
@@ -224,9 +226,29 @@ describe('WishlistService', () => {
       eventName: 'Wedding',
       eventDate: '2027-06-05',
       eventNote: 'Please celebrate with us.',
+      eventReminderEnabled: true,
+      eventReminderDaysBefore: 7,
     });
     expect(wishlist.registryEventName()).toBe('Wedding');
     expect(wishlist.registryEventDate()).toBe('2027-06-05');
+
+    wishlist.updateRegistryReminderSettings(false, 14).subscribe();
+    const reminderSettingsRequest = http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/share/reminder-settings`,
+    });
+    expect(reminderSettingsRequest.request.body).toEqual({ enabled: false, daysBefore: 14 });
+    reminderSettingsRequest.flush({
+      active: false,
+      closed: false,
+      eventName: 'Wedding',
+      eventDate: '2027-06-05',
+      eventNote: 'Please celebrate with us.',
+      eventReminderEnabled: false,
+      eventReminderDaysBefore: 14,
+    });
+    expect(wishlist.registryEventReminderEnabled()).toBe(false);
+    expect(wishlist.registryEventReminderDaysBefore()).toBe(14);
 
     let updatedRegistryStatus = false;
     wishlist.setRegistryClosed(true).subscribe((status) => {
@@ -243,6 +265,8 @@ describe('WishlistService', () => {
       eventName: 'Wedding',
       eventDate: '2027-06-05',
       eventNote: 'Please celebrate with us.',
+      eventReminderEnabled: false,
+      eventReminderDaysBefore: 14,
     });
     expect(updatedRegistryStatus).toBe(true);
     expect(wishlist.registryClosed()).toBe(true);
@@ -292,6 +316,8 @@ describe('WishlistService', () => {
       eventName: 'Wedding',
       eventDate: '2027-06-05',
       eventNote: 'Please celebrate with us.',
+      eventReminderEnabled: false,
+      eventReminderDaysBefore: 14,
     });
     expect(sharedItemName).toBe('Restock item');
     expect(sharedItemGiftNote).toBe('Blue, size M');

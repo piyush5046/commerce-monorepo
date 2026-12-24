@@ -358,6 +358,16 @@ public class NotificationOutboxService {
         ) == 1;
     }
 
+    public boolean cancelClaimedEventReminder(NotificationOutboxEntry claim) {
+        return repository.cancelClaimedEventReminder(
+            claim.getId(),
+            NotificationOutboxStatus.PROCESSING,
+            NotificationOutboxStatus.CANCELLED,
+            claim.getLeaseExpiresAt(),
+            claim.getRetryGeneration()
+        ) == 1;
+    }
+
     @Transactional(readOnly = true)
     public List<Long> findDueIds(Instant now) {
         return repository.findDueIds(

@@ -34,6 +34,8 @@ export class WishlistService {
   readonly registryEventName = signal<string | null>(null);
   readonly registryEventDate = signal<string | null>(null);
   readonly registryEventNote = signal<string | null>(null);
+  readonly registryEventReminderEnabled = signal(true);
+  readonly registryEventReminderDaysBefore = signal(7);
 
   constructor() {
     effect(() => this.activateSession(this.auth.token(), this.auth.email()));
@@ -264,6 +266,27 @@ export class WishlistService {
     );
   }
 
+  updateRegistryReminderSettings(
+    enabled: boolean,
+    daysBefore: number,
+  ): Observable<WishlistShareStatus> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
+    this.stopShareStatusLoad();
+    this.shareError.set(null);
+    return this.http.put<WishlistShareStatus>(`${this.apiUrl}/share/reminder-settings`, {
+      enabled,
+      daysBefore,
+    }).pipe(
+      tap((status) => {
+        if (this.activeSession === session) this.applyShareStatus(status);
+      }),
+      catchError((error: unknown) =>
+        this.failShare(error, 'Could not update gift registry reminder settings.'),
+      ),
+    );
+  }
+
   setRegistryClosed(closed: boolean): Observable<WishlistShareStatus> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
@@ -327,6 +350,8 @@ export class WishlistService {
     this.registryEventName.set(null);
     this.registryEventDate.set(null);
     this.registryEventNote.set(null);
+    this.registryEventReminderEnabled.set(true);
+    this.registryEventReminderDaysBefore.set(7);
     if (session) {
       this.loadForSession(session);
     } else {
@@ -394,6 +419,8 @@ export class WishlistService {
     this.registryEventName.set(status.eventName);
     this.registryEventDate.set(status.eventDate);
     this.registryEventNote.set(status.eventNote);
+    this.registryEventReminderEnabled.set(status.eventReminderEnabled);
+    this.registryEventReminderDaysBefore.set(status.eventReminderDaysBefore);
   }
 
   private upsert(item: WishlistItem): void {

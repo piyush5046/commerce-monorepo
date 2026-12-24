@@ -6,6 +6,7 @@ import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
 import com.example.commerce.dto.WishlistGiftReservationStatusDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
 import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
+import com.example.commerce.dto.WishlistEventReminderSettingsRequestDTO;
 import com.example.commerce.dto.WishlistRegistryClosureRequestDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
@@ -102,12 +103,41 @@ public class WishlistShareService {
             link.setTokenHash(GuestOrderService.hash(newShareToken()));
             link.setActive(false);
         }
+        String eventName = normalizeOptionalText(request.eventName());
         if (!Objects.equals(link.getEventDate(), request.eventDate())) {
-            link.setEventReminderQueuedAt(null);
+            link.invalidateEventReminder();
         }
-        link.setEventName(normalizeOptionalText(request.eventName()));
+        link.setEventName(eventName);
         link.setEventDate(request.eventDate());
         link.setEventNote(normalizeOptionalText(request.eventNote()));
+        return toShareStatus(shareRepository.save(link));
+    }
+
+    @Transactional
+    public WishlistShareStatusDTO updateGiftRegistryReminderSettings(
+        Authentication auth,
+        WishlistEventReminderSettingsRequestDTO request
+    ) {
+        if (!List.of(1, 7, 14).contains(request.daysBefore())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Reminder timing must be 1, 7, or 14 days before the event."
+            );
+        }
+        User user = resolveUserForUpdate(auth);
+        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
+        if (link == null) {
+            link = new WishlistShareLink();
+            link.setUser(user);
+            link.setTokenHash(GuestOrderService.hash(newShareToken()));
+            link.setActive(false);
+        }
+        if (link.isEventReminderEnabled() != request.enabled()
+            || link.getEventReminderDaysBefore() != request.daysBefore()) {
+            link.invalidateEventReminder();
+        }
+        link.setEventReminderEnabled(request.enabled());
+        link.setEventReminderDaysBefore(request.daysBefore());
         return toShareStatus(shareRepository.save(link));
     }
 
@@ -314,7 +344,9 @@ public class WishlistShareService {
             link.getEventName(),
             link.getEventDate(),
             link.getEventNote(),
-            link.isClosed()
+            link.isClosed(),
+            link.isEventReminderEnabled(),
+            link.getEventReminderDaysBefore()
         );
     }
 

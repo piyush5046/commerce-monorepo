@@ -35,6 +35,15 @@ describe('WishlistComponent', () => {
     const setGiftCategory = vi.fn((_productId: number, giftCategory: string) =>
       of({ ...items()[0], giftCategory }),
     );
+    const updateReminderSettings = vi.fn((enabled: boolean, daysBefore: number) => of({
+      active: false,
+      closed: false,
+      eventName: null,
+      eventDate: null,
+      eventNote: null,
+      eventReminderEnabled: enabled,
+      eventReminderDaysBefore: daysBefore,
+    }));
     TestBed.configureTestingModule({
       imports: [WishlistComponent],
       providers: [
@@ -52,8 +61,11 @@ describe('WishlistComponent', () => {
             registryEventName: signal(null),
             registryEventDate: signal(null),
             registryEventNote: signal(null),
+            registryEventReminderEnabled: signal(true),
+            registryEventReminderDaysBefore: signal(7),
             setGiftNote,
             setGiftCategory,
+            updateRegistryReminderSettings: updateReminderSettings,
           },
         },
         {
@@ -97,6 +109,19 @@ describe('WishlistComponent', () => {
       .find((button: HTMLButtonElement) => button.textContent?.includes('Save category'));
     categoryButton?.click();
     expect(setGiftCategory).toHaveBeenCalledWith(1, 'Kitchen');
+
+    const reminderToggle = fixture.nativeElement.querySelector(
+      '[aria-label="Enable event reminder email"]',
+    ) as HTMLInputElement;
+    reminderToggle.checked = false;
+    const reminderTiming = fixture.nativeElement.querySelector(
+      '[aria-label="Event reminder timing"]',
+    ) as HTMLSelectElement;
+    reminderTiming.value = '14';
+    const reminderButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) => button.textContent?.includes('Save reminder settings'));
+    reminderButton?.click();
+    expect(updateReminderSettings).toHaveBeenCalledWith(false, 14);
     fixture.destroy();
   });
 });

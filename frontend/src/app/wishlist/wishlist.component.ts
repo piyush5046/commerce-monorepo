@@ -243,6 +243,38 @@ import { WishlistService } from '../services/wishlist.service';
         </button>
       </fieldset>
       <fieldset>
+        <legend>Event reminder email</legend>
+        <p>Get one email reminder with the number of gifts still unpurchased.</p>
+        <label>
+          <input
+            #remindersEnabled
+            type="checkbox"
+            [checked]="wishlist.registryEventReminderEnabled()"
+            aria-label="Enable event reminder email"
+          />
+          Send me an event reminder
+        </label>
+        <label>
+          Remind me
+          <select
+            #reminderDays
+            aria-label="Event reminder timing"
+            [value]="wishlist.registryEventReminderDaysBefore()"
+          >
+            <option value="1">1 day before</option>
+            <option value="7">7 days before</option>
+            <option value="14">14 days before</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          [disabled]="eventPending()"
+          (click)="saveReminderSettings(remindersEnabled.checked, reminderDays.value)"
+        >
+          {{ eventPending() ? 'Saving reminders...' : 'Save reminder settings' }}
+        </button>
+      </fieldset>
+      <fieldset>
         <legend>Reservation controls</legend>
         <p>
           Closing the registry prevents new gift reservations. Existing reservations can still be
@@ -408,6 +440,14 @@ export class WishlistComponent {
   saveRegistryEvent(eventName: string, eventDate: string, eventNote: string): void {
     this.eventPending.set(true);
     this.wishlist.updateRegistryEvent(eventName, eventDate, eventNote).subscribe({
+      next: () => this.eventPending.set(false),
+      error: () => this.eventPending.set(false),
+    });
+  }
+
+  saveReminderSettings(enabled: boolean, daysBefore: string): void {
+    this.eventPending.set(true);
+    this.wishlist.updateRegistryReminderSettings(enabled, Number(daysBefore)).subscribe({
       next: () => this.eventPending.set(false),
       error: () => this.eventPending.set(false),
     });
