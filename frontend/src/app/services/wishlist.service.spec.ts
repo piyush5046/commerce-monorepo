@@ -122,6 +122,30 @@ describe('WishlistService', () => {
     });
     expect(wishlist.items()[0].giftDesiredQuantity).toBe(3);
 
+    wishlist.setPriority(12, 'HIGH').subscribe();
+    const priorityRequest = http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/12/priority`,
+    });
+    expect(priorityRequest.request.body).toEqual({ priority: 'HIGH' });
+    priorityRequest.flush({
+      productId: 12,
+      sku: 'RESTOCK-12',
+      name: 'Restock item',
+      price: 25,
+      stockQuantity: 0,
+      notifyWhenAvailable: true,
+      notifyOnPriceDrop: true,
+      giftReserved: false,
+      giftDesiredQuantity: 3,
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
+      giftRemainingQuantity: 3,
+      priority: 'HIGH',
+      addedAt: '2026-12-21T00:00:00Z',
+    });
+    expect(wishlist.items()[0].priority).toBe('HIGH');
+
     wishlist.updateRegistryEvent('Wedding', '2027-06-05', 'Please celebrate with us.').subscribe();
     const eventRequest = http.expectOne({
       method: 'PUT',
@@ -194,6 +218,7 @@ describe('WishlistService', () => {
         giftReservedQuantity: 0,
         giftPurchasedQuantity: 0,
         giftRemainingQuantity: 3,
+        priority: 'HIGH',
       }],
       closed: true,
       eventName: 'Wedding',

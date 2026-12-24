@@ -2,6 +2,8 @@ package com.example.commerce.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -38,6 +40,10 @@ public class WishlistItem {
     @Column(name = "desired_gift_quantity", nullable = false)
     private int desiredGiftQuantity = 1;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gift_priority", nullable = false, length = 16)
+    private WishlistPriority priority = WishlistPriority.NORMAL;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -55,5 +61,7 @@ public class WishlistItem {
     public void setDesiredGiftQuantity(int desiredGiftQuantity) {
         this.desiredGiftQuantity = desiredGiftQuantity;
     }
+    public WishlistPriority getPriority() { return priority; }
+    public void setPriority(WishlistPriority priority) { this.priority = priority; }
     public Instant getCreatedAt() { return createdAt; }
 }

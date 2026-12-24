@@ -55,6 +55,11 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
             }
             <h3><a [routerLink]="['/products', item.productId]">{{ item.name }}</a></h3>
             <p>SKU: {{ item.sku }}</p>
+            <p>
+              <strong [style.color]="item.priority === 'HIGH' ? '#b91c1c' : null">
+                Priority: {{ priorityLabel(item.priority) }}
+              </strong>
+            </p>
             <p>{{ item.price | money }}</p>
             <p>{{ item.totalStock > 0 ? 'In stock (' + item.totalStock + ')' : 'Out of stock' }}</p>
             <p>
@@ -298,6 +303,12 @@ export class SharedWishlistComponent implements OnInit {
         }
       },
     });
+  }
+
+  priorityLabel(priority: SharedWishlistItem['priority']): string {
+    if (priority === 'HIGH') return 'High';
+    if (priority === 'LOW') return 'Low';
+    return 'Normal';
   }
 
   cancelReservation(item: SharedWishlistItem, claim: WishlistGiftReservationToken): void {

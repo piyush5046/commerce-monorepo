@@ -8,6 +8,7 @@ import {
   WishlistItem,
   WishlistGiftReservationStatus,
   WishlistGiftReservationToken,
+  WishlistPriority,
   WishlistShareStatus,
   WishlistShareToken,
 } from '../models/wishlist.model';
@@ -122,6 +123,23 @@ export class WishlistService {
         }),
         catchError((error: unknown) =>
           this.fail(error, 'Could not update the desired gift quantity.'),
+        ),
+      );
+  }
+
+  setPriority(productId: number, priority: WishlistPriority): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http
+      .put<WishlistItem>(`${this.apiUrl}/${productId}/priority`, { priority })
+      .pipe(
+        tap((item) => {
+          if (this.activeSession === session) this.upsert(item);
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not update the gift priority.'),
         ),
       );
   }
