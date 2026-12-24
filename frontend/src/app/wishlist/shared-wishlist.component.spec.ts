@@ -1,0 +1,125 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { SharedWishlistResponse } from '../models/wishlist.model';
+import { CartService } from '../services/cart.service';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
+import { StoreCurrencyService } from '../services/store-currency.service';
+import { WishlistService } from '../services/wishlist.service';
+import { SharedWishlistComponent } from './shared-wishlist.component';
+
+const RESERVATION_KEY = 'commerce_gift_reservation_v1_shared-token_12_claim-token';
+
+describe('SharedWishlistComponent reservation expiry', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it('shows the expiry time for a saved reservation', () => {
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    sessionStorage.setItem(RESERVATION_KEY, JSON.stringify({ quantity: 1, expiresAt }));
+    const fixture = createFixture();
+
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Reservation expires');
+    expect(fixture.componentInstance.reservationClaims()[12][0].expiresAt).toBe(expiresAt);
+    fixture.destroy();
+  });
+
+  it('resolves expiry for reservations saved before expiry details were stored', () => {
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    sessionStorage.setItem(RESERVATION_KEY, '1');
+    const fixture = createFixture(expiresAt);
+
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.reservationClaims()[12][0].expiresAt).toBe(expiresAt);
+    expect(JSON.parse(sessionStorage.getItem(RESERVATION_KEY) ?? '{}').expiresAt).toBe(expiresAt);
+    fixture.destroy();
+  });
+
+  it('removes expired saved claims from the controls and checkout state', () => {
+    sessionStorage.setItem(
+      RESERVATION_KEY,
+      JSON.stringify({ quantity: 1, expiresAt: new Date(Date.now() - 1_000).toISOString() }),
+    );
+    const fixture = createFixture();
+    const checkout = TestBed.inject(GiftRegistryCheckoutService);
+
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.reservationClaims()[12]).toBeUndefined();
+    expect(fixture.componentInstance.expiredReservationCounts()[12]).toBe(1);
+    expect(sessionStorage.getItem(RESERVATION_KEY)).toBeNull();
+    expect(checkout.removeClaim).toHaveBeenCalledWith('claim-token');
+    expect(checkout.clearStagedClaims).toHaveBeenCalledWith(12, [
+      expect.objectContaining({ token: 'claim-token' }),
+    ]);
+    expect(fixture.nativeElement.textContent).toContain('expired and have been released');
+    fixture.destroy();
+  });
+});
+
+function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) {
+  const response: SharedWishlistResponse = {
+    items: [{
+      productId: 12,
+      sku: 'GIFT-12',
+      name: 'Registry gift',
+      price: 20,
+      stockQuantity: 2,
+      totalStock: 2,
+      hasVariants: false,
+      imageUrl: null,
+      giftReserved: true,
+      giftDesiredQuantity: 1,
+      giftReservedQuantity: 1,
+      giftPurchasedQuantity: 0,
+      giftRemainingQuantity: 0,
+    }],
+    closed: false,
+    eventName: null,
+    eventDate: null,
+    eventNote: null,
+  };
+  TestBed.configureTestingModule({
+    imports: [SharedWishlistComponent],
+    providers: [
+      provideRouter([]),
+      {
+        provide: ActivatedRoute,
+        useValue: {
+          paramMap: of(convertToParamMap({ token: 'shared-token' })),
+          snapshot: { paramMap: convertToParamMap({ token: 'shared-token' }) },
+        },
+      },
+      {
+        provide: WishlistService,
+        useValue: {
+          getSharedWishlist: vi.fn(() => of(response)),
+          getGiftReservationStatus: vi.fn(() => of({ expiresAt, available: true, expired: false })),
+        },
+      },
+      {
+        provide: CartService,
+        useValue: {
+          loading: signal(false),
+          syncing: signal(false),
+          updating: signal(false),
+          addProduct: vi.fn(),
+        },
+      },
+      {
+        provide: GiftRegistryCheckoutService,
+        useValue: {
+          queueClaim: vi.fn(),
+          stageClaim: vi.fn(),
+          removeClaim: vi.fn(),
+          clearStagedClaims: vi.fn(),
+        },
+      },
+      { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+    ],
+  });
+  return TestBed.createComponent(SharedWishlistComponent);
+}

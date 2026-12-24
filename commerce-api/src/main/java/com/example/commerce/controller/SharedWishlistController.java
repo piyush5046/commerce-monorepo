@@ -2,6 +2,7 @@ package com.example.commerce.controller;
 
 import com.example.commerce.dto.SharedWishlistResponseDTO;
 import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
+import com.example.commerce.dto.WishlistGiftReservationStatusDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
 import com.example.commerce.service.WishlistShareService;
 import jakarta.validation.Valid;
@@ -43,6 +44,15 @@ public class SharedWishlistController {
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
             .body(shareService.reserveGift(token, productId, request));
+    }
+
+    @GetMapping("/reservations/{reservationToken}")
+    public ResponseEntity<WishlistGiftReservationStatusDTO> getReservationStatus(
+        @PathVariable String reservationToken
+    ) {
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(shareService.getGiftReservationStatus(reservationToken));
     }
 
     @DeleteMapping("/reservations/{reservationToken}")

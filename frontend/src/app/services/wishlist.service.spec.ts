@@ -205,14 +205,34 @@ describe('WishlistService', () => {
     expect(sharedRegistryClosed).toBe(true);
 
     let reservationToken = '';
-    wishlist.reserveGift(shareToken, 12, 2).subscribe((response) => (reservationToken = response.token));
+    let reservationExpiry = '';
+    wishlist.reserveGift(shareToken, 12, 2).subscribe((response) => {
+      reservationToken = response.token;
+      reservationExpiry = response.expiresAt ?? '';
+    });
     const reservationRequest = http.expectOne({
       method: 'POST',
       url: `${environment.apiBaseUrl}/shared-wishlists/share-token/products/12/reservation`,
     });
     expect(reservationRequest.request.body).toEqual({ quantity: 2 });
-    reservationRequest.flush({ token: 'reservation-token', quantity: 2 });
+    reservationRequest.flush({
+      token: 'reservation-token',
+      quantity: 2,
+      expiresAt: '2026-12-25T12:00:00Z',
+    });
     expect(reservationToken).toBe('reservation-token');
+    expect(reservationExpiry).toBe('2026-12-25T12:00:00Z');
+
+    wishlist.getGiftReservationStatus(reservationToken).subscribe((status) => {
+      expect(status.available).toBe(true);
+    });
+    http.expectOne(
+      `${environment.apiBaseUrl}/shared-wishlists/reservations/reservation-token`,
+    ).flush({
+      expiresAt: '2026-12-25T12:00:00Z',
+      available: true,
+      expired: false,
+    });
 
     wishlist.cancelGiftReservation(reservationToken).subscribe();
     http.expectOne({
