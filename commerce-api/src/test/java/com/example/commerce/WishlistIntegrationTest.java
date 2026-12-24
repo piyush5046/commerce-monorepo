@@ -17,8 +17,10 @@ import com.example.commerce.dto.ProductResponseDTO;
 import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.StockAlertSubscription;
+import com.example.commerce.entity.PriceDropAlertSubscription;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.NotificationOutboxRepository;
+import com.example.commerce.repository.PriceDropAlertSubscriptionRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
@@ -52,6 +54,7 @@ class WishlistIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private JwtService jwtService;
     @Autowired private StockAlertSubscriptionRepository alertRepository;
+    @Autowired private PriceDropAlertSubscriptionRepository priceDropAlertRepository;
     @Autowired private NotificationOutboxRepository outboxRepository;
 
     @Test
@@ -216,6 +219,85 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$[0].notifyWhenAvailable").value(false));
     }
 
+    @Test
+    void priceDropAlertsAreOneShotUseTheSubscribedPriceAndCanBeRearmedOrCancelled() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        ProductResponseDTO product = createProduct(4);
+        String customerToken = bearer(customer.token());
+
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(false));
+        mockMvc.perform(put("/api/wishlist/{id}/price-drop-alert", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"notifyOnPriceDrop":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(true));
+
+        PriceDropAlertSubscription subscription = priceDropAlertRepository
+            .findByUserIdAndProductId(userId(customer), product.id()).orElseThrow();
+        assertThat(subscription.getReferencePrice()).isEqualByComparingTo("19.99");
+
+        updatePrice(product, "25.00");
+        updatePrice(product, "22.00");
+        assertThat(outboxRepository.findByEventKey(priceDropAlertKey(subscription))).isEmpty();
+        assertThat(subscription.isActive()).isTrue();
+
+        updatePrice(product, "18.99");
+        assertThat(subscription.isActive()).isFalse();
+        assertThat(outboxRepository.findByEventKey(priceDropAlertKey(subscription))).isPresent()
+            .get()
+            .satisfies(notification -> {
+                assertThat(notification.getRecipientEmail()).isEqualTo(customer.email());
+                assertThat(notification.getBodyText()).contains("USD 22.00 to USD 18.99");
+            });
+        mockMvc.perform(get("/api/wishlist").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].notifyOnPriceDrop").value(false));
+
+        updatePrice(product, "10.00");
+        assertThat(outboxRepository.findByEventKey(priceDropAlertKey(subscription))).isPresent();
+        mockMvc.perform(put("/api/wishlist/{id}/price-drop-alert", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"notifyOnPriceDrop":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(true));
+        assertThat(subscription.getNotificationGeneration()).isEqualTo(2);
+        assertThat(subscription.getReferencePrice()).isEqualByComparingTo("10.00");
+        String secondGenerationKey = priceDropAlertKey(subscription);
+
+        mockMvc.perform(put("/api/wishlist/{id}/price-drop-alert", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"notifyOnPriceDrop":false}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.notifyOnPriceDrop").value(false));
+        updatePrice(product, "9.00");
+        assertThat(outboxRepository.findByEventKey(secondGenerationKey)).isEmpty();
+        assertThat(subscription.isActive()).isFalse();
+
+        mockMvc.perform(put("/api/wishlist/{id}/price-drop-alert", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"notifyOnPriceDrop":true}
+                    """))
+            .andExpect(status().isOk());
+        assertThat(subscription.getNotificationGeneration()).isEqualTo(3);
+        assertThat(subscription.getReferencePrice()).isEqualByComparingTo("9.00");
+        updatePrice(product, "8.00");
+        assertThat(outboxRepository.findByEventKey(priceDropAlertKey(subscription))).isPresent();
+        assertThat(subscription.isActive()).isFalse();
+    }
+
     private ProductResponseDTO createProduct(int stock) {
         return productService.createProduct(new ProductRequestDTO(
             "WISHLIST-" + UUID.randomUUID(),
@@ -231,6 +313,15 @@ class WishlistIntegrationTest {
             product.name(),
             product.price(),
             stock
+        ));
+    }
+
+    private void updatePrice(ProductResponseDTO product, String price) {
+        productService.updateProduct(product.id(), new ProductRequestDTO(
+            product.sku(),
+            product.name(),
+            new BigDecimal(price),
+            product.stockQuantity()
         ));
     }
 
@@ -276,6 +367,10 @@ class WishlistIntegrationTest {
     private String alertKey(StockAlertSubscription subscription) {
         return "stock-alert:" + subscription.getId() + ":"
             + subscription.getNotificationGeneration();
+    }
+
+    private String priceDropAlertKey(PriceDropAlertSubscription subscription) {
+        return "price-drop:" + subscription.getId() + ":" + subscription.getNotificationGeneration();
     }
 
     private String bearer(String token) {

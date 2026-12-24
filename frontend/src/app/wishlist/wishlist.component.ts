@@ -22,6 +22,7 @@ import { WishlistService } from '../services/wishlist.service';
             <th>Price</th>
             <th>Availability</th>
             <th>Back-in-stock alert</th>
+            <th>Price-drop alert</th>
             <th></th>
           </tr>
         </thead>
@@ -60,6 +61,22 @@ import { WishlistService } from '../services/wishlist.service';
                 <button
                   type="button"
                   [disabled]="pendingProductId() === item.productId"
+                  (click)="togglePriceDropAlert(item.productId, item.notifyOnPriceDrop)"
+                >
+                  {{
+                    pendingProductId() === item.productId
+                      ? 'Saving...'
+                      : item.notifyOnPriceDrop
+                        ? 'Cancel price alert'
+                        : 'Notify on price drop'
+                  }}
+                </button>
+                <small>Tracks the default price. Re-arming uses the current price.</small>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  [disabled]="pendingProductId() === item.productId"
                   (click)="remove(item.productId)"
                 >
                   Remove
@@ -68,7 +85,7 @@ import { WishlistService } from '../services/wishlist.service';
             </tr>
           } @empty {
             <tr>
-              <td colspan="5">Your wishlist is empty. <a routerLink="/">Browse products</a></td>
+              <td colspan="6">Your wishlist is empty. <a routerLink="/">Browse products</a></td>
             </tr>
           }
         </tbody>
@@ -83,6 +100,14 @@ export class WishlistComponent {
   toggleAlert(productId: number, currentlyEnabled: boolean): void {
     this.pendingProductId.set(productId);
     this.wishlist.setStockAlert(productId, !currentlyEnabled).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  togglePriceDropAlert(productId: number, currentlyEnabled: boolean): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.setPriceDropAlert(productId, !currentlyEnabled).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
     });
