@@ -53,6 +53,15 @@ public class WishlistShareLink {
     @Column(name = "event_reminder_queued_at")
     private Instant eventReminderQueuedAt;
 
+    @Column(name = "event_reminder_enabled", nullable = false)
+    private boolean eventReminderEnabled = true;
+
+    @Column(name = "event_reminder_days_before", nullable = false)
+    private int eventReminderDaysBefore = 7;
+
+    @Column(name = "event_reminder_generation", nullable = false)
+    private long eventReminderGeneration;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -79,6 +88,19 @@ public class WishlistShareLink {
     public Instant getEventReminderQueuedAt() { return eventReminderQueuedAt; }
     public void setEventReminderQueuedAt(Instant eventReminderQueuedAt) {
         this.eventReminderQueuedAt = eventReminderQueuedAt;
+    }
+    public boolean isEventReminderEnabled() { return eventReminderEnabled; }
+    public void setEventReminderEnabled(boolean eventReminderEnabled) {
+        this.eventReminderEnabled = eventReminderEnabled;
+    }
+    public int getEventReminderDaysBefore() { return eventReminderDaysBefore; }
+    public void setEventReminderDaysBefore(int eventReminderDaysBefore) {
+        this.eventReminderDaysBefore = eventReminderDaysBefore;
+    }
+    public long getEventReminderGeneration() { return eventReminderGeneration; }
+    public void invalidateEventReminder() {
+        eventReminderGeneration = Math.incrementExact(eventReminderGeneration);
+        eventReminderQueuedAt = null;
     }
     public Instant getCreatedAt() { return createdAt; }
 }

@@ -7,7 +7,9 @@ public record WishlistShareStatusDTO(
     String eventName,
     LocalDate eventDate,
     String eventNote,
-    boolean closed
+    boolean closed,
+    boolean eventReminderEnabled,
+    int eventReminderDaysBefore
 ) {
     public WishlistShareStatusDTO(
         boolean active,
@@ -15,6 +17,16 @@ public record WishlistShareStatusDTO(
         LocalDate eventDate,
         String eventNote
     ) {
-        this(active, eventName, eventDate, eventNote, false);
+        this(active, eventName, eventDate, eventNote, false, true, 7);
+    }
+
+    public WishlistShareStatusDTO(
+        boolean active,
+        String eventName,
+        LocalDate eventDate,
+        String eventNote,
+        boolean closed
+    ) {
+        this(active, eventName, eventDate, eventNote, closed, true, 7);
     }
 }

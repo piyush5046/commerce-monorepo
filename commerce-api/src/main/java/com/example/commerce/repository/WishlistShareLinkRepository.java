@@ -18,6 +18,7 @@ public interface WishlistShareLinkRepository extends JpaRepository<WishlistShare
     @Query("""
         select link from WishlistShareLink link
         where link.active = true
+          and link.eventReminderEnabled = true
           and link.eventDate between :fromDate and :throughDate
           and link.eventReminderQueuedAt is null
         order by link.eventDate, link.id

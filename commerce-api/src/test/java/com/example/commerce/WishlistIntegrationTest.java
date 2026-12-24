@@ -363,7 +363,8 @@ class WishlistIntegrationTest {
             .andExpect(status().isOk());
 
         assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isEqualTo(1);
-        String eventKey = "gift-registry-event-reminder:" + link.getId() + ":" + reminderDate;
+        String eventKey = "gift-registry-event-reminder:" + link.getId() + ":" + reminderDate
+            + ":" + link.getEventReminderGeneration();
         var reminder = outboxRepository.findByEventKey(eventKey).orElseThrow();
         assertThat(reminder.getRecipientEmail()).isEqualTo(customer.email());
         assertThat(reminder.getSubject()).contains("Wedding");
@@ -372,7 +373,81 @@ class WishlistIntegrationTest {
             .contains("2 requested gift(s) remain unpurchased")
             .contains("/wishlist");
         assertThat(link.getEventReminderQueuedAt()).isNotNull();
+        assertThat(giftRegistryEventReminderService.isCurrentReminder(eventKey, today)).isTrue();
         assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isZero();
+    }
+
+    @Test
+    void reminderPreferencesCanDisableAndRescheduleQueuedEmails() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        User owner = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow();
+        owner.setEmailVerified(true);
+        ProductResponseDTO product = createProduct(1);
+        String customerToken = bearer(customer.token());
+        LocalDate today = LocalDate.now();
+        LocalDate initialEventDate = today.plusDays(8);
+
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventName\":\"Wedding\",\"eventDate\":\"" + initialEventDate + "\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.eventReminderEnabled").value(true))
+            .andExpect(jsonPath("$.eventReminderDaysBefore").value(7));
+
+        mockMvc.perform(put("/api/wishlist/share/reminder-settings")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true,\"daysBefore\":2}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/wishlist/share/reminder-settings")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true,\"daysBefore\":14}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.eventReminderDaysBefore").value(14));
+
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isEqualTo(1);
+        WishlistShareLink link = wishlistShareLinkRepository.findByUserId(userId(customer)).orElseThrow();
+        String firstEventKey = "gift-registry-event-reminder:" + link.getId() + ":"
+            + initialEventDate + ":" + link.getEventReminderGeneration();
+        assertThat(giftRegistryEventReminderService.isCurrentReminder(firstEventKey, today)).isTrue();
+
+        mockMvc.perform(put("/api/wishlist/share/reminder-settings")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false,\"daysBefore\":14}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.eventReminderEnabled").value(false));
+        assertThat(giftRegistryEventReminderService.isCurrentReminder(firstEventKey, today)).isFalse();
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isZero();
+
+        mockMvc.perform(put("/api/wishlist/share/reminder-settings")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true,\"daysBefore\":1}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.eventReminderEnabled").value(true));
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isZero();
+        LocalDate nextEventDate = today.plusDays(1);
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventName\":\"Wedding\",\"eventDate\":\"" + nextEventDate + "\"}"))
+            .andExpect(status().isOk());
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isEqualTo(1);
+
+        String nextEventKey = "gift-registry-event-reminder:" + link.getId() + ":"
+            + nextEventDate + ":" + link.getEventReminderGeneration();
+        assertThat(nextEventKey).isNotEqualTo(firstEventKey);
+        assertThat(giftRegistryEventReminderService.isCurrentReminder(nextEventKey, today)).isTrue();
+        assertThat(giftRegistryEventReminderService.isCurrentReminder(firstEventKey, today)).isFalse();
     }
 
     @Test

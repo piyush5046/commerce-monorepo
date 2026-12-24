@@ -25,6 +25,8 @@ export interface WishlistShareStatus {
   eventName: string | null;
   eventDate: string | null;
   eventNote: string | null;
+  eventReminderEnabled: boolean;
+  eventReminderDaysBefore: number;
 }
 
 export interface WishlistShareToken {

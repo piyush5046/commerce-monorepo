@@ -2,6 +2,7 @@ package com.example.commerce.service;
 
 import com.example.commerce.entity.NotificationOutboxEntry;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,17 +22,20 @@ public class EmailNotificationDispatcher {
 
     private final NotificationOutboxService outboxService;
     private final AbandonedCartReminderService cartReminders;
+    private final GiftRegistryEventReminderService giftRegistryReminders;
     private final JavaMailSender mailSender;
     private final String fromAddress;
 
     public EmailNotificationDispatcher(
         NotificationOutboxService outboxService,
         AbandonedCartReminderService cartReminders,
+        GiftRegistryEventReminderService giftRegistryReminders,
         JavaMailSender mailSender,
         @Value("${app.notifications.from:no-reply@example.com}") String fromAddress
     ) {
         this.outboxService = outboxService;
         this.cartReminders = cartReminders;
+        this.giftRegistryReminders = giftRegistryReminders;
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
     }
@@ -47,6 +51,11 @@ public class EmailNotificationDispatcher {
             if (AbandonedCartReminderService.isReminderEvent(entry.getEventKey())
                 && !cartReminders.isCurrentReminder(entry.getEventKey())) {
                 outboxService.cancelClaimedCartReminder(entry);
+                continue;
+            }
+            if (GiftRegistryEventReminderService.isReminderEvent(entry.getEventKey())
+                && !giftRegistryReminders.isCurrentReminder(entry.getEventKey(), LocalDate.now())) {
+                outboxService.cancelClaimedEventReminder(entry);
                 continue;
             }
 

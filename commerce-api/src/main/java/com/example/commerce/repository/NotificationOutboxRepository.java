@@ -144,4 +144,20 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
         @Param("leaseExpiresAt") Instant leaseExpiresAt,
         @Param("generation") int generation
     );
+
+    @Modifying
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :cancelled, entry.lastError = 'Gift registry reminder is no longer current',
+            entry.leaseExpiresAt = null
+        where entry.id = :id and entry.status = :processing
+          and entry.leaseExpiresAt = :leaseExpiresAt and entry.retryGeneration = :generation
+        """)
+    int cancelClaimedEventReminder(
+        @Param("id") Long id,
+        @Param("processing") NotificationOutboxStatus processing,
+        @Param("cancelled") NotificationOutboxStatus cancelled,
+        @Param("leaseExpiresAt") Instant leaseExpiresAt,
+        @Param("generation") int generation
+    );
 }
