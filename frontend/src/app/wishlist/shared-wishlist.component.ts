@@ -89,6 +89,25 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
           }
         </section>
       }
+      @if (items().length > 0) {
+        <section aria-label="Gift progress by category">
+          <h3>Progress by category</h3>
+          @for (category of categoryProgress(); track category.key) {
+            <article>
+              <h4>{{ category.name }}</h4>
+              <progress
+                [value]="category.purchased + category.reserved"
+                [max]="category.desired"
+                [attr.aria-label]="'Purchased or reserved gifts in ' + category.name"
+              ></progress>
+              <p>
+                Purchased {{ category.purchased }}, reserved {{ category.reserved }}, and
+                {{ category.remaining }} still needed of {{ category.desired }} desired gifts.
+              </p>
+            </article>
+          }
+        </section>
+      }
       <ul>
         @for (item of displayedItems(); track item.productId) {
           <li>
@@ -225,6 +244,37 @@ export class SharedWishlistComponent implements OnInit {
       }
     }
     return [...categories.values()].sort((first, second) => first.localeCompare(second));
+  });
+  readonly categoryProgress = computed(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        desired: number;
+        purchased: number;
+        reserved: number;
+        remaining: number;
+      }
+    >();
+    for (const item of this.items()) {
+      const categoryName = item.giftCategory?.trim() ?? '';
+      const key = categoryName ? `category:${categoryName.toLowerCase()}` : 'uncategorized';
+      const group = groups.get(key) ?? {
+        key,
+        name: categoryName || 'Uncategorized',
+        desired: 0,
+        purchased: 0,
+        reserved: 0,
+        remaining: 0,
+      };
+      group.desired += item.giftDesiredQuantity;
+      group.purchased += item.giftPurchasedQuantity;
+      group.reserved += item.giftReservedQuantity;
+      group.remaining += item.giftRemainingQuantity;
+      groups.set(key, group);
+    }
+    return [...groups.values()].sort((first, second) => first.name.localeCompare(second.name));
   });
   readonly displayedItems = computed(() => {
     let displayed = this.items();
