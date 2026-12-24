@@ -19,8 +19,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -309,13 +312,24 @@ public class NotificationOutboxService {
 
     public void enqueueBackInStock(StockAlertSubscription subscription) {
         Product product = subscription.getProduct();
+        Product family = product.getParentProduct() == null ? product : product.getParentProduct();
         String eventKey = "stock-alert:" + subscription.getId() + ":"
             + subscription.getNotificationGeneration();
+        String title = family.getName() + " is back in stock";
+        String details = family.getName() + " is back in stock.";
+        if (product.getParentProduct() != null) {
+            String option = Stream.of(
+                product.getVariantSize() == null ? null : "Size: " + product.getVariantSize(),
+                product.getVariantColor() == null ? null : "Color: " + product.getVariantColor()
+            ).filter(Objects::nonNull).collect(Collectors.joining(", "));
+            title = "Selected option of " + family.getName() + " is back in stock";
+            details = "The selected option of " + family.getName() + " (" + option + ") is back in stock.";
+        }
         enqueue(
             eventKey,
             subscription.getUser().getEmail(),
-            product.getName() + " is back in stock",
-            product.getName() + " is back in stock. Visit the product page to see available options and prices."
+            title,
+            details + " Visit the product page to see available options and prices."
         );
     }
 

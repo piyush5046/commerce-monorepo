@@ -74,6 +74,11 @@ export interface WishlistShareToken {
   token: string;
 }
 
+export interface VariantStockAlertStatus {
+  variantId: number;
+  notifyWhenAvailable: boolean;
+}
+
 export interface WishlistGiftReservationToken {
   token: string;
   quantity: number;

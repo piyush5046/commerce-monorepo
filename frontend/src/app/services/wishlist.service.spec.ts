@@ -103,6 +103,26 @@ describe('WishlistService', () => {
     });
     expect(wishlist.isSubscribed(12)).toBe(true);
 
+    let variantAlertActive: boolean | undefined;
+    wishlist.getVariantStockAlert(12, 13).subscribe((status) => {
+      variantAlertActive = status.notifyWhenAvailable;
+    });
+    http.expectOne({
+      method: 'GET',
+      url: `${environment.apiBaseUrl}/wishlist/12/variants/13/stock-alert`,
+    }).flush({ variantId: 13, notifyWhenAvailable: false });
+    expect(variantAlertActive).toBe(false);
+    wishlist.setVariantStockAlert(12, 13, true).subscribe((status) => {
+      variantAlertActive = status.notifyWhenAvailable;
+    });
+    const variantAlertRequest = http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/12/variants/13/stock-alert`,
+    });
+    expect(variantAlertRequest.request.body).toEqual({ notifyWhenAvailable: true });
+    variantAlertRequest.flush({ variantId: 13, notifyWhenAvailable: true });
+    expect(variantAlertActive).toBe(true);
+
     wishlist.setPriceDropAlert(12, true).subscribe();
     http.expectOne({
       method: 'PUT',

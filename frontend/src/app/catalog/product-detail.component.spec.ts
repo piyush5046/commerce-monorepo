@@ -257,4 +257,63 @@ describe('ProductDetailComponent', () => {
     expect(getVariants).toHaveBeenCalledTimes(2);
     expect(fixture.nativeElement.textContent).toContain('Size: M, Color: Blue');
   });
+
+  it('lets a signed-in shopper manage an alert for the selected out-of-stock option', async () => {
+    const root = { ...product, stockQuantity: 0, hasVariants: true };
+    const option = {
+      ...product,
+      id: 2,
+      sku: 'CHAIR-BLUE',
+      stockQuantity: 0,
+      parentProductId: root.id,
+      variantSize: 'M',
+      variantColor: 'Blue',
+    };
+    const getVariantStockAlert = vi.fn(() => of({
+      variantId: option.id,
+      notifyWhenAvailable: false,
+    }));
+    const setVariantStockAlert = vi.fn((_productId: number, _variantId: number, notify: boolean) =>
+      of({ variantId: option.id, notifyWhenAvailable: notify }),
+    );
+    await TestBed.configureTestingModule({
+      imports: [ProductDetailComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: '1' })) } },
+        { provide: ProductService, useValue: {
+          getProduct: () => of(root),
+          getVariants: () => of([root, option]),
+          searchProducts: () => of(searchPage),
+        } },
+        { provide: CartService, useValue: {
+          addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
+        } },
+        { provide: WishlistService, useValue: {
+          loading: signal(false),
+          errorMessage: signal(null),
+          isSaved: () => false,
+          getVariantStockAlert,
+          setVariantStockAlert,
+        } },
+        { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
+        { provide: ProductReviewService, useValue: {
+          getProductReviews: () => of({ reviews: [], totalReviews: 0 }),
+        } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ProductDetailComponent);
+    fixture.detectChanges();
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    select.value = String(option.id);
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(getVariantStockAlert).toHaveBeenCalledWith(root.id, option.id);
+    const alertButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) => button.textContent?.includes('Notify me for this option'));
+    alertButton?.click();
+    fixture.detectChanges();
+    expect(setVariantStockAlert).toHaveBeenCalledWith(root.id, option.id, true);
+    expect(fixture.nativeElement.textContent).toContain('Cancel alert for this option');
+  });
 });

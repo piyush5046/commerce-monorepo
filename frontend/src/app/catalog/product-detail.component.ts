@@ -60,6 +60,32 @@ import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.
         <p style="white-space:pre-line;">{{ item.description || 'No description available.' }}</p>
         <p><strong>{{ selected.price | money }}</strong></p>
         <p>{{ selected.stockQuantity > 0 ? 'In stock (' + selected.stockQuantity + ')' : 'Out of stock' }}</p>
+        @if (selected.parentProductId && selected.stockQuantity === 0) {
+          <section aria-label="Variant restock alert">
+            @if (auth.isAuthenticated()) {
+              <button
+                type="button"
+                [disabled]="variantStockAlertLoading() || variantStockAlertPending()"
+                (click)="toggleVariantStockAlert(item.id, selected.id)"
+              >
+                {{
+                  variantStockAlertLoading()
+                    ? 'Checking alert...'
+                    : variantStockAlertPending()
+                      ? 'Saving...'
+                      : variantStockAlertActive()
+                        ? 'Cancel alert for this option'
+                        : 'Notify me for this option'
+                }}
+              </button>
+              @if (variantStockAlertError()) {
+                <p role="alert">{{ variantStockAlertError() }}</p>
+              }
+            } @else {
+              <a routerLink="/login">Sign in for an alert when this option is restocked</a>
+            }
+          </section>
+        }
         <p>Rating: {{ item.averageRating | number:'1.1-1' }} / 5 ({{ item.reviewCount }} reviews)</p>
         <button type="button"
           [disabled]="selected.stockQuantity <= 0 || variantsLoading() || !!variantsError() || cart.loading() || cart.syncing() || cart.updating()"
@@ -216,6 +242,10 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly reviewsLoading = signal(false);
   readonly reviewsError = signal<string | null>(null);
   readonly wishlistPending = signal(false);
+  readonly variantStockAlertActive = signal(false);
+  readonly variantStockAlertLoading = signal(false);
+  readonly variantStockAlertPending = signal(false);
+  readonly variantStockAlertError = signal<string | null>(null);
   readonly variants = signal<Product[]>([]);
   readonly relatedProducts = signal<Product[]>([]);
   readonly relatedLoading = signal(false);
@@ -241,6 +271,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   private questionSubscription: Subscription | null = null;
   private questionSubmitSubscription: Subscription | null = null;
   private variantSaveSubscription: Subscription | null = null;
+  private variantStockAlertSubscription: Subscription | null = null;
+  private variantStockAlertUpdateSubscription: Subscription | null = null;
   private preferredVariantId: number | null = null;
 
   ngOnInit(): void {
@@ -255,6 +287,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.questionSubscription?.unsubscribe();
         this.questionSubmitSubscription?.unsubscribe();
         this.variantSaveSubscription?.unsubscribe();
+        this.variantStockAlertSubscription?.unsubscribe();
+        this.variantStockAlertUpdateSubscription?.unsubscribe();
         this.productId = null;
         this.product.set(null);
         this.loading.set(false);
@@ -274,6 +308,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.questionSubscription?.unsubscribe();
     this.questionSubmitSubscription?.unsubscribe();
     this.variantSaveSubscription?.unsubscribe();
+    this.variantStockAlertSubscription?.unsubscribe();
+    this.variantStockAlertUpdateSubscription?.unsubscribe();
   }
 
   loadProduct(id: number): void {
@@ -284,6 +320,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.questionSubscription?.unsubscribe();
     this.questionSubmitSubscription?.unsubscribe();
     this.variantSaveSubscription?.unsubscribe();
+    this.variantStockAlertSubscription?.unsubscribe();
+    this.variantStockAlertUpdateSubscription?.unsubscribe();
     this.productId = id;
     this.preferredVariantId = id;
     this.product.set(null);
@@ -301,6 +339,10 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.editingVariant.set(null);
     this.variantSaving.set(false);
     this.variantSaveError.set(null);
+    this.variantStockAlertActive.set(false);
+    this.variantStockAlertLoading.set(false);
+    this.variantStockAlertPending.set(false);
+    this.variantStockAlertError.set(null);
     this.variantsError.set(null);
     this.variantsLoading.set(false);
     this.reviewPage.set(null);
@@ -429,6 +471,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.preferredVariantId = null;
         this.selectedVariant.set(variants.find((variant) => variant.id === selectedId) ?? variants[0] ?? null);
         this.variantsLoading.set(false);
+        this.loadVariantStockAlert();
       },
       error: () => {
         this.variantsLoading.set(false);
@@ -440,6 +483,55 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   selectVariant(event: Event): void {
     const id = Number((event.target as HTMLSelectElement).value);
     this.selectedVariant.set(this.variants().find((variant) => variant.id === id) ?? null);
+    this.loadVariantStockAlert();
+  }
+
+  loadVariantStockAlert(): void {
+    this.variantStockAlertSubscription?.unsubscribe();
+    this.variantStockAlertActive.set(false);
+    this.variantStockAlertError.set(null);
+    const rootId = this.product()?.id;
+    const selected = this.selectedVariant();
+    if (!this.auth.isAuthenticated() || rootId === undefined || !selected?.parentProductId) {
+      this.variantStockAlertLoading.set(false);
+      return;
+    }
+
+    this.variantStockAlertLoading.set(true);
+    this.variantStockAlertSubscription = this.wishlist
+      .getVariantStockAlert(rootId, selected.id)
+      .subscribe({
+        next: (status) => {
+          this.variantStockAlertActive.set(status.notifyWhenAvailable);
+          this.variantStockAlertLoading.set(false);
+        },
+        error: () => {
+          this.variantStockAlertError.set('Could not load this option\'s alert status.');
+          this.variantStockAlertLoading.set(false);
+        },
+      });
+  }
+
+  toggleVariantStockAlert(productId: number, variantId: number): void {
+    this.variantStockAlertPending.set(true);
+    this.variantStockAlertError.set(null);
+    this.variantStockAlertUpdateSubscription?.unsubscribe();
+    this.variantStockAlertUpdateSubscription = this.wishlist
+      .setVariantStockAlert(productId, variantId, !this.variantStockAlertActive())
+      .subscribe({
+        next: (status) => {
+          if (this.selectedVariant()?.id === variantId) {
+            this.variantStockAlertActive.set(status.notifyWhenAvailable);
+          }
+          this.variantStockAlertPending.set(false);
+        },
+        error: () => {
+          if (this.selectedVariant()?.id === variantId) {
+            this.variantStockAlertError.set('Could not update this option\'s restock alert.');
+          }
+          this.variantStockAlertPending.set(false);
+        },
+      });
   }
 
   variantLabel(variant: Product): string {

@@ -2,6 +2,7 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.StockAlertRequestDTO;
+import com.example.commerce.dto.VariantStockAlertStatusDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
 import com.example.commerce.dto.WishlistGiftCategoryRequestDTO;
@@ -519,6 +520,69 @@ public class WishlistService {
             priceDropAlertService.isActive(owner.getId(), productId),
             giftReservedQuantity(registry.getId(), productId)
         );
+    }
+
+    public VariantStockAlertStatusDTO getVariantStockAlert(
+        Authentication auth,
+        Long productId,
+        Long variantId
+    ) {
+        User user = resolveUser(auth);
+        findVariantForRoot(productId, variantId);
+        boolean active = alertRepository.findByUserIdAndProductId(user.getId(), variantId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        return new VariantStockAlertStatusDTO(variantId, active);
+    }
+
+    @Transactional
+    public VariantStockAlertStatusDTO setVariantStockAlert(
+        Authentication auth,
+        Long productId,
+        Long variantId,
+        StockAlertRequestDTO request
+    ) {
+        User user = resolveUser(auth);
+        Product root = productRepository.findByIdForUpdate(productId)
+            .filter(product -> product.getParentProduct() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        Product variant = productRepository.findByIdForUpdate(variantId)
+            .filter(product -> product.getParentProduct() != null
+                && product.getParentProduct().getId().equals(root.getId()))
+            .orElseThrow(() -> new ResourceNotFoundException("Variant not found."));
+        boolean notify = Boolean.TRUE.equals(request.notifyWhenAvailable());
+        if (notify && variant.getStockQuantity() > 0) {
+            throw new IllegalArgumentException("This option is already in stock; no alert is needed.");
+        }
+
+        StockAlertSubscription subscription = alertRepository
+            .findByUserIdAndProductId(user.getId(), variantId)
+            .orElse(null);
+        if (notify) {
+            if (subscription == null) {
+                subscription = new StockAlertSubscription();
+                subscription.setUser(user);
+                subscription.setProduct(variant);
+            } else if (!subscription.isActive()) {
+                subscription.setNotificationGeneration(subscription.getNotificationGeneration() + 1);
+            }
+            subscription.setActive(true);
+            alertRepository.save(subscription);
+        } else if (subscription != null && subscription.isActive()) {
+            subscription.setActive(false);
+            alertRepository.save(subscription);
+        }
+        return new VariantStockAlertStatusDTO(variantId, notify);
+    }
+
+    private void findVariantForRoot(Long productId, Long variantId) {
+        Product root = productRepository.findById(productId)
+            .filter(product -> product.getParentProduct() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        productRepository.findById(variantId)
+            .filter(product -> product.getParentProduct() != null
+                && product.getParentProduct().getId().equals(root.getId()))
+            .orElseThrow(() -> new ResourceNotFoundException("Variant not found."));
     }
 
     @Transactional
