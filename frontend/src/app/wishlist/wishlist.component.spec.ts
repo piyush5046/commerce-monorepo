@@ -22,6 +22,7 @@ describe('WishlistComponent', () => {
         giftReservedQuantity: 1,
         giftPurchasedQuantity: 1,
         giftRemainingQuantity: 0,
+        priority: 'NORMAL',
         addedAt: '2026-12-24T00:00:00Z',
       },
     ]);

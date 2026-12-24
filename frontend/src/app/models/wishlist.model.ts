@@ -1,3 +1,5 @@
+export type WishlistPriority = 'LOW' | 'NORMAL' | 'HIGH';
+
 export interface WishlistItem {
   productId: number;
   sku: string;
@@ -11,6 +13,7 @@ export interface WishlistItem {
   giftReservedQuantity: number;
   giftPurchasedQuantity: number;
   giftRemainingQuantity: number;
+  priority: WishlistPriority;
   addedAt: string;
 }
 
@@ -52,6 +55,7 @@ export interface SharedWishlistItem {
   giftReservedQuantity: number;
   giftPurchasedQuantity: number;
   giftRemainingQuantity: number;
+  priority: WishlistPriority;
 }
 
 export interface SharedWishlistResponse {

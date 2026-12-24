@@ -327,6 +327,20 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.eventName").value("Wedding"));
         mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
             .andExpect(status().isOk());
+        mockMvc.perform(get("/api/wishlist").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].priority").value("NORMAL"));
+        mockMvc.perform(put("/api/wishlist/{id}/priority", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("{\"priority\":\"HIGH\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.priority").value("HIGH"));
+        mockMvc.perform(put("/api/wishlist/{id}/priority", product.id())
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("{\"priority\":\"URGENT\"}"))
+            .andExpect(status().isBadRequest());
 
         MvcResult firstResult = mockMvc.perform(post("/api/wishlist/share")
                 .header("Authorization", customerToken))
@@ -366,6 +380,7 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.items[0].giftDesiredQuantity").value(3))
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(3))
+            .andExpect(jsonPath("$.items[0].priority").value("HIGH"))
             .andExpect(jsonPath("$.closed").value(false))
             .andExpect(jsonPath("$.eventName").value("Wedding"))
             .andExpect(jsonPath("$.eventDate").value("2027-06-05"))

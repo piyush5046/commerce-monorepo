@@ -93,6 +93,21 @@ import { WishlistService } from '../services/wishlist.service';
                 <small>Tracks the default price. Re-arming uses the current price.</small>
               </td>
               <td>
+                <label>
+                  Gift priority
+                  <select
+                    #giftPriority
+                    [value]="item.priority"
+                    [disabled]="pendingProductId() === item.productId"
+                    [attr.aria-label]="'Gift priority for ' + item.name"
+                    (change)="setPriority(item.productId, giftPriority.value)"
+                  >
+                    <option value="HIGH">High</option>
+                    <option value="NORMAL">Normal</option>
+                    <option value="LOW">Low</option>
+                  </select>
+                </label>
+                <small>Guests can see this priority on your shared registry.</small>
                 Reserved {{ item.giftReservedQuantity }} · Purchased {{ item.giftPurchasedQuantity }}
                 of {{ item.giftDesiredQuantity }}
                 <label>
@@ -318,6 +333,15 @@ export class WishlistComponent {
   setGiftQuantity(productId: number, desiredQuantity: number): void {
     this.pendingProductId.set(productId);
     this.wishlist.setGiftQuantity(productId, desiredQuantity).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  setPriority(productId: number, value: string): void {
+    if (value !== 'HIGH' && value !== 'NORMAL' && value !== 'LOW') return;
+    this.pendingProductId.set(productId);
+    this.wishlist.setPriority(productId, value).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
     });

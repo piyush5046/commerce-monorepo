@@ -1,6 +1,7 @@
 package com.example.commerce.dto;
 
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.WishlistPriority;
 import com.example.commerce.entity.WishlistItem;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -18,7 +19,8 @@ public record WishlistItemResponseDTO(
     int giftReservedQuantity,
     int giftPurchasedQuantity,
     int giftRemainingQuantity,
-    Instant addedAt
+    Instant addedAt,
+    WishlistPriority priority
 ) {
     public WishlistItemResponseDTO(
         WishlistItem item,
@@ -36,7 +38,8 @@ public record WishlistItemResponseDTO(
             giftReservedQuantity,
             giftPurchasedQuantity,
             item.getCreatedAt(),
-            totalStock
+            totalStock,
+            item.getPriority()
         );
     }
 
@@ -48,7 +51,8 @@ public record WishlistItemResponseDTO(
         int giftReservedQuantity,
         int giftPurchasedQuantity,
         Instant addedAt,
-        int totalStock
+        int totalStock,
+        WishlistPriority priority
     ) {
         this(
             product.getId(),
@@ -63,7 +67,8 @@ public record WishlistItemResponseDTO(
             giftReservedQuantity,
             giftPurchasedQuantity,
             Math.max(0, giftDesiredQuantity - giftReservedQuantity - giftPurchasedQuantity),
-            addedAt
+            addedAt,
+            priority
         );
     }
 }

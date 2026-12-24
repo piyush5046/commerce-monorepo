@@ -4,6 +4,7 @@ import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
+import com.example.commerce.dto.WishlistPriorityRequestDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.User;
@@ -179,6 +180,31 @@ public class WishlistService {
             notifyStock,
             priceDropAlertService.isActive(user.getId(), productId),
             reservedQuantity
+        );
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO setPriority(
+        Authentication auth,
+        Long productId,
+        WishlistPriorityRequestDTO request
+    ) {
+        User user = resolveUser(auth);
+        WishlistItem item = wishlistRepository
+            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Wishlist item not found for product id: " + productId
+            ));
+        item.setPriority(request.priority());
+        wishlistRepository.save(item);
+        boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        return toResponse(
+            item,
+            notifyStock,
+            priceDropAlertService.isActive(user.getId(), productId),
+            giftReservedQuantity(user.getId(), productId)
         );
     }
 

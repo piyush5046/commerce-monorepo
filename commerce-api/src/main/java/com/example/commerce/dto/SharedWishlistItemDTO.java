@@ -1,5 +1,6 @@
 package com.example.commerce.dto;
 
+import com.example.commerce.entity.WishlistPriority;
 import java.math.BigDecimal;
 
 public record SharedWishlistItemDTO(
@@ -15,5 +16,6 @@ public record SharedWishlistItemDTO(
     int giftDesiredQuantity,
     int giftReservedQuantity,
     int giftPurchasedQuantity,
-    int giftRemainingQuantity
+    int giftRemainingQuantity,
+    WishlistPriority priority
 ) {}

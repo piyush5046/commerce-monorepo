@@ -21,6 +21,7 @@ describe('SharedWishlistComponent reservation expiry', () => {
 
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.textContent).toContain('Priority: Normal');
     expect(fixture.nativeElement.textContent).toContain('Reservation expires');
     expect(fixture.componentInstance.reservationClaims()[12][0].expiresAt).toBe(expiresAt);
     fixture.destroy();
@@ -76,6 +77,7 @@ function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) 
       giftReservedQuantity: 1,
       giftPurchasedQuantity: 0,
       giftRemainingQuantity: 0,
+      priority: 'NORMAL',
     }],
     closed: false,
     eventName: null,
