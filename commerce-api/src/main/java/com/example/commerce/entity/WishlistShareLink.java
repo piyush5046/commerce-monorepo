@@ -50,6 +50,9 @@ public class WishlistShareLink {
     @Column(name = "event_note", length = 500)
     private String eventNote;
 
+    @Column(name = "event_reminder_queued_at")
+    private Instant eventReminderQueuedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -73,5 +76,9 @@ public class WishlistShareLink {
     public void setEventDate(LocalDate eventDate) { this.eventDate = eventDate; }
     public String getEventNote() { return eventNote; }
     public void setEventNote(String eventNote) { this.eventNote = eventNote; }
+    public Instant getEventReminderQueuedAt() { return eventReminderQueuedAt; }
+    public void setEventReminderQueuedAt(Instant eventReminderQueuedAt) {
+        this.eventReminderQueuedAt = eventReminderQueuedAt;
+    }
     public Instant getCreatedAt() { return createdAt; }
 }

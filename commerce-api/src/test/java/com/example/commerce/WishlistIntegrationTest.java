@@ -29,13 +29,16 @@ import com.example.commerce.repository.PriceDropAlertSubscriptionRepository;
 import com.example.commerce.repository.StockAlertSubscriptionRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
+import com.example.commerce.repository.WishlistItemRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import com.example.commerce.security.JwtService;
+import com.example.commerce.service.GiftRegistryEventReminderService;
 import com.example.commerce.service.GiftReservationExpirationScheduler;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -67,7 +70,9 @@ class WishlistIntegrationTest {
     @Autowired private PriceDropAlertSubscriptionRepository priceDropAlertRepository;
     @Autowired private WishlistShareLinkRepository wishlistShareLinkRepository;
     @Autowired private WishlistGiftReservationRepository wishlistGiftReservationRepository;
+    @Autowired private WishlistItemRepository wishlistItemRepository;
     @Autowired private NotificationOutboxRepository outboxRepository;
+    @Autowired private GiftRegistryEventReminderService giftRegistryEventReminderService;
     @Autowired private GiftReservationExpirationScheduler giftReservationExpirationScheduler;
 
     @Test
@@ -309,6 +314,65 @@ class WishlistIntegrationTest {
         updatePrice(product, "8.00");
         assertThat(outboxRepository.findByEventKey(priceDropAlertKey(subscription))).isPresent();
         assertThat(subscription.isActive()).isFalse();
+    }
+
+    @Test
+    void queuesOneEventReminderWithTheUnpurchasedGiftCount() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        User owner = userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow();
+        owner.setEmailVerified(true);
+        ProductResponseDTO product = createProduct(3);
+        String customerToken = bearer(customer.token());
+        LocalDate today = LocalDate.now();
+        LocalDate eventDate = today.plusDays(8);
+
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":3}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventName\":\"Wedding\",\"eventDate\":\"" + eventDate + "\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))
+            .andExpect(status().isOk());
+
+        WishlistShareLink link = wishlistShareLinkRepository.findByUserId(userId(customer))
+            .orElseThrow();
+        var purchasedReservation = new WishlistGiftReservation();
+        purchasedReservation.setShareLink(link);
+        purchasedReservation.setWishlistItem(
+            wishlistItemRepository.findByUserIdAndProductId(userId(customer), product.id()).orElseThrow()
+        );
+        purchasedReservation.setTokenHash(UUID.randomUUID().toString().replace("-", ""));
+        purchasedReservation.setQuantity(1);
+        purchasedReservation.setPurchased(true);
+        purchasedReservation.setExpiresAt(Instant.now().plus(Duration.ofDays(30)));
+        wishlistGiftReservationRepository.save(purchasedReservation);
+
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isZero();
+        LocalDate reminderDate = today.plusDays(7);
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventName\":\"Wedding\",\"eventDate\":\"" + reminderDate + "\"}"))
+            .andExpect(status().isOk());
+
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isEqualTo(1);
+        String eventKey = "gift-registry-event-reminder:" + link.getId() + ":" + reminderDate;
+        var reminder = outboxRepository.findByEventKey(eventKey).orElseThrow();
+        assertThat(reminder.getRecipientEmail()).isEqualTo(customer.email());
+        assertThat(reminder.getSubject()).contains("Wedding");
+        assertThat(reminder.getBodyText())
+            .contains(reminderDate.toString())
+            .contains("2 requested gift(s) remain unpurchased")
+            .contains("/wishlist");
+        assertThat(link.getEventReminderQueuedAt()).isNotNull();
+        assertThat(giftRegistryEventReminderService.queueDueReminders(today, Instant.now())).isZero();
     }
 
     @Test
