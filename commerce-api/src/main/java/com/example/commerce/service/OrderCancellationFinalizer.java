@@ -16,19 +16,22 @@ public class OrderCancellationFinalizer {
     private final StockAlertService stockAlertService;
     private final InventoryMovementService movements;
     private final OrderActivityService activity;
+    private final GiftRegistryPurchaseService giftRegistryPurchases;
 
     public OrderCancellationFinalizer(
         OrderRepository orderRepository,
         NotificationOutboxService notificationOutboxService,
         StockAlertService stockAlertService,
         InventoryMovementService movements,
-        OrderActivityService activity
+        OrderActivityService activity,
+        GiftRegistryPurchaseService giftRegistryPurchases
     ) {
         this.orderRepository = orderRepository;
         this.notificationOutboxService = notificationOutboxService;
         this.stockAlertService = stockAlertService;
         this.movements = movements;
         this.activity = activity;
+        this.giftRegistryPurchases = giftRegistryPurchases;
     }
 
     @Transactional
@@ -40,6 +43,7 @@ public class OrderCancellationFinalizer {
             throw new InvalidOrderStatusException("Only unshipped orders can be cancelled.");
         }
 
+        giftRegistryPurchases.releaseClaimsForOrder(orderId);
         order.setStatus(OrderStatus.CANCELLED);
         stockAlertService.lockProductsForRestock(order.getItems());
         var items = order.getItems().stream()

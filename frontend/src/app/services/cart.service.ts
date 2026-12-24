@@ -72,12 +72,16 @@ export class CartService {
     effect(() => this.activateSession(this.auth.token(), this.auth.email()));
   }
 
-  addProduct(product: CartProduct): void {
+  addProduct(product: CartProduct, quantity = 1): void {
     if (this.blockMutationWhileSyncing()) return;
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      this.errorMessage.set('Choose a valid quantity before adding this item.');
+      return;
+    }
 
     if (this.auth.token()) {
       this.mutateCart(
-        this.http.post<CartApiResponse>(`${this.apiUrl}/items/${product.id}`, { quantity: 1 }),
+        this.http.post<CartApiResponse>(`${this.apiUrl}/items/${product.id}`, { quantity }),
       );
       return;
     }
@@ -85,14 +89,14 @@ export class CartService {
     const current = [...this.itemsSignal()];
     const idx = current.findIndex((item) => item.productId === product.id);
     if (idx >= 0) {
-      current[idx] = { ...current[idx], quantity: current[idx].quantity + 1 };
+      current[idx] = { ...current[idx], quantity: current[idx].quantity + quantity };
     } else {
       current.push({
         productId: product.id,
         sku: product.sku,
         name: product.name,
         price: product.price,
-        quantity: 1,
+        quantity,
         availableStock: product.stockQuantity,
         size: product.variantSize,
         color: product.variantColor,
@@ -242,6 +246,7 @@ export class CartService {
     shippingOptionCode = 'STANDARD',
     quotedTotalAmount?: number,
     quotedCurrency?: string,
+    giftReservationTokens: string[] = [],
   ): Observable<OrderResponse> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in before checking out.'));
@@ -257,6 +262,7 @@ export class CartService {
           shippingOptionCode,
           ...(quotedTotalAmount !== undefined ? { quotedTotalAmount } : {}),
           ...(quotedCurrency !== undefined ? { quotedCurrency } : {}),
+          ...(giftReservationTokens.length ? { giftReservationTokens } : {}),
         },
         { headers },
       )

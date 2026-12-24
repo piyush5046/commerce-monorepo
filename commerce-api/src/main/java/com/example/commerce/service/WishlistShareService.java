@@ -124,11 +124,14 @@ public class WishlistShareService {
                 link.getEventNote()
             );
         }
-        Map<Long, Integer> reservedQuantities = giftReservationRepository
+        Map<Long, int[]> giftQuantities = giftReservationRepository
             .findActiveQuantitiesByShareLinkId(link.getId()).stream()
             .collect(Collectors.toMap(
                 row -> (Long) row[0],
-                row -> Math.toIntExact(((Number) row[1]).longValue())
+                row -> new int[] {
+                    Math.toIntExact(((Number) row[1]).longValue()),
+                    Math.toIntExact(((Number) row[2]).longValue())
+                }
             ));
 
         Map<Long, long[]> variantStats = productRepository.summarizeVariants(
@@ -142,7 +145,9 @@ public class WishlistShareService {
             Product product = item.getProduct();
             long[] stats = variantStats.getOrDefault(product.getId(), new long[] {0, 0});
             int totalStock = (int) Math.min(Integer.MAX_VALUE, product.getStockQuantity() + stats[1]);
-            int reservedQuantity = reservedQuantities.getOrDefault(item.getId(), 0);
+            int[] giftCounts = giftQuantities.getOrDefault(item.getId(), new int[] {0, 0});
+            int reservedQuantity = giftCounts[0];
+            int purchasedQuantity = giftCounts[1];
             int desiredQuantity = item.getDesiredGiftQuantity();
             return new SharedWishlistItemDTO(
                 product.getId(),
@@ -153,10 +158,11 @@ public class WishlistShareService {
                 totalStock,
                 stats[0] > 0,
                 product.getImageUrl(),
-                reservedQuantity > 0,
+                reservedQuantity + purchasedQuantity > 0,
                 desiredQuantity,
                 reservedQuantity,
-                Math.max(0, desiredQuantity - reservedQuantity)
+                purchasedQuantity,
+                Math.max(0, desiredQuantity - reservedQuantity - purchasedQuantity)
             );
         }).toList(), link.getEventName(), link.getEventDate(), link.getEventNote());
     }
@@ -183,7 +189,13 @@ public class WishlistShareService {
                 productId
             )
         );
-        int remainingQuantity = item.getDesiredGiftQuantity() - reservedQuantity;
+        int purchasedQuantity = Math.toIntExact(
+            giftReservationRepository.sumPurchasedQuantityByUserIdAndProductId(
+                link.getUser().getId(),
+                productId
+            )
+        );
+        int remainingQuantity = item.getDesiredGiftQuantity() - reservedQuantity - purchasedQuantity;
         if (requestedQuantity > remainingQuantity) {
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
@@ -207,6 +219,12 @@ public class WishlistShareService {
         WishlistGiftReservation reservation = giftReservationRepository
             .findActiveByTokenHashForUpdate(GuestOrderService.hash(reservationToken))
             .orElseThrow(() -> new ResourceNotFoundException("Gift reservation not found."));
+        if (reservation.getOrderId() != null || reservation.isPurchased()) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "A gift reservation in checkout or already purchased cannot be canceled."
+            );
+        }
         reservation.setActive(false);
         giftReservationRepository.save(reservation);
     }

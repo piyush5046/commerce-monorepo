@@ -5,6 +5,7 @@ import { of } from 'rxjs';
 import { GuestCheckoutComponent } from './guest-checkout.component';
 import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 describe('GuestCheckoutComponent', () => {
   it('quotes and places an order with the guest cart and saves its tracking token', async () => {
@@ -60,6 +61,8 @@ describe('GuestCheckoutComponent', () => {
 
     const fixture = TestBed.createComponent(GuestCheckoutComponent);
     const component = fixture.componentInstance;
+    const giftCheckout = TestBed.inject(GiftRegistryCheckoutService);
+    giftCheckout.queueClaim('guest-gift-token', 7, 2);
     component.email.set('guest@example.com');
     component.address.set({
       recipientName: 'Taylor Customer',
@@ -80,6 +83,7 @@ describe('GuestCheckoutComponent', () => {
       expect.objectContaining({
         email: 'guest@example.com',
         items: [{ productId: 7, quantity: 2 }],
+        giftReservationTokens: ['guest-gift-token'],
         quotedTotalAmount: 40,
         quotedCurrency: 'USD',
       }),
@@ -87,6 +91,7 @@ describe('GuestCheckoutComponent', () => {
     );
     expect(sessionStorage.getItem('guest-order-21')).toBe('guest-access-token');
     expect(cart.clear).toHaveBeenCalled();
+    expect(giftCheckout.tokensForCart(items())).toEqual([]);
     fixture.destroy();
     sessionStorage.clear();
   });

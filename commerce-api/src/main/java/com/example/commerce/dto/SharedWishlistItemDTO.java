@@ -14,5 +14,6 @@ public record SharedWishlistItemDTO(
     boolean giftReserved,
     int giftDesiredQuantity,
     int giftReservedQuantity,
+    int giftPurchasedQuantity,
     int giftRemainingQuantity
 ) {}

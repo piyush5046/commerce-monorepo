@@ -51,6 +51,7 @@ describe('WishlistService', () => {
       giftReserved: false,
       giftDesiredQuantity: 1,
       giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
       giftRemainingQuantity: 1,
       addedAt: '2026-12-21T00:00:00Z',
     });
@@ -72,6 +73,7 @@ describe('WishlistService', () => {
       giftReserved: false,
       giftDesiredQuantity: 1,
       giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
       giftRemainingQuantity: 1,
       addedAt: '2026-12-21T00:00:00Z',
     });
@@ -92,6 +94,7 @@ describe('WishlistService', () => {
       giftReserved: false,
       giftDesiredQuantity: 1,
       giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
       giftRemainingQuantity: 1,
       addedAt: '2026-12-21T00:00:00Z',
     });
@@ -112,6 +115,7 @@ describe('WishlistService', () => {
       giftReserved: false,
       giftDesiredQuantity: 3,
       giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
       giftRemainingQuantity: 3,
       addedAt: '2026-12-21T00:00:00Z',
     });
@@ -165,6 +169,7 @@ describe('WishlistService', () => {
         giftReserved: false,
         giftDesiredQuantity: 3,
         giftReservedQuantity: 0,
+        giftPurchasedQuantity: 0,
         giftRemainingQuantity: 3,
       }],
       eventName: 'Wedding',
@@ -205,6 +210,7 @@ describe('WishlistService', () => {
       giftReserved: false,
       giftDesiredQuantity: 3,
       giftReservedQuantity: 0,
+      giftPurchasedQuantity: 0,
       giftRemainingQuantity: 3,
       addedAt: '2026-12-21T00:00:00Z',
     });

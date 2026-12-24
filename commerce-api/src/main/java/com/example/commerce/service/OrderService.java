@@ -77,6 +77,7 @@ public class OrderService {
     private final StoreCurrency currency;
     private final OrderActivityService activity;
     private final CarrierTrackingLinkService trackingLinks;
+    private final GiftRegistryPurchaseService giftRegistryPurchases;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -95,7 +96,8 @@ public class OrderService {
         InventoryMovementService movements,
         StoreCurrency currency,
         OrderActivityService activity,
-        CarrierTrackingLinkService trackingLinks
+        CarrierTrackingLinkService trackingLinks,
+        GiftRegistryPurchaseService giftRegistryPurchases
     ) {
         this.orderRepository = orderRepository;
         this.returnRepository = returnRepository;
@@ -114,6 +116,7 @@ public class OrderService {
         this.currency = currency;
         this.activity = activity;
         this.trackingLinks = trackingLinks;
+        this.giftRegistryPurchases = giftRegistryPurchases;
     }
 
     public List<OrderResponseDTO> getAllOrders(Authentication auth) {
@@ -284,7 +287,7 @@ public class OrderService {
         return createOrderFor(null, request.email().trim().toLowerCase(java.util.Locale.ROOT),
             accessTokenHash, ShippingAddress.fromRequest(request.shippingAddress()), null, idempotencyKey,
             new CreateOrderRequestDTO(request.items(), null, request.couponCode(), request.shippingOptionCode(),
-                request.quotedTotalAmount(), request.quotedCurrency()));
+                request.quotedTotalAmount(), request.quotedCurrency(), request.giftReservationTokens()));
     }
 
     public OrderResponseDTO getGuestOrder(String accessTokenHash) {
@@ -337,6 +340,11 @@ public class OrderService {
                 ? product.getName() : product.getParentProduct().getName());
             total = total.add(product.getPrice().multiply(BigDecimal.valueOf(qty)));
         }
+        var giftClaims = giftRegistryPurchases.validateClaims(
+            request.giftReservationTokens(),
+            requestedQtyByProduct,
+            productsById
+        );
 
         String selectedOption = shippingRateService.normalizeOptionCode(request.shippingOptionCode());
         CheckoutPricing pricing = calculatePricing(total, address, request.couponCode(), true, selectedOption);
@@ -399,6 +407,7 @@ public class OrderService {
             }
             throw ex;
         }
+        giftRegistryPurchases.attachClaimsToOrder(giftClaims, saved);
         activity.record(saved, "ORDER", "CREATED", InventoryMovementService.actor(auth));
         for (var entry : requestedQtyByProduct.entrySet()) {
             Product product = productsById.get(entry.getKey());

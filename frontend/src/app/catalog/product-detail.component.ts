@@ -13,6 +13,7 @@ import { ProductReviewsResponse } from '../models/product-review.model';
 import { ProductComparisonService } from './product-comparison.service';
 import { ProductQuestion } from '../models/product-question.model';
 import { ProductQuestionService } from '../services/product-question.service';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 @Component({
   selector: 'app-product-detail',
@@ -62,7 +63,7 @@ import { ProductQuestionService } from '../services/product-question.service';
         <p>Rating: {{ item.averageRating | number:'1.1-1' }} / 5 ({{ item.reviewCount }} reviews)</p>
         <button type="button"
           [disabled]="selected.stockQuantity <= 0 || variantsLoading() || !!variantsError() || cart.loading() || cart.syncing() || cart.updating()"
-          (click)="cart.addProduct(selected)">Add to Cart</button>
+          (click)="addToCart(selected)">Add to Cart</button>
         }
         @if (auth.isAuthenticated()) {
           <button type="button" [disabled]="wishlist.loading() || wishlistPending()"
@@ -205,6 +206,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly auth = inject(AuthService);
   readonly comparison = inject(ProductComparisonService);
   private readonly questionService = inject(ProductQuestionService);
+  private readonly giftRegistryCheckout = inject(GiftRegistryCheckoutService);
 
   readonly product = signal<Product | null>(null);
   readonly loading = signal(false);
@@ -326,6 +328,26 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.errorMessage.set(error.status === 404 ? 'Product not found.' : 'Could not load product.');
       },
     });
+  }
+
+  addToCart(selected: Product): void {
+    const productFamilyId = this.product()?.id;
+    const claims = productFamilyId === undefined
+      ? []
+      : this.giftRegistryCheckout.stagedClaims(productFamilyId);
+    if (productFamilyId === undefined || claims.length === 0) {
+      this.cart.addProduct(selected);
+      return;
+    }
+
+    this.cart.addProduct(
+      selected,
+      claims.reduce((total, claim) => total + claim.quantity, 0),
+    );
+    for (const claim of claims) {
+      this.giftRegistryCheckout.queueClaim(claim.token, selected.id, claim.quantity);
+    }
+    this.giftRegistryCheckout.clearStagedClaims(productFamilyId, claims);
   }
 
   loadQuestions(productId: number): void {

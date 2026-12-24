@@ -8,6 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.commerce.dto.ProductRequestDTO;
 import com.example.commerce.dto.ProductResponseDTO;
+import com.example.commerce.dto.AuthResponseDTO;
+import com.example.commerce.dto.RegisterRequestDTO;
+import com.example.commerce.entity.WishlistGiftReservation;
+import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -34,6 +38,7 @@ class GuestCheckoutIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private JsonMapper objectMapper;
     @Autowired private ProductService productService;
+    @Autowired private WishlistGiftReservationRepository giftReservationRepository;
 
     @Test
     void guestCanCheckoutTrackAndPayWithEmailLinkToken() throws Exception {
@@ -105,5 +110,86 @@ class GuestCheckoutIntegrationTest {
                 .header("X-Guest-Order-Token", key))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+    }
+
+    @Test
+    void guestCheckoutCarriesAReservationThroughSuccessfulPayment() throws Exception {
+        MvcResult ownerRegistration = mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new RegisterRequestDTO(
+                    "gift-owner-" + UUID.randomUUID() + "@example.com",
+                    "Password123!"
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        AuthResponseDTO owner = objectMapper.readValue(
+            ownerRegistration.getResponse().getContentAsString(),
+            AuthResponseDTO.class
+        );
+        ProductResponseDTO product = productService.createProduct(new ProductRequestDTO(
+            "GUEST-GIFT-" + UUID.randomUUID(), "Guest registry gift", new BigDecimal("20.00"), 4));
+        String ownerToken = "Bearer " + owner.token();
+
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", ownerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                "/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", ownerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":2}"))
+            .andExpect(status().isOk());
+        MvcResult shareResult = mockMvc.perform(post("/api/wishlist/share").header("Authorization", ownerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String shareToken = objectMapper.readTree(shareResult.getResponse().getContentAsString())
+            .path("token").asText();
+        MvcResult reservationResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String reservationToken = objectMapper.readTree(reservationResult.getResponse().getContentAsString())
+            .path("token").asText();
+        String guestKey = UUID.randomUUID().toString();
+        String request = """
+            {
+              "email":"guest-buyer@example.com",
+              "shippingAddress":{
+                "label":"Delivery","recipientName":"Taylor Customer","phone":"555-0100",
+                "addressLine1":"123 Main Street","city":"Springfield","region":"CA",
+                "postalCode":"90210","country":"US","defaultAddress":false
+              },
+              "items":[{"productId":%d,"quantity":2}],
+              "shippingOptionCode":"STANDARD",
+              "giftReservationTokens":["%s"]
+            }
+            """.formatted(product.id(), reservationToken);
+        MvcResult checkoutResult = mockMvc.perform(post("/api/guest-orders")
+                .header("Idempotency-Key", guestKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long orderId = objectMapper.readTree(checkoutResult.getResponse().getContentAsString())
+            .path("order").path("id").asLong();
+
+        WishlistGiftReservation reservation = giftReservationRepository.findAll().get(0);
+        assertThat(reservation.getOrderId()).isEqualTo(orderId);
+        assertThat(reservation.isPurchased()).isFalse();
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("X-Guest-Order-Token", guestKey)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\":\"STRIPE\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        assertThat(reservation.isPurchased()).isTrue();
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(2))
+            .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
     }
 }

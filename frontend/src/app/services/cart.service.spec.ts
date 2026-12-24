@@ -76,6 +76,28 @@ describe('CartService', () => {
     http.expectNone(`${environment.apiBaseUrl}/cart`);
   });
 
+  it('adds the requested gift-claim quantity to the guest cart', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    const cart = TestBed.inject(CartService);
+    const product = {
+      id: 8,
+      sku: 'GUEST-8',
+      name: 'Guest Item',
+      price: 18,
+      stockQuantity: 4,
+    };
+
+    cart.addProduct(product, 2);
+    cart.addProduct(product, 1);
+
+    expect(cart.items()[0].quantity).toBe(3);
+    expect(JSON.parse(localStorage.getItem(CART_KEY) ?? '[]')[0].quantity).toBe(3);
+    http.expectNone(`${environment.apiBaseUrl}/cart`);
+  });
+
   it('merges guest quantities with the remote cart and respects current stock', () => {
     localStorage.setItem(
       AUTH_KEY,

@@ -9,6 +9,7 @@ import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
 import { ShippingAddress } from '../models/shipping-address.model';
 import { ShippingAddressService } from '../services/shipping-address.service';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 @Component({
   selector: 'app-checkout',
@@ -234,6 +235,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
   private readonly paymentService = inject(PaymentService);
   private readonly addressService = inject(ShippingAddressService);
   private readonly route = inject(ActivatedRoute);
+  private readonly giftRegistryCheckout = inject(GiftRegistryCheckoutService);
 
   private orderPendingKey: string | null = null;
   private orderPendingFingerprint: string | null = null;
@@ -424,6 +426,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
     const idempotencyKey = (this.orderPendingKey ??= crypto.randomUUID());
     this.submitting.set(true);
     this.errorMessage.set(null);
+    let giftReservationTokens: string[] = [];
 
     this.cart
       .refresh()
@@ -448,6 +451,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
                 ),
             );
           }
+          giftReservationTokens = this.giftRegistryCheckout.tokensForCart(items);
           return this.cart.checkout(
             shippingAddressId,
             idempotencyKey,
@@ -455,11 +459,13 @@ export class CheckoutComponent implements OnInit, OnDestroy {
             quote.shippingOptionCode,
             quote.totalAmount,
             quote.currency,
+            giftReservationTokens,
           );
         }),
       )
       .subscribe({
         next: (order) => {
+          this.giftRegistryCheckout.clearClaims(giftReservationTokens);
           this.confirmedOrder.set(order);
           this.orderPendingKey = null;
           this.paymentPendingKey = null;

@@ -5,6 +5,7 @@ import { CartService } from '../services/cart.service';
 import { PaymentService } from '../services/payment.service';
 import { CartItem, CheckoutQuote, GuestCheckoutRequest, OrderResponse } from '../models/order.model';
 import { PaymentResponse } from '../models/payment.model';
+import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 
 @Component({
   selector: 'app-guest-checkout',
@@ -82,6 +83,7 @@ export class GuestCheckoutComponent implements OnInit {
   readonly cart = inject(CartService);
   private readonly payments = inject(PaymentService);
   private readonly route = inject(ActivatedRoute);
+  private readonly giftRegistryCheckout = inject(GiftRegistryCheckoutService);
   readonly email = signal('');
   readonly address = signal({
     recipientName: '',
@@ -172,7 +174,7 @@ export class GuestCheckoutComponent implements OnInit {
     this.orderKey = '';
   }
 
-  private request(): GuestCheckoutRequest {
+  private request(giftReservationTokens: string[] = []): GuestCheckoutRequest {
     const address = this.address();
     const items: CartItem[] = this.cart.items();
     return {
@@ -181,6 +183,7 @@ export class GuestCheckoutComponent implements OnInit {
       items: items.map(({ productId, quantity }) => ({ productId, quantity })),
       couponCode: this.couponCode().trim() || null,
       shippingOptionCode: this.shippingOption(),
+      ...(giftReservationTokens.length ? { giftReservationTokens } : {}),
     };
   }
 
@@ -212,12 +215,14 @@ export class GuestCheckoutComponent implements OnInit {
     this.orderKey ||= crypto.randomUUID();
     this.busy.set(true);
     this.errorMessage.set(null);
+    const giftReservationTokens = this.giftRegistryCheckout.tokensForCart(this.cart.items());
     this.cart.guestCheckout({
-      ...this.request(),
+      ...this.request(giftReservationTokens),
       quotedTotalAmount: quote.totalAmount,
       quotedCurrency: quote.currency,
     }, this.orderKey).subscribe({
       next: (response) => {
+        this.giftRegistryCheckout.clearClaims(giftReservationTokens);
         this.accessToken = response.accessToken;
         this.order.set(response.order);
         sessionStorage.setItem(`guest-order-${response.order.id}`, response.accessToken);
