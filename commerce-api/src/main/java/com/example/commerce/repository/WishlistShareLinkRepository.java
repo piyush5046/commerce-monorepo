@@ -26,6 +26,10 @@ public interface WishlistShareLinkRepository extends JpaRepository<WishlistShare
     Optional<WishlistShareLink> findByIdAndUserId(Long id, Long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select link from WishlistShareLink link where link.id = :id")
+    Optional<WishlistShareLink> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select link from WishlistShareLink link
         where link.id = :id and link.user.id = :userId

@@ -1258,6 +1258,86 @@ class WishlistIntegrationTest {
         assertThat(secondReminder.getBodyText()).contains("1 requested gift(s) remain unpurchased");
     }
 
+    @Test
+    void registryCoManagersMustAcceptInvitationsAndAreLimitedToTheirRegistry() throws Exception {
+        AuthResponseDTO owner = registerCustomer();
+        AuthResponseDTO coManager = registerCustomer();
+        AuthResponseDTO unrelatedUser = registerCustomer();
+        ProductResponseDTO product = createProduct(0);
+        String ownerToken = bearer(owner.token());
+        String coManagerToken = bearer(coManager.token());
+        String registryResponse = mockMvc.perform(post("/api/wishlist/registries")
+                .header("Authorization", ownerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Birthday\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        long registryId = objectMapper.readTree(registryResponse).get("id").asLong();
+        long unrelatedRegistryId = objectMapper.readTree(mockMvc.perform(post("/api/wishlist/registries")
+                .header("Authorization", bearer(unrelatedUser.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Unrelated\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(post("/api/wishlist/registries/{registryId}/collaborators", registryId)
+                .header("Authorization", ownerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + coManager.email() + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PENDING"));
+        MvcResult invitationResult = mockMvc.perform(get("/api/wishlist/collaborator-invitations")
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].registryName").value("Birthday"))
+            .andReturn();
+        long invitationId = objectMapper.readTree(
+            invitationResult.getResponse().getContentAsString()
+        ).get(0).get("id").asLong();
+
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/wishlist/collaborator-invitations/{id}/accept", invitationId)
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.owner").value(false));
+        mockMvc.perform(get("/api/wishlist/registries")
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value(registryId))
+            .andExpect(jsonPath("$[0].owner").value(false));
+
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(unrelatedRegistryId))
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/wishlist/{productId}", product.id())
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isOk());
+        assertThat(wishlistItemRepository.findByRegistryIdAndProductId(registryId, product.id())
+            .orElseThrow().getUser().getId()).isEqualTo(userId(owner));
+        mockMvc.perform(put("/api/wishlist/{productId}/stock-alert", product.id())
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notifyWhenAvailable\":true}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete(
+                "/api/wishlist/registries/{registryId}/collaborators/{userId}",
+                registryId,
+                userId(coManager)
+            ).header("Authorization", ownerToken))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/wishlist")
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken))
+            .andExpect(status().isNotFound());
+    }
+
     private ProductResponseDTO createProduct(int stock) {
         return productService.createProduct(new ProductRequestDTO(
             "WISHLIST-" + UUID.randomUUID(),

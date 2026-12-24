@@ -50,6 +50,7 @@ public class WishlistShareService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final GiftRegistrySettingsService giftRegistrySettings;
+    private final WishlistRegistryAccessService registryAccess;
 
     public WishlistShareService(
         WishlistShareLinkRepository shareRepository,
@@ -57,7 +58,8 @@ public class WishlistShareService {
         WishlistGiftReservationRepository giftReservationRepository,
         ProductRepository productRepository,
         UserRepository userRepository,
-        GiftRegistrySettingsService giftRegistrySettings
+        GiftRegistrySettingsService giftRegistrySettings,
+        WishlistRegistryAccessService registryAccess
     ) {
         this.shareRepository = shareRepository;
         this.wishlistRepository = wishlistRepository;
@@ -65,6 +67,7 @@ public class WishlistShareService {
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.giftRegistrySettings = giftRegistrySettings;
+        this.registryAccess = registryAccess;
     }
 
     @Transactional
@@ -97,9 +100,7 @@ public class WishlistShareService {
 
     public List<WishlistRegistryDTO> getRegistries(Authentication auth) {
         User user = resolveUser(auth);
-        return shareRepository.findAllByUserIdOrderByCreatedAtAsc(user.getId()).stream()
-            .map(this::toRegistryDTO)
-            .toList();
+        return registryAccess.visibleRegistryDTOs(user.getId());
     }
 
     @Transactional
@@ -115,7 +116,7 @@ public class WishlistShareService {
         link.setDefaultRegistry(existing.isEmpty());
         link.setActive(false);
         link.setTokenHash(GuestOrderService.hash(newShareToken()));
-        return toRegistryDTO(shareRepository.save(link));
+        return registryAccess.toDTO(shareRepository.save(link), true);
     }
 
     @Transactional
@@ -457,33 +458,17 @@ public class WishlistShareService {
         );
     }
 
-    private WishlistRegistryDTO toRegistryDTO(WishlistShareLink link) {
-        return new WishlistRegistryDTO(
-            link.getId(),
-            link.getRegistryName(),
-            link.isDefaultRegistry(),
-            link.isActive(),
-            link.isClosed(),
-            link.getEventName(),
-            link.getEventDate(),
-            link.getEventNote(),
-            link.isEventReminderEnabled(),
-            link.getEventReminderDaysBefore()
-        );
-    }
-
     private WishlistShareLink findRegistry(Long userId, Long registryId) {
         if (registryId == null) {
             return shareRepository.findByUserIdAndDefaultRegistryTrue(userId).orElse(null);
         }
-        return shareRepository.findByIdAndUserId(registryId, userId)
+        return registryAccess.findVisibleRegistry(userId, registryId)
             .orElseThrow(() -> new ResourceNotFoundException("Gift registry not found."));
     }
 
     private WishlistShareLink resolveRegistryForUpdate(User user, Long registryId) {
         if (registryId != null) {
-            return shareRepository.findByIdAndUserIdForUpdate(registryId, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Gift registry not found."));
+            return registryAccess.requireVisibleRegistryForUpdate(user.getId(), registryId);
         }
         return shareRepository.findDefaultByUserIdForUpdate(user.getId())
             .orElseGet(() -> createDefaultRegistry(user));

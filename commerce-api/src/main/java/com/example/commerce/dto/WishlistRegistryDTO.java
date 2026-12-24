@@ -6,6 +6,7 @@ public record WishlistRegistryDTO(
     Long id,
     String name,
     boolean defaultRegistry,
+    boolean owner,
     boolean shareActive,
     boolean closed,
     String eventName,

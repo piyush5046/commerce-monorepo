@@ -13,6 +13,8 @@ import {
   WishlistPriority,
   WishlistShareStatus,
   WishlistShareToken,
+  WishlistRegistryInvitation,
+  WishlistRegistryCollaborator,
 } from '../models/wishlist.model';
 
 @Injectable({ providedIn: 'root' })
@@ -24,9 +26,13 @@ export class WishlistService {
   private requestGeneration = 0;
   private loadSubscription: Subscription | null = null;
   private shareStatusSubscription: Subscription | null = null;
+  private invitationSubscription: Subscription | null = null;
+  private collaboratorSubscription: Subscription | null = null;
 
   readonly items = signal<WishlistItem[]>([]);
   readonly registries = signal<WishlistRegistry[]>([]);
+  readonly pendingInvitations = signal<WishlistRegistryInvitation[]>([]);
+  readonly collaborators = signal<WishlistRegistryCollaborator[]>([]);
   readonly selectedRegistryId = signal<number | null>(null);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
@@ -50,6 +56,8 @@ export class WishlistService {
     if (!session) {
       this.items.set([]);
       this.registries.set([]);
+      this.pendingInvitations.set([]);
+      this.collaborators.set([]);
       this.selectedRegistryId.set(null);
       this.loading.set(false);
       return;
@@ -95,6 +103,91 @@ export class WishlistService {
       }),
       catchError((error: unknown) => this.fail(error, 'Could not create a gift registry.')),
     );
+  }
+
+  acceptInvitation(invitationId: number): Observable<WishlistRegistry> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage registry invitations.'));
+    return this.http
+      .post<WishlistRegistry>(
+        `${this.apiUrl}/collaborator-invitations/${invitationId}/accept`,
+        {},
+      )
+      .pipe(
+        tap(() => {
+          if (this.activeSession !== session) return;
+          this.pendingInvitations.update((items) => items.filter((item) => item.id !== invitationId));
+          this.loadForSession(session);
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not accept this registry invitation.'),
+        ),
+      );
+  }
+
+  declineInvitation(invitationId: number): Observable<void> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage registry invitations.'));
+    return this.http
+      .post<void>(
+        `${this.apiUrl}/collaborator-invitations/${invitationId}/decline`,
+        {},
+      )
+      .pipe(
+        tap(() => {
+          if (this.activeSession === session) {
+            this.pendingInvitations.update((items) =>
+              items.filter((item) => item.id !== invitationId),
+            );
+          }
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not decline this registry invitation.'),
+        ),
+      );
+  }
+
+  inviteCollaborator(email: string): Observable<WishlistRegistryCollaborator> {
+    const session = this.currentSessionKey();
+    const registryId = this.selectedRegistryId();
+    if (!session || registryId === null) {
+      return throwError(() => new Error('Select a registry to invite a co-manager.'));
+    }
+    return this.http
+      .post<WishlistRegistryCollaborator>(
+        `${this.apiUrl}/registries/${registryId}/collaborators`,
+        { email },
+      )
+      .pipe(
+        tap((collaborator) => {
+          if (this.activeSession === session && this.selectedRegistryId() === registryId) {
+            this.collaborators.update((items) => [...items, collaborator]);
+          }
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not invite this co-manager.'),
+        ),
+      );
+  }
+
+  revokeCollaborator(userId: number): Observable<void> {
+    const session = this.currentSessionKey();
+    const registryId = this.selectedRegistryId();
+    if (!session || registryId === null) {
+      return throwError(() => new Error('Select a registry to manage co-managers.'));
+    }
+    return this.http
+      .delete<void>(`${this.apiUrl}/registries/${registryId}/collaborators/${userId}`)
+      .pipe(
+        tap(() => {
+          if (this.activeSession === session && this.selectedRegistryId() === registryId) {
+            this.collaborators.update((items) => items.filter((item) => item.userId !== userId));
+          }
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not revoke this co-manager.'),
+        ),
+      );
   }
 
   addProduct(productId: number): Observable<WishlistItem> {
@@ -408,6 +501,10 @@ export class WishlistService {
     this.loadSubscription?.unsubscribe();
     this.loadSubscription = null;
     this.stopShareStatusLoad();
+    this.invitationSubscription?.unsubscribe();
+    this.collaboratorSubscription?.unsubscribe();
+    this.pendingInvitations.set([]);
+    this.collaborators.set([]);
     this.items.set([]);
     this.registries.set([]);
     this.selectedRegistryId.set(null);
@@ -447,13 +544,18 @@ export class WishlistService {
       next: (registries) => {
         if (generation !== this.requestGeneration || this.activeSession !== session) return;
         this.registries.set(registries);
+        this.loadPendingInvitations(session);
         const selectedId = this.selectedRegistryId();
         const selectedExists = selectedId !== null
           && registries.some((registry) => registry.id === selectedId);
         const chosen = selectedExists
           ? selectedId
-          : registries.find((registry) => registry.defaultRegistry)?.id ?? registries[0]?.id ?? null;
+          : registries.find((registry) => registry.owner && registry.defaultRegistry)?.id
+            ?? registries.find((registry) => registry.owner)?.id
+            ?? registries[0]?.id
+            ?? null;
         this.selectedRegistryId.set(chosen);
+        this.loadCollaborators(session, chosen);
         this.loadWishlistForSession(session, generation);
       },
       error: (error: unknown) => {
@@ -462,6 +564,49 @@ export class WishlistService {
         this.loading.set(false);
       },
     });
+  }
+
+  private loadPendingInvitations(session: string): void {
+    this.invitationSubscription?.unsubscribe();
+    this.invitationSubscription = this.http
+      .get<WishlistRegistryInvitation[]>(`${this.apiUrl}/collaborator-invitations`)
+      .subscribe({
+        next: (invitations) => {
+          if (this.activeSession === session) this.pendingInvitations.set(invitations);
+        },
+        error: (error: unknown) => {
+          if (this.activeSession === session) {
+            this.errorMessage.set(
+              this.getErrorMessage(error, 'Could not load registry invitations.'),
+            );
+          }
+        },
+      });
+  }
+
+  private loadCollaborators(session: string, registryId: number | null): void {
+    this.collaboratorSubscription?.unsubscribe();
+    this.collaborators.set([]);
+    const registry = this.registries().find((item) => item.id === registryId);
+    if (!registry?.owner) return;
+    this.collaboratorSubscription = this.http
+      .get<WishlistRegistryCollaborator[]>(
+        `${this.apiUrl}/registries/${registry.id}/collaborators`,
+      )
+      .subscribe({
+        next: (collaborators) => {
+          if (this.activeSession === session && this.selectedRegistryId() === registry.id) {
+            this.collaborators.set(collaborators);
+          }
+        },
+        error: (error: unknown) => {
+          if (this.activeSession === session) {
+            this.errorMessage.set(
+              this.getErrorMessage(error, 'Could not load registry co-managers.'),
+            );
+          }
+        },
+      });
   }
 
   private loadWishlistForSession(session: string, generation: number): void {
