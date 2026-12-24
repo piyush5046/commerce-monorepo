@@ -288,7 +288,10 @@ class PaymentIntegrationTest {
         mockMvc.perform(get("/api/wishlist").header("Authorization", "Bearer " + customer.token()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].giftPurchasedQuantity").value(2))
-            .andExpect(jsonPath("$[0].giftRemainingQuantity").value(0));
+            .andExpect(jsonPath("$[0].giftRemainingQuantity").value(0))
+            .andExpect(jsonPath("$[0].giftThankYouEntries.length()").value(1))
+            .andExpect(jsonPath("$[0].giftThankYouEntries[0].quantity").value(2))
+            .andExpect(jsonPath("$[0].giftThankYouEntries[0].thanked").value(false));
         var notification = notificationOutboxRepository.findByEventKey(giftNotificationKey).orElseThrow();
         assertThat(notification.getRecipientEmail()).isEqualTo(customer.email());
         assertThat(notification.getBodyText())

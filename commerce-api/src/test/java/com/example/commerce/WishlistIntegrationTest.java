@@ -717,12 +717,69 @@ class WishlistIntegrationTest {
         assertThat(purchase.isPurchased()).isTrue();
         assertThat(purchase.getOrderId()).isNull();
 
+        mockMvc.perform(get("/api/wishlist").header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].giftThankYouEntries.length()").value(1))
+            .andExpect(jsonPath("$[0].giftThankYouEntries[0].id").value(purchase.getId()))
+            .andExpect(jsonPath("$[0].giftThankYouEntries[0].quantity").value(2))
+            .andExpect(jsonPath("$[0].giftThankYouEntries[0].thanked").value(false))
+            .andExpect(jsonPath("$[0].giftThankYouEntries[0].tokenHash").doesNotExist());
+        mockMvc.perform(put(
+                "/api/wishlist/{productId}/gift-thank-you/{purchaseId}",
+                product.id(),
+                purchase.getId()
+            ).header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"thanked\":true,\"note\":\"  Thank you for the lovely gift!  \"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftThankYouEntries[0].thanked").value(true))
+            .andExpect(jsonPath("$.giftThankYouEntries[0].note").value("Thank you for the lovely gift!"));
+        mockMvc.perform(put(
+                "/api/wishlist/{productId}/gift-thank-you/{purchaseId}",
+                product.id(),
+                purchase.getId()
+            ).header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"thanked\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftThankYouEntries[0].thanked").value(false))
+            .andExpect(jsonPath("$.giftThankYouEntries[0].note").doesNotExist());
+        mockMvc.perform(put(
+                "/api/wishlist/{productId}/gift-thank-you/{purchaseId}",
+                product.id(),
+                purchase.getId()
+            ).header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"thanked\":true,\"note\":\"" + "x".repeat(501) + "\"}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(get(
+                "/api/wishlist/registries/{registryId}/activity",
+                purchase.getShareLink().getId()
+            ).header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].action").value("THANK_YOU_UPDATED"))
+            .andExpect(jsonPath("$[0].summary").value(containsString("awaiting thanks")))
+            .andExpect(jsonPath("$[0].summary").value(org.hamcrest.Matchers.not(
+                containsString("Thank you for the lovely gift")
+            )));
+        AuthResponseDTO unrelatedUser = registerCustomer();
+        mockMvc.perform(put(
+                "/api/wishlist/{productId}/gift-thank-you/{purchaseId}",
+                product.id(),
+                purchase.getId()
+            ).param("registryId", Long.toString(purchase.getShareLink().getId()))
+                .header("Authorization", bearer(unrelatedUser.token()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"thanked\":true}"))
+            .andExpect(status().isNotFound());
+
         mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].giftPurchasedQuantity").value(2))
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(1))
-            .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist());
+            .andExpect(jsonPath("$.items[0].buyerEmail").doesNotExist())
+            .andExpect(jsonPath("$.items[0].giftThankYouEntries").doesNotExist());
         mockMvc.perform(post(
                 "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
                 shareToken,
@@ -1352,6 +1409,35 @@ class WishlistIntegrationTest {
                 .header("Authorization", ownerToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(3));
+        MvcResult registryShareResult = mockMvc.perform(post("/api/wishlist/share")
+                .param("registryId", Long.toString(registryId))
+                .header("Authorization", ownerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String registryShareToken = objectMapper.readTree(
+            registryShareResult.getResponse().getContentAsString()
+        ).get("token").asText();
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/purchased-elsewhere",
+                registryShareToken,
+                product.id()
+            ).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}"))
+            .andExpect(status().isOk());
+        long purchasedGiftId = wishlistGiftReservationRepository
+            .findAllByRegistryIdAndProductId(registryId, product.id()).stream()
+            .filter(WishlistGiftReservation::isPurchased)
+            .findFirst().orElseThrow().getId();
+        mockMvc.perform(put(
+                "/api/wishlist/{productId}/gift-thank-you/{purchaseId}",
+                product.id(),
+                purchasedGiftId
+            ).param("registryId", Long.toString(registryId))
+                .header("Authorization", coManagerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"thanked\":true,\"note\":\"Co-manager note\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.giftThankYouEntries[0].thanked").value(true))
+            .andExpect(jsonPath("$.giftThankYouEntries[0].note").value("Co-manager note"));
         mockMvc.perform(put("/api/wishlist/{productId}/stock-alert", product.id())
                 .param("registryId", Long.toString(registryId))
                 .header("Authorization", coManagerToken)

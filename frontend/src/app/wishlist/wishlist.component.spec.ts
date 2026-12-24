@@ -31,6 +31,12 @@ describe('WishlistComponent', () => {
           quantity: 1,
           reportedAt: '2026-12-24T00:00:00Z',
         }],
+        giftThankYouEntries: [{
+          id: 301,
+          quantity: 1,
+          thanked: false,
+          note: null,
+        }],
         giftRemainingQuantity: 0,
         priority: 'NORMAL',
         giftNote: null,
@@ -95,6 +101,7 @@ describe('WishlistComponent', () => {
       ...items()[0],
       giftPurchasedElsewhereReports: [],
     }));
+    const updateGiftThankYou = vi.fn(() => of(items()[0]));
     const registries = signal<WishlistRegistry[]>([]);
     const selectedRegistryId = signal<number | null>(null);
     const activity = signal<WishlistRegistryActivity[]>([]);
@@ -130,6 +137,7 @@ describe('WishlistComponent', () => {
             setGiftNote,
             setGiftCategory,
             removePurchasedElsewhereReport,
+            updateGiftThankYou,
             updateRegistryReminderSettings: updateReminderSettings,
           },
         },
@@ -170,6 +178,8 @@ describe('WishlistComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Purchased 1 of 4 desired gifts');
     expect(fixture.nativeElement.textContent).toContain('2 reserved and 3 not yet purchased');
     expect(fixture.nativeElement.textContent).toContain('Offline purchase reports (reporters are anonymous)');
+    expect(fixture.componentInstance.thankYouProgress()).toEqual({ total: 1, thanked: 0 });
+    expect(fixture.nativeElement.textContent).toContain('Awaiting thanks');
     expect(fixture.nativeElement.textContent).not.toContain('Back-in-stock alert');
     expect(fixture.nativeElement.textContent).not.toContain('Price-drop alert');
 
@@ -177,6 +187,23 @@ describe('WishlistComponent', () => {
       .querySelector('[aria-label="Remove offline purchase report 1 for Gift"]')
       .click();
     expect(removePurchasedElsewhereReport).toHaveBeenCalledWith(1, 101);
+    const thankYouNote = fixture.nativeElement.querySelector(
+      '[aria-label="Thank-you note for Gift, purchase 1"]',
+    ) as HTMLTextAreaElement;
+    thankYouNote.value = 'Thanks so much!';
+    const markThankedButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) => button.textContent?.includes('Mark thanked'));
+    markThankedButton?.click();
+    expect(updateGiftThankYou).toHaveBeenCalledWith(1, 301, true, 'Thanks so much!');
+
+    const needsThanksToggle = fixture.nativeElement.querySelector(
+      '[aria-label="Show gifts awaiting thanks only"]',
+    ) as HTMLInputElement;
+    needsThanksToggle.checked = true;
+    needsThanksToggle.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.displayedWishlistItems().map((item) => item.productId))
+      .toEqual([1]);
 
     items.update((current) => current.map((item) => ({
       ...item,

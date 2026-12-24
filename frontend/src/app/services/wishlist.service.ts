@@ -291,6 +291,29 @@ export class WishlistService {
       );
   }
 
+  updateGiftThankYou(
+    productId: number,
+    purchaseId: number,
+    thanked: boolean,
+    note: string | null,
+  ): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your gift registry.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http.put<WishlistItem>(
+      this.registryUrl(`/${productId}/gift-thank-you/${purchaseId}`),
+      { thanked, note },
+    ).pipe(
+      tap((item) => {
+        if (this.activeSession === session) this.upsert(item);
+      }),
+      catchError((error: unknown) =>
+        this.fail(error, 'Could not update this gift thank-you.'),
+      ),
+    );
+  }
+
   setGiftQuantity(productId: number, desiredQuantity: number): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));

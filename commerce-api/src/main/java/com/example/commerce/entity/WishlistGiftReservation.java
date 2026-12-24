@@ -50,6 +50,12 @@ public class WishlistGiftReservation {
     @Column(nullable = false)
     private boolean purchased;
 
+    @Column(name = "thanked", nullable = false)
+    private boolean thanked;
+
+    @Column(name = "thank_you_note", length = 500)
+    private String thankYouNote;
+
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
@@ -76,6 +82,10 @@ public class WishlistGiftReservation {
     public void setOrderId(Long orderId) { this.orderId = orderId; }
     public boolean isPurchased() { return purchased; }
     public void setPurchased(boolean purchased) { this.purchased = purchased; }
+    public boolean isThanked() { return thanked; }
+    public void setThanked(boolean thanked) { this.thanked = thanked; }
+    public String getThankYouNote() { return thankYouNote; }
+    public void setThankYouNote(String thankYouNote) { this.thankYouNote = thankYouNote; }
     public Instant getExpiresAt() { return expiresAt; }
     public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
     public boolean isExpiredUnorderedAt(Instant now) {

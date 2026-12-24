@@ -429,6 +429,41 @@ describe('WishlistService', () => {
       addedAt: '2026-12-21T00:00:00Z',
     });
 
+    wishlist.updateGiftThankYou(12, 301, true, 'Thanks for the thoughtful gift!').subscribe();
+    const thankYouRequest = http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-thank-you/301?registryId=7`,
+    });
+    expect(thankYouRequest.request.body).toEqual({
+      thanked: true,
+      note: 'Thanks for the thoughtful gift!',
+    });
+    thankYouRequest.flush({
+      productId: 12,
+      sku: 'RESTOCK-12',
+      name: 'Restock item',
+      price: 25,
+      stockQuantity: 0,
+      notifyWhenAvailable: false,
+      notifyOnPriceDrop: false,
+      giftReserved: true,
+      giftDesiredQuantity: 3,
+      giftReservedQuantity: 0,
+      giftPurchasedQuantity: 1,
+      giftPurchasedElsewhereReports: [],
+      giftThankYouEntries: [{
+        id: 301,
+        quantity: 1,
+        thanked: true,
+        note: 'Thanks for the thoughtful gift!',
+      }],
+      giftRemainingQuantity: 2,
+      giftNote: null,
+      giftCategory: null,
+      addedAt: '2026-12-21T00:00:00Z',
+    });
+    expect(wishlist.items()[0].giftThankYouEntries?.[0].thanked).toBe(true);
+
     wishlist.revokeShareLink().subscribe();
     http.expectOne({
       method: 'DELETE',

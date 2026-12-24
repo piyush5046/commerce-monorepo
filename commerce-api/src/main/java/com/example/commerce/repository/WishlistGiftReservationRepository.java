@@ -196,6 +196,45 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         @Param("reportId") Long reportId
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.id = :purchaseId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.purchased = true
+        """)
+    Optional<WishlistGiftReservation> findActivePurchasedByRegistryIdAndProductIdForUpdate(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId,
+        @Param("purchaseId") Long purchaseId
+    );
+
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.purchased = true
+        order by reservation.createdAt desc, reservation.id desc
+        """)
+    List<WishlistGiftReservation> findActivePurchasedByRegistryIdAndProductId(
+        @Param("registryId") Long registryId,
+        @Param("productId") Long productId
+    );
+
+    @Query("""
+        select reservation from WishlistGiftReservation reservation
+        where reservation.shareLink.id = :registryId
+          and reservation.active = true
+          and reservation.purchased = true
+        order by reservation.createdAt desc, reservation.id desc
+        """)
+    List<WishlistGiftReservation> findActivePurchasedByRegistryId(
+        @Param("registryId") Long registryId
+    );
+
     @Query("""
         select reservation from WishlistGiftReservation reservation
         where reservation.shareLink.user.id = :userId
