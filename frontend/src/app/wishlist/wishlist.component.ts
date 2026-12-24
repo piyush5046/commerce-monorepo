@@ -32,6 +32,23 @@ import { WishlistService } from '../services/wishlist.service';
             <p role="status">Complete — all desired gifts have been purchased.</p>
           }
         </section>
+        <section aria-label="Gift registry progress by category">
+          <h3>Progress by category</h3>
+          @for (category of categoryProgress(); track category.key) {
+            <article>
+              <h4>{{ category.name }}</h4>
+              <progress
+                [value]="category.purchased"
+                [max]="category.desired"
+                [attr.aria-label]="'Purchased gift progress for ' + category.name"
+              ></progress>
+              <p>
+                Purchased {{ category.purchased }} of {{ category.desired }} desired gifts;
+                {{ category.reserved }} reserved and {{ category.unPurchased }} not yet purchased.
+              </p>
+            </article>
+          }
+        </section>
       }
       <table border="1" cellpadding="8">
         <thead>
@@ -346,6 +363,33 @@ export class WishlistComponent {
       unPurchased: Math.max(0, desired - purchased),
       complete: desired > 0 && purchased >= desired,
     };
+  });
+  readonly categoryProgress = computed(() => {
+    const groups = new Map<
+      string,
+      { key: string; name: string; desired: number; purchased: number; reserved: number }
+    >();
+    for (const item of this.wishlist.items()) {
+      const categoryName = item.giftCategory?.trim() ?? '';
+      const key = categoryName ? `category:${categoryName.toLowerCase()}` : 'uncategorized';
+      const group = groups.get(key) ?? {
+        key,
+        name: categoryName || 'Uncategorized',
+        desired: 0,
+        purchased: 0,
+        reserved: 0,
+      };
+      group.desired += item.giftDesiredQuantity;
+      group.purchased += item.giftPurchasedQuantity;
+      group.reserved += item.giftReservedQuantity;
+      groups.set(key, group);
+    }
+    return [...groups.values()]
+      .map((group) => ({
+        ...group,
+        unPurchased: Math.max(0, group.desired - group.purchased),
+      }))
+      .sort((first, second) => first.name.localeCompare(second.name));
   });
 
   toggleAlert(productId: number, currentlyEnabled: boolean): void {

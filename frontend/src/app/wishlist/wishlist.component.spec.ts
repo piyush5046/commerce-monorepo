@@ -8,7 +8,7 @@ import { WishlistService } from '../services/wishlist.service';
 import { WishlistComponent } from './wishlist.component';
 
 describe('WishlistComponent', () => {
-  it('counts purchased gifts and saves owner gift preferences', () => {
+  it('shows progress by category and saves owner gift preferences', () => {
     const items = signal<WishlistItem[]>([
       {
         productId: 1,
@@ -27,6 +27,42 @@ describe('WishlistComponent', () => {
         giftNote: null,
         giftCategory: null,
         addedAt: '2026-12-24T00:00:00Z',
+      },
+      {
+        productId: 2,
+        sku: 'GIFT-2',
+        name: 'Kitchen gift',
+        price: 30,
+        stockQuantity: 4,
+        notifyWhenAvailable: false,
+        notifyOnPriceDrop: false,
+        giftReserved: true,
+        giftDesiredQuantity: 3,
+        giftReservedQuantity: 2,
+        giftPurchasedQuantity: 1,
+        giftRemainingQuantity: 0,
+        priority: 'NORMAL',
+        giftNote: null,
+        giftCategory: 'Kitchen',
+        addedAt: '2026-12-23T00:00:00Z',
+      },
+      {
+        productId: 3,
+        sku: 'GIFT-3',
+        name: 'More kitchen gifts',
+        price: 10,
+        stockQuantity: 4,
+        notifyWhenAvailable: false,
+        notifyOnPriceDrop: false,
+        giftReserved: false,
+        giftDesiredQuantity: 1,
+        giftReservedQuantity: 0,
+        giftPurchasedQuantity: 0,
+        giftRemainingQuantity: 1,
+        priority: 'NORMAL',
+        giftNote: null,
+        giftCategory: 'kitchen',
+        addedAt: '2026-12-22T00:00:00Z',
       },
     ]);
     const setGiftNote = vi.fn((_productId: number, giftNote: string) =>
@@ -78,18 +114,38 @@ describe('WishlistComponent', () => {
     const fixture = TestBed.createComponent(WishlistComponent);
     fixture.detectChanges();
     expect(fixture.componentInstance.registryProgress()).toEqual({
-      desired: 2,
-      purchased: 1,
-      reserved: 1,
-      unPurchased: 1,
+      desired: 6,
+      purchased: 2,
+      reserved: 3,
+      unPurchased: 4,
       complete: false,
     });
+    expect(fixture.componentInstance.categoryProgress()).toEqual([
+      {
+        key: 'category:kitchen',
+        name: 'Kitchen',
+        desired: 4,
+        purchased: 1,
+        reserved: 2,
+        unPurchased: 3,
+      },
+      {
+        key: 'uncategorized',
+        name: 'Uncategorized',
+        desired: 2,
+        purchased: 1,
+        reserved: 1,
+        unPurchased: 1,
+      },
+    ]);
+    expect(fixture.nativeElement.textContent).toContain('Purchased 1 of 4 desired gifts');
+    expect(fixture.nativeElement.textContent).toContain('2 reserved and 3 not yet purchased');
 
-    items.update((current) => [{
-      ...current[0],
+    items.update((current) => current.map((item) => ({
+      ...item,
       giftReservedQuantity: 0,
-      giftPurchasedQuantity: 2,
-    }]);
+      giftPurchasedQuantity: item.giftDesiredQuantity,
+    })));
     expect(fixture.componentInstance.registryProgress().complete).toBe(true);
 
     const noteInput = fixture.nativeElement.querySelector(
