@@ -122,6 +122,35 @@ import { ProductReviewsResponse } from '../models/product-review.model';
           }
         }
       </section>
+      @if (item.category) {
+        <section aria-label="Related products">
+          <h3>You may also like</h3>
+          @if (relatedLoading()) {
+            <p>Loading related products...</p>
+          } @else if (relatedError()) {
+            <p role="alert">{{ relatedError() }}</p>
+            <button type="button" (click)="loadRelatedProducts(item.category!.id)">Retry recommendations</button>
+          } @else if (relatedProducts().length) {
+            <ul>
+              @for (related of relatedProducts(); track related.id) {
+                <li>
+                  <a [routerLink]="['/products', related.id]">
+                    @if (related.imageUrl) {
+                      <img [src]="related.imageUrl" [alt]="related.name"
+                        style="max-width:160px; max-height:160px;" />
+                    }
+                    <strong>{{ related.name }}</strong>
+                  </a>
+                  <p>{{ related.price | money }}</p>
+                  <p>{{ related.averageRating | number:'1.1-1' }} / 5 ({{ related.reviewCount }} reviews)</p>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p>No other in-stock products are available in this category.</p>
+          }
+        </section>
+      }
     }
   `,
 })
@@ -142,6 +171,9 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly reviewsError = signal<string | null>(null);
   readonly wishlistPending = signal(false);
   readonly variants = signal<Product[]>([]);
+  readonly relatedProducts = signal<Product[]>([]);
+  readonly relatedLoading = signal(false);
+  readonly relatedError = signal<string | null>(null);
   readonly selectedVariant = signal<Product | null>(null);
   readonly variantsLoading = signal(false);
   readonly variantsError = signal<string | null>(null);
@@ -153,6 +185,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   private productSubscription: Subscription | null = null;
   private reviewSubscription: Subscription | null = null;
   private variantsSubscription: Subscription | null = null;
+  private relatedSubscription: Subscription | null = null;
   private variantSaveSubscription: Subscription | null = null;
   private preferredVariantId: number | null = null;
 
@@ -164,6 +197,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.productSubscription?.unsubscribe();
         this.reviewSubscription?.unsubscribe();
         this.variantsSubscription?.unsubscribe();
+        this.relatedSubscription?.unsubscribe();
         this.variantSaveSubscription?.unsubscribe();
         this.productId = null;
         this.product.set(null);
@@ -180,6 +214,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.productSubscription?.unsubscribe();
     this.reviewSubscription?.unsubscribe();
     this.variantsSubscription?.unsubscribe();
+    this.relatedSubscription?.unsubscribe();
     this.variantSaveSubscription?.unsubscribe();
   }
 
@@ -187,11 +222,15 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.productSubscription?.unsubscribe();
     this.reviewSubscription?.unsubscribe();
     this.variantsSubscription?.unsubscribe();
+    this.relatedSubscription?.unsubscribe();
     this.variantSaveSubscription?.unsubscribe();
     this.productId = id;
     this.preferredVariantId = id;
     this.product.set(null);
     this.variants.set([]);
+    this.relatedProducts.set([]);
+    this.relatedLoading.set(false);
+    this.relatedError.set(null);
     this.selectedVariant.set(null);
     this.editingVariant.set(null);
     this.variantSaving.set(false);
@@ -214,11 +253,44 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.variants.set([product]);
         this.loading.set(false);
         this.loadReviews(product.id);
+        if (product.category) this.loadRelatedProducts(product.category.id);
         if (product.hasVariants || this.auth.isAdmin()) this.loadVariants(product.id);
       },
       error: (error) => {
         this.loading.set(false);
         this.errorMessage.set(error.status === 404 ? 'Product not found.' : 'Could not load product.');
+      },
+    });
+  }
+
+  loadRelatedProducts(categoryId: number): void {
+    const currentProductId = this.product()?.id;
+    if (currentProductId === undefined) return;
+    this.relatedSubscription?.unsubscribe();
+    this.relatedProducts.set([]);
+    this.relatedLoading.set(true);
+    this.relatedError.set(null);
+    this.relatedSubscription = this.productService.searchProducts({
+      q: '',
+      inStock: true,
+      categoryId,
+      sort: 'name_asc',
+      page: 0,
+      size: 20,
+    }).subscribe({
+      next: (page) => {
+        this.relatedProducts.set(page.products
+          .filter((candidate) => candidate.id !== currentProductId
+            && (candidate.totalStock ?? candidate.stockQuantity) > 0)
+          .sort((a, b) => b.averageRating - a.averageRating
+            || b.reviewCount - a.reviewCount
+            || a.name.localeCompare(b.name))
+          .slice(0, 4));
+        this.relatedLoading.set(false);
+      },
+      error: () => {
+        this.relatedLoading.set(false);
+        this.relatedError.set('Could not load related products.');
       },
     });
   }
