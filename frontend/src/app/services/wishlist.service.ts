@@ -42,6 +42,12 @@ export class WishlistService {
     );
   }
 
+  isPriceDropSubscribed(productId: number): boolean {
+    return this.items().some(
+      (item) => item.productId === productId && item.notifyOnPriceDrop,
+    );
+  }
+
   addProduct(productId: number): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
@@ -83,6 +89,22 @@ export class WishlistService {
         }),
         catchError((error: unknown) => this.fail(error, 'Could not update the stock alert.')),
       );
+  }
+
+  setPriceDropAlert(productId: number, notifyOnPriceDrop: boolean): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage wishlist alerts.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http.put<WishlistItem>(
+      `${this.apiUrl}/${productId}/price-drop-alert`,
+      { notifyOnPriceDrop },
+    ).pipe(
+      tap((item) => {
+        if (this.activeSession === session) this.upsert(item);
+      }),
+      catchError((error: unknown) => this.fail(error, 'Could not update the price-drop alert.')),
+    );
   }
 
   private activateSession(token: string | null, email: string | null): void {

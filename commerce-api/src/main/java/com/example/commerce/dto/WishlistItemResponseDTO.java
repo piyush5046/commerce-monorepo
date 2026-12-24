@@ -12,15 +12,22 @@ public record WishlistItemResponseDTO(
     BigDecimal price,
     int stockQuantity,
     boolean notifyWhenAvailable,
+    boolean notifyOnPriceDrop,
     Instant addedAt
 ) {
-    public WishlistItemResponseDTO(WishlistItem item, boolean notifyWhenAvailable, int totalStock) {
-        this(item.getProduct(), notifyWhenAvailable, item.getCreatedAt(), totalStock);
+    public WishlistItemResponseDTO(
+        WishlistItem item,
+        boolean notifyWhenAvailable,
+        boolean notifyOnPriceDrop,
+        int totalStock
+    ) {
+        this(item.getProduct(), notifyWhenAvailable, notifyOnPriceDrop, item.getCreatedAt(), totalStock);
     }
 
     private WishlistItemResponseDTO(
         Product product,
         boolean notifyWhenAvailable,
+        boolean notifyOnPriceDrop,
         Instant addedAt,
         int totalStock
     ) {
@@ -31,6 +38,7 @@ public record WishlistItemResponseDTO(
             product.getPrice(),
             totalStock,
             notifyWhenAvailable,
+            notifyOnPriceDrop,
             addedAt
         );
     }

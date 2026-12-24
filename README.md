@@ -72,6 +72,8 @@ Signed-in customers with verified email addresses can opt in to one abandoned-ca
 
 Signed-in customers can save products to `/wishlist` and request a one-shot back-in-stock email for unavailable items. Alerts are queued through the transactional notification outbox when inventory is replenished by an admin update, an order cancellation, or an inspected return. Customers can re-arm an alert after receiving it; email delivery uses the existing `EMAIL_NOTIFICATIONS_ENABLED` and SMTP configuration.
 
+Customers can also opt in to a one-shot email when a wishlisted product's default price drops below the price recorded at opt-in. The alert follows the product's default price, not individual variants; price increases do not trigger it. After an alert is queued or cancelled, customers can re-arm it to capture the current default price as a new baseline. Notifications use the transactional outbox and the existing email configuration.
+
 ## Customer email notifications
 
 The API writes payment, shipping, delivery, cancellation, return, and abandoned-cart updates to a transactional email outbox. A background worker sends queued messages and retries transient SMTP failures up to five times. Cart reminders invalidated by cart changes or checkout are marked `CANCELLED` and are not dispatched. Email sending is disabled by default; enable it with `EMAIL_NOTIFICATIONS_ENABLED=true` and configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM`. STARTTLS and SMTP authentication are enabled by default and can be configured with `MAIL_SMTP_STARTTLS` and `MAIL_SMTP_AUTH`. Outbox messages are retained in the database with delivery status and attempt information.

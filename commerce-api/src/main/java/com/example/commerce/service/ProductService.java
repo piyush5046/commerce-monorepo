@@ -36,19 +36,22 @@ public class ProductService {
     private final StockAlertService stockAlertService;
     private final CategoryRepository categoryRepository;
     private final InventoryMovementService movements;
+    private final PriceDropAlertService priceDropAlertService;
 
     public ProductService(
         ProductRepository productRepository,
         ProductReviewRepository reviewRepository,
         StockAlertService stockAlertService,
         CategoryRepository categoryRepository,
-        InventoryMovementService movements
+        InventoryMovementService movements,
+        PriceDropAlertService priceDropAlertService
     ) {
         this.productRepository = productRepository;
         this.reviewRepository = reviewRepository;
         this.stockAlertService = stockAlertService;
         this.categoryRepository = categoryRepository;
         this.movements = movements;
+        this.priceDropAlertService = priceDropAlertService;
     }
 
     public List<ProductResponseDTO> getAllProducts() {
@@ -163,6 +166,7 @@ public class ProductService {
         }
 
         int previousStock = existing.getStockQuantity();
+        BigDecimal previousPrice = existing.getPrice();
         existing.setSku(normalizedSku);
         existing.setName(request.name().trim());
         existing.setPrice(request.price());
@@ -172,6 +176,7 @@ public class ProductService {
         applyCategory(existing, request);
         movements.record(existing, previousStock, InventoryMovementReason.ADMIN_ADJUSTMENT, null,
             InventoryMovementService.currentActor());
+        priceDropAlertService.notifyPriceDrop(id, previousPrice, request.price());
         if (previousStock == 0 && request.stockQuantity() > 0) {
             stockAlertService.notifyBackInStock(id);
         }

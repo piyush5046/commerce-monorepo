@@ -1,5 +1,6 @@
 package com.example.commerce.service;
 
+import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.entity.Product;
@@ -28,28 +29,35 @@ public class WishlistService {
     private final StockAlertSubscriptionRepository alertRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final PriceDropAlertService priceDropAlertService;
 
     public WishlistService(
         WishlistItemRepository wishlistRepository,
         StockAlertSubscriptionRepository alertRepository,
         ProductRepository productRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        PriceDropAlertService priceDropAlertService
     ) {
         this.wishlistRepository = wishlistRepository;
         this.alertRepository = alertRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
+        this.priceDropAlertService = priceDropAlertService;
     }
 
     public List<WishlistItemResponseDTO> getWishlist(Authentication auth) {
         User user = resolveUser(auth);
         List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
         Set<Long> activeAlerts = Set.copyOf(alertRepository.findActiveProductIdsByUserId(user.getId()));
+        Set<Long> activePriceAlerts = Set.copyOf(priceDropAlertService.activeProductIds(user.getId()));
         Map<Long, Long> variantStock = items.isEmpty() ? Map.of() : productRepository.summarizeVariants(
             items.stream().map(item -> item.getProduct().getId()).toList()
         ).stream().collect(Collectors.toMap(row -> (Long) row[0], row -> ((Number) row[2]).longValue()));
         return items.stream()
-            .map(item -> new WishlistItemResponseDTO(item, activeAlerts.contains(item.getProduct().getId()),
+            .map(item -> new WishlistItemResponseDTO(
+                item,
+                activeAlerts.contains(item.getProduct().getId()),
+                activePriceAlerts.contains(item.getProduct().getId()),
                 stockTotal(item.getProduct(), variantStock.getOrDefault(item.getProduct().getId(), 0L))))
             .toList();
     }
@@ -68,7 +76,7 @@ public class WishlistService {
         boolean notify = alertRepository.findByUserIdAndProductId(user.getId(), productId)
             .map(StockAlertSubscription::isActive)
             .orElse(false);
-        return toResponse(item, notify);
+        return toResponse(item, notify, priceDropAlertService.isActive(user.getId(), productId));
     }
 
     @Transactional
@@ -78,6 +86,7 @@ public class WishlistService {
             subscription.setActive(false);
             alertRepository.save(subscription);
         });
+        priceDropAlertService.cancelAlert(user.getId(), productId);
         wishlistRepository.deleteByUserIdAndProductId(user.getId(), productId);
     }
 
@@ -127,7 +136,37 @@ public class WishlistService {
         if (subscription != null) alertRepository.save(subscription);
 
         boolean notify = subscription != null && subscription.isActive();
-        return toResponse(item, notify);
+        return toResponse(item, notify, priceDropAlertService.isActive(user.getId(), productId));
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO setPriceDropAlert(
+        Authentication auth,
+        Long productId,
+        PriceDropAlertRequestDTO request
+    ) {
+        User user = resolveUser(auth);
+        Product product = productRepository.findByIdForUpdate(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));
+        if (product.getParentProduct() != null) {
+            throw new ResourceNotFoundException("Product not found with id: " + productId);
+        }
+
+        WishlistItem item = wishlistRepository.findByUserIdAndProductId(user.getId(), productId).orElse(null);
+        if (item == null && !Boolean.TRUE.equals(request.notifyOnPriceDrop())) {
+            throw new ResourceNotFoundException("Wishlist item not found for product id: " + productId);
+        }
+        if (item == null) {
+            item = new WishlistItem();
+            item.setUser(user);
+            item.setProduct(product);
+            item = wishlistRepository.save(item);
+        }
+        boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        boolean notifyPrice = priceDropAlertService.setAlert(user, product, request.notifyOnPriceDrop());
+        return toResponse(item, notifyStock, notifyPrice);
     }
 
     private Product findProductOrThrow(Long productId) {
@@ -137,10 +176,16 @@ public class WishlistService {
         return product;
     }
 
-    private WishlistItemResponseDTO toResponse(WishlistItem item, boolean notifyWhenAvailable) {
+    private WishlistItemResponseDTO toResponse(
+        WishlistItem item,
+        boolean notifyWhenAvailable,
+        boolean notifyOnPriceDrop
+    ) {
         List<Object[]> stats = productRepository.summarizeVariants(List.of(item.getProduct().getId()));
         long stock = stats.isEmpty() ? 0 : ((Number) stats.get(0)[2]).longValue();
-        return new WishlistItemResponseDTO(item, notifyWhenAvailable, stockTotal(item.getProduct(), stock));
+        return new WishlistItemResponseDTO(
+            item, notifyWhenAvailable, notifyOnPriceDrop, stockTotal(item.getProduct(), stock)
+        );
     }
 
     private int stockTotal(Product product, long variantStock) {

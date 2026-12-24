@@ -41,6 +41,7 @@ describe('WishlistService', () => {
       price: 25,
       stockQuantity: 0,
       notifyWhenAvailable: false,
+      notifyOnPriceDrop: false,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(savedName).toBe('Restock item');
@@ -57,9 +58,26 @@ describe('WishlistService', () => {
       price: 25,
       stockQuantity: 0,
       notifyWhenAvailable: true,
+      notifyOnPriceDrop: false,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isSubscribed(12)).toBe(true);
+
+    wishlist.setPriceDropAlert(12, true).subscribe();
+    http.expectOne({
+      method: 'PUT',
+      url: `${environment.apiBaseUrl}/wishlist/12/price-drop-alert`,
+    }).flush({
+      productId: 12,
+      sku: 'RESTOCK-12',
+      name: 'Restock item',
+      price: 25,
+      stockQuantity: 0,
+      notifyWhenAvailable: true,
+      notifyOnPriceDrop: true,
+      addedAt: '2026-12-21T00:00:00Z',
+    });
+    expect(wishlist.isPriceDropSubscribed(12)).toBe(true);
 
     wishlist.removeProduct(12).subscribe();
     http.expectOne({

@@ -9,6 +9,7 @@ import com.example.commerce.entity.OrderStatus;
 import com.example.commerce.entity.Payment;
 import com.example.commerce.entity.PaymentRefund;
 import com.example.commerce.entity.PaymentStatus;
+import com.example.commerce.entity.PriceDropAlertSubscription;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.StockAlertSubscription;
@@ -16,6 +17,7 @@ import com.example.commerce.repository.NotificationOutboxRepository;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -314,6 +316,23 @@ public class NotificationOutboxService {
             subscription.getUser().getEmail(),
             product.getName() + " is back in stock",
             product.getName() + " is back in stock. Visit the product page to see available options and prices."
+        );
+    }
+
+    public void enqueuePriceDropAlert(
+        PriceDropAlertSubscription subscription,
+        BigDecimal previousPrice,
+        BigDecimal currentPrice,
+        String currency
+    ) {
+        Product product = subscription.getProduct();
+        enqueue(
+            "price-drop:" + subscription.getId() + ":" + subscription.getNotificationGeneration(),
+            subscription.getUser().getEmail(),
+            product.getName() + " price dropped",
+            "The default price for " + product.getName() + " dropped from " + currency + " "
+                + previousPrice.toPlainString() + " to " + currency + " " + currentPrice.toPlainString()
+                + ". Visit the product page to review the current price and available options."
         );
     }
 

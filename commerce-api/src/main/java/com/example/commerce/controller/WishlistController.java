@@ -1,6 +1,7 @@
 package com.example.commerce.controller;
 
 import com.example.commerce.dto.StockAlertRequestDTO;
+import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.service.WishlistService;
 import jakarta.validation.Valid;
@@ -51,5 +52,14 @@ public class WishlistController {
         Authentication auth
     ) {
         return wishlistService.setStockAlert(auth, productId, request);
+    }
+
+    @PutMapping("/{productId}/price-drop-alert")
+    public WishlistItemResponseDTO setPriceDropAlert(
+        @PathVariable Long productId,
+        @Valid @RequestBody PriceDropAlertRequestDTO request,
+        Authentication auth
+    ) {
+        return wishlistService.setPriceDropAlert(auth, productId, request);
     }
 }

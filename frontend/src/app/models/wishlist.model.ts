@@ -5,5 +5,6 @@ export interface WishlistItem {
   price: number;
   stockQuantity: number;
   notifyWhenAvailable: boolean;
+  notifyOnPriceDrop: boolean;
   addedAt: string;
 }
