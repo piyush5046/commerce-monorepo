@@ -86,6 +86,39 @@ import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.
             }
           </section>
         }
+        @if (selected.parentProductId) {
+          <section aria-label="Variant price-drop alert">
+            @if (auth.isAuthenticated()) {
+              <p>
+                {{
+                  variantPriceDropAlertActive()
+                    ? 'We will email you if this option drops below its saved alert price.'
+                    : 'Get one email if this option drops below its price when you turn this on.'
+                }}
+              </p>
+              <button
+                type="button"
+                [disabled]="variantPriceDropAlertLoading() || variantPriceDropAlertPending()"
+                (click)="toggleVariantPriceDropAlert(item.id, selected.id)"
+              >
+                {{
+                  variantPriceDropAlertLoading()
+                    ? 'Checking price alert...'
+                    : variantPriceDropAlertPending()
+                      ? 'Saving...'
+                      : variantPriceDropAlertActive()
+                        ? 'Cancel price alert for this option'
+                        : 'Notify me if this option drops in price'
+                }}
+              </button>
+              @if (variantPriceDropAlertError()) {
+                <p role="alert">{{ variantPriceDropAlertError() }}</p>
+              }
+            } @else {
+              <a routerLink="/login">Sign in for an alert when this option drops in price</a>
+            }
+          </section>
+        }
         <p>Rating: {{ item.averageRating | number:'1.1-1' }} / 5 ({{ item.reviewCount }} reviews)</p>
         <button type="button"
           [disabled]="selected.stockQuantity <= 0 || variantsLoading() || !!variantsError() || cart.loading() || cart.syncing() || cart.updating()"
@@ -246,6 +279,10 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   readonly variantStockAlertLoading = signal(false);
   readonly variantStockAlertPending = signal(false);
   readonly variantStockAlertError = signal<string | null>(null);
+  readonly variantPriceDropAlertActive = signal(false);
+  readonly variantPriceDropAlertLoading = signal(false);
+  readonly variantPriceDropAlertPending = signal(false);
+  readonly variantPriceDropAlertError = signal<string | null>(null);
   readonly variants = signal<Product[]>([]);
   readonly relatedProducts = signal<Product[]>([]);
   readonly relatedLoading = signal(false);
@@ -273,6 +310,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
   private variantSaveSubscription: Subscription | null = null;
   private variantStockAlertSubscription: Subscription | null = null;
   private variantStockAlertUpdateSubscription: Subscription | null = null;
+  private variantPriceDropAlertSubscription: Subscription | null = null;
+  private variantPriceDropAlertUpdateSubscription: Subscription | null = null;
   private preferredVariantId: number | null = null;
 
   ngOnInit(): void {
@@ -289,6 +328,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.variantSaveSubscription?.unsubscribe();
         this.variantStockAlertSubscription?.unsubscribe();
         this.variantStockAlertUpdateSubscription?.unsubscribe();
+        this.variantPriceDropAlertSubscription?.unsubscribe();
+        this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
         this.productId = null;
         this.product.set(null);
         this.loading.set(false);
@@ -310,6 +351,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.variantSaveSubscription?.unsubscribe();
     this.variantStockAlertSubscription?.unsubscribe();
     this.variantStockAlertUpdateSubscription?.unsubscribe();
+    this.variantPriceDropAlertSubscription?.unsubscribe();
+    this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
   }
 
   loadProduct(id: number): void {
@@ -322,6 +365,8 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.variantSaveSubscription?.unsubscribe();
     this.variantStockAlertSubscription?.unsubscribe();
     this.variantStockAlertUpdateSubscription?.unsubscribe();
+    this.variantPriceDropAlertSubscription?.unsubscribe();
+    this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
     this.productId = id;
     this.preferredVariantId = id;
     this.product.set(null);
@@ -343,6 +388,10 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     this.variantStockAlertLoading.set(false);
     this.variantStockAlertPending.set(false);
     this.variantStockAlertError.set(null);
+    this.variantPriceDropAlertActive.set(false);
+    this.variantPriceDropAlertLoading.set(false);
+    this.variantPriceDropAlertPending.set(false);
+    this.variantPriceDropAlertError.set(null);
     this.variantsError.set(null);
     this.variantsLoading.set(false);
     this.reviewPage.set(null);
@@ -472,6 +521,7 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
         this.selectedVariant.set(variants.find((variant) => variant.id === selectedId) ?? variants[0] ?? null);
         this.variantsLoading.set(false);
         this.loadVariantStockAlert();
+        this.loadVariantPriceDropAlert();
       },
       error: () => {
         this.variantsLoading.set(false);
@@ -484,6 +534,55 @@ export class ProductDetailComponent implements OnInit, OnDestroy {
     const id = Number((event.target as HTMLSelectElement).value);
     this.selectedVariant.set(this.variants().find((variant) => variant.id === id) ?? null);
     this.loadVariantStockAlert();
+    this.loadVariantPriceDropAlert();
+  }
+
+  loadVariantPriceDropAlert(): void {
+    this.variantPriceDropAlertSubscription?.unsubscribe();
+    this.variantPriceDropAlertActive.set(false);
+    this.variantPriceDropAlertError.set(null);
+    const rootId = this.product()?.id;
+    const selected = this.selectedVariant();
+    if (!this.auth.isAuthenticated() || rootId === undefined || !selected?.parentProductId) {
+      this.variantPriceDropAlertLoading.set(false);
+      return;
+    }
+
+    this.variantPriceDropAlertLoading.set(true);
+    this.variantPriceDropAlertSubscription = this.wishlist
+      .getVariantPriceDropAlert(rootId, selected.id)
+      .subscribe({
+        next: (status) => {
+          this.variantPriceDropAlertActive.set(status.notifyOnPriceDrop);
+          this.variantPriceDropAlertLoading.set(false);
+        },
+        error: () => {
+          this.variantPriceDropAlertError.set('Could not load this option\'s price-alert status.');
+          this.variantPriceDropAlertLoading.set(false);
+        },
+      });
+  }
+
+  toggleVariantPriceDropAlert(productId: number, variantId: number): void {
+    this.variantPriceDropAlertPending.set(true);
+    this.variantPriceDropAlertError.set(null);
+    this.variantPriceDropAlertUpdateSubscription?.unsubscribe();
+    this.variantPriceDropAlertUpdateSubscription = this.wishlist
+      .setVariantPriceDropAlert(productId, variantId, !this.variantPriceDropAlertActive())
+      .subscribe({
+        next: (status) => {
+          if (this.selectedVariant()?.id === variantId) {
+            this.variantPriceDropAlertActive.set(status.notifyOnPriceDrop);
+          }
+          this.variantPriceDropAlertPending.set(false);
+        },
+        error: () => {
+          if (this.selectedVariant()?.id === variantId) {
+            this.variantPriceDropAlertError.set('Could not update this option\'s price alert.');
+          }
+          this.variantPriceDropAlertPending.set(false);
+        },
+      });
   }
 
   loadVariantStockAlert(): void {

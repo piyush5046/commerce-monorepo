@@ -1,8 +1,9 @@
 package com.example.commerce.controller;
 
-import com.example.commerce.dto.StockAlertRequestDTO;
-import com.example.commerce.dto.VariantStockAlertStatusDTO;
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
+import com.example.commerce.dto.StockAlertRequestDTO;
+import com.example.commerce.dto.VariantPriceDropAlertStatusDTO;
+import com.example.commerce.dto.VariantStockAlertStatusDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
 import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
 import com.example.commerce.dto.WishlistGiftCategoryRequestDTO;
@@ -260,6 +261,27 @@ public class WishlistController {
         Authentication auth
     ) {
         return wishlistService.setVariantStockAlert(auth, productId, variantId, request);
+    }
+
+    @GetMapping("/{productId}/variants/{variantId}/price-drop-alert")
+    public ResponseEntity<VariantPriceDropAlertStatusDTO> getVariantPriceDropAlert(
+        @PathVariable Long productId,
+        @PathVariable Long variantId,
+        Authentication auth
+    ) {
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(wishlistService.getVariantPriceDropAlert(auth, productId, variantId));
+    }
+
+    @PutMapping("/{productId}/variants/{variantId}/price-drop-alert")
+    public VariantPriceDropAlertStatusDTO setVariantPriceDropAlert(
+        @PathVariable Long productId,
+        @PathVariable Long variantId,
+        @Valid @RequestBody PriceDropAlertRequestDTO request,
+        Authentication auth
+    ) {
+        return wishlistService.setVariantPriceDropAlert(auth, productId, variantId, request);
     }
 
     @PutMapping("/{productId}/price-drop-alert")
