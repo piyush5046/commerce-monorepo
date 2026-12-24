@@ -20,6 +20,7 @@ import com.example.commerce.dto.ProductVariantRequestDTO;
 import com.example.commerce.dto.RegisterRequestDTO;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.PriceDropAlertSubscription;
+import com.example.commerce.entity.Role;
 import com.example.commerce.entity.User;
 import com.example.commerce.entity.WishlistGiftReservation;
 import com.example.commerce.entity.WishlistShareLink;
@@ -30,8 +31,11 @@ import com.example.commerce.repository.UserRepository;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import com.example.commerce.security.JwtService;
+import com.example.commerce.service.GiftReservationExpirationScheduler;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -64,6 +68,7 @@ class WishlistIntegrationTest {
     @Autowired private WishlistShareLinkRepository wishlistShareLinkRepository;
     @Autowired private WishlistGiftReservationRepository wishlistGiftReservationRepository;
     @Autowired private NotificationOutboxRepository outboxRepository;
+    @Autowired private GiftReservationExpirationScheduler giftReservationExpirationScheduler;
 
     @Test
     void shouldManageWishlistAndNotifyOnAdminRestockOnlyOncePerSubscription() throws Exception {
@@ -562,6 +567,102 @@ class WishlistIntegrationTest {
     }
 
     @Test
+    void adminsConfigureHoldDurationAndExpiredReservationsReturnToAvailability() throws Exception {
+        AuthResponseDTO customer = registerCustomer();
+        String customerToken = bearer(customer.token());
+        mockMvc.perform(get("/api/admin/gift-registry/settings"))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/gift-registry/settings").header("Authorization", customerToken))
+            .andExpect(status().isForbidden());
+
+        String adminToken = bearer(createAdminToken());
+        mockMvc.perform(get("/api/admin/gift-registry/settings").header("Authorization", adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.reservationHoldHours").value(24));
+        mockMvc.perform(put("/api/admin/gift-registry/settings")
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reservationHoldHours\":0}"))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/admin/gift-registry/settings")
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reservationHoldHours\":1}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.reservationHoldHours").value(1));
+        mockMvc.perform(put("/api/admin/gift-registry/settings")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reservationHoldHours\":2}"))
+            .andExpect(status().isForbidden());
+
+        ProductResponseDTO product = createProduct(4);
+        mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"desiredQuantity\":2}"))
+            .andExpect(status().isOk());
+        MvcResult shareResult = mockMvc.perform(post("/api/wishlist/share")
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String shareToken = objectMapper.readTree(shareResult.getResponse().getContentAsString())
+            .get("token").asText();
+        MvcResult reservationResult = mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":1}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String reservationToken = objectMapper.readTree(
+            reservationResult.getResponse().getContentAsString()
+        ).get("token").asText();
+        WishlistGiftReservation reservation = wishlistGiftReservationRepository
+            .findAllByUserIdAndProductId(userId(customer), product.id()).get(0);
+        assertThat(reservation.getExpiresAt())
+            .isAfter(Instant.now().plus(Duration.ofMinutes(59)))
+            .isBefore(Instant.now().plus(Duration.ofMinutes(61)));
+
+        reservation.setExpiresAt(Instant.now().minusSeconds(1));
+        wishlistGiftReservationRepository.saveAndFlush(reservation);
+        mockMvc.perform(get("/api/shared-wishlists/{token}", shareToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
+            .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(2));
+        giftReservationExpirationScheduler.expireReservations();
+        assertThat(wishlistGiftReservationRepository.findAllByUserIdAndProductId(
+            userId(customer),
+            product.id()
+        ).get(0).isActive()).isFalse();
+
+        CreateOrderRequestDTO expiredClaimOrder = new CreateOrderRequestDTO(
+            List.of(new OrderItemRequestDTO(product.id(), 1)),
+            createAddress(customer),
+            null,
+            null,
+            null,
+            null,
+            List.of(reservationToken)
+        );
+        mockMvc.perform(post("/api/orders")
+                .header("Authorization", customerToken)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(expiredClaimOrder)))
+            .andExpect(status().isConflict());
+        mockMvc.perform(post(
+                "/api/shared-wishlists/{token}/products/{productId}/reservation",
+                shareToken,
+                product.id()
+            ).contentType("application/json").content("{\"quantity\":2}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quantity").value(2));
+    }
+
+    @Test
     void giftReservationsAttachToOrdersAndReleaseWhenTheOrderIsCancelled() throws Exception {
         AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = createProduct(4);
@@ -737,6 +838,14 @@ class WishlistIntegrationTest {
 
     private long userId(AuthResponseDTO customer) {
         return userRepository.findByEmailIgnoreCase(customer.email()).orElseThrow().getId();
+    }
+
+    private String createAdminToken() {
+        User admin = new User();
+        admin.setEmail("wishlist-admin-" + UUID.randomUUID() + "@example.com");
+        admin.setPasswordHash("unused-test-password-hash");
+        admin.setRole(Role.ADMIN);
+        return jwtService.generateToken(userRepository.saveAndFlush(admin));
     }
 
     private String alertKey(StockAlertSubscription subscription) {

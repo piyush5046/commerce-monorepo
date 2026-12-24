@@ -2,10 +2,12 @@ package com.example.commerce.repository;
 
 import com.example.commerce.entity.WishlistGiftReservation;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -39,7 +41,10 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
           sum(case when reservation.purchased = false then reservation.quantity else 0 end),
           sum(case when reservation.purchased = true then reservation.quantity else 0 end)
         from WishlistGiftReservation reservation
-        where reservation.shareLink.id = :shareLinkId and reservation.active = true
+        where reservation.shareLink.id = :shareLinkId
+          and reservation.active = true
+          and (reservation.orderId is not null or reservation.purchased = true
+            or reservation.expiresAt > CURRENT_TIMESTAMP)
         group by reservation.wishlistItem.id
         """)
     List<Object[]> findActiveQuantitiesByShareLinkId(@Param("shareLinkId") Long shareLinkId);
@@ -49,7 +54,10 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
           sum(case when reservation.purchased = false then reservation.quantity else 0 end),
           sum(case when reservation.purchased = true then reservation.quantity else 0 end)
         from WishlistGiftReservation reservation
-        where reservation.shareLink.user.id = :userId and reservation.active = true
+        where reservation.shareLink.user.id = :userId
+          and reservation.active = true
+          and (reservation.orderId is not null or reservation.purchased = true
+            or reservation.expiresAt > CURRENT_TIMESTAMP)
         group by reservation.wishlistItem.product.id
         """)
     List<Object[]> findActiveQuantitiesByUserId(@Param("userId") Long userId);
@@ -60,6 +68,8 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         where reservation.shareLink.user.id = :userId
           and reservation.wishlistItem.product.id = :productId
           and reservation.active = true
+          and (reservation.orderId is not null or reservation.purchased = true
+            or reservation.expiresAt > CURRENT_TIMESTAMP)
           and reservation.purchased = false
         """)
     Long sumActiveQuantityByUserIdAndProductId(
@@ -86,6 +96,7 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
         where reservation.shareLink.user.id = :userId
           and reservation.active = true
           and reservation.purchased = false
+          and (reservation.orderId is not null or reservation.expiresAt > CURRENT_TIMESTAMP)
         """)
     Long sumReservedQuantityByUserId(@Param("userId") Long userId);
 
@@ -113,5 +124,33 @@ public interface WishlistGiftReservationRepository extends JpaRepository<Wishlis
     List<WishlistGiftReservation> findAllByUserIdAndProductId(
         @Param("userId") Long userId,
         @Param("productId") Long productId
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        update WishlistGiftReservation reservation
+        set reservation.active = false
+        where reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = false
+          and reservation.expiresAt <= :now
+        """)
+    int expireUnorderedReservations(@Param("now") Instant now);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+        update WishlistGiftReservation reservation
+        set reservation.active = false
+        where reservation.shareLink.user.id = :userId
+          and reservation.wishlistItem.product.id = :productId
+          and reservation.active = true
+          and reservation.orderId is null
+          and reservation.purchased = false
+          and reservation.expiresAt <= :now
+        """)
+    int expireUnorderedReservationsForProduct(
+        @Param("userId") Long userId,
+        @Param("productId") Long productId,
+        @Param("now") Instant now
     );
 }

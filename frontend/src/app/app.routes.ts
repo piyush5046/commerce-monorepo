@@ -28,6 +28,7 @@ import { ClaimGuestOrderComponent } from './orders/claim-guest-order.component';
 import { AdminShipmentExceptionsComponent } from './orders/admin-shipment-exceptions.component';
 import { AdminReturnsComponent } from './orders/admin-returns.component';
 import { OrderTrackingComponent } from './orders/order-tracking.component';
+import { AdminGiftRegistrySettingsComponent } from './orders/admin-gift-registry-settings.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -57,5 +58,6 @@ export const routes: Routes = [
   { path: 'admin/sales', component: AdminSalesComponent, canActivate: [adminGuard] },
   { path: 'admin/notifications', component: AdminNotificationsComponent, canActivate: [adminGuard] },
   { path: 'admin/shipment-exceptions', component: AdminShipmentExceptionsComponent, canActivate: [adminGuard] },
+  { path: 'admin/gift-registry', component: AdminGiftRegistrySettingsComponent, canActivate: [adminGuard] },
   { path: '**', redirectTo: '' },
 ];

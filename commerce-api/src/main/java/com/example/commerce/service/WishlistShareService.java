@@ -20,6 +20,7 @@ import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.WishlistItemRepository;
 import com.example.commerce.repository.WishlistShareLinkRepository;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -42,19 +43,22 @@ public class WishlistShareService {
     private final WishlistGiftReservationRepository giftReservationRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final GiftRegistrySettingsService giftRegistrySettings;
 
     public WishlistShareService(
         WishlistShareLinkRepository shareRepository,
         WishlistItemRepository wishlistRepository,
         WishlistGiftReservationRepository giftReservationRepository,
         ProductRepository productRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        GiftRegistrySettingsService giftRegistrySettings
     ) {
         this.shareRepository = shareRepository;
         this.wishlistRepository = wishlistRepository;
         this.giftReservationRepository = giftReservationRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
+        this.giftRegistrySettings = giftRegistrySettings;
     }
 
     @Transactional
@@ -205,6 +209,12 @@ public class WishlistShareService {
         if (requestedQuantity < 1) {
             throw new IllegalArgumentException("Gift reservation quantity must be at least one.");
         }
+        Instant now = Instant.now();
+        giftReservationRepository.expireUnorderedReservationsForProduct(
+            link.getUser().getId(),
+            productId,
+            now
+        );
         int reservedQuantity = Math.toIntExact(
             giftReservationRepository.sumActiveQuantityByUserIdAndProductId(
                 link.getUser().getId(),
@@ -231,6 +241,7 @@ public class WishlistShareService {
         String reservationToken = newReservationToken();
         reservation.setTokenHash(GuestOrderService.hash(reservationToken));
         reservation.setQuantity(requestedQuantity);
+        reservation.setExpiresAt(now.plus(giftRegistrySettings.reservationHoldDuration()));
         reservation.setActive(true);
         giftReservationRepository.save(reservation);
         return new WishlistGiftReservationTokenDTO(reservationToken, requestedQuantity);
@@ -246,6 +257,11 @@ public class WishlistShareService {
                 HttpStatus.CONFLICT,
                 "A gift reservation in checkout or already purchased cannot be canceled."
             );
+        }
+        if (reservation.isExpiredUnorderedAt(Instant.now())) {
+            reservation.setActive(false);
+            giftReservationRepository.save(reservation);
+            return;
         }
         reservation.setActive(false);
         giftReservationRepository.save(reservation);

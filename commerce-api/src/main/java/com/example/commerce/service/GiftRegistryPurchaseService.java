@@ -6,6 +6,7 @@ import com.example.commerce.entity.User;
 import com.example.commerce.entity.WishlistGiftReservation;
 import com.example.commerce.repository.WishlistGiftReservationRepository;
 import com.example.commerce.repository.WishlistItemRepository;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -69,6 +70,12 @@ public class GiftRegistryPurchaseService {
                 throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "A gift reservation is already attached to an order."
+                );
+            }
+            if (claim.isExpiredUnorderedAt(Instant.now())) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "A gift reservation has expired."
                 );
             }
             Long familyId = claim.getWishlistItem().getProduct().getId();
