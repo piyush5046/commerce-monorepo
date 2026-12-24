@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
+import com.example.commerce.dto.WishlistGiftNoteRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.dto.WishlistPriorityRequestDTO;
 import com.example.commerce.entity.Product;
@@ -196,6 +197,32 @@ public class WishlistService {
                 "Wishlist item not found for product id: " + productId
             ));
         item.setPriority(request.priority());
+        wishlistRepository.save(item);
+        boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
+            .map(StockAlertSubscription::isActive)
+            .orElse(false);
+        return toResponse(
+            item,
+            notifyStock,
+            priceDropAlertService.isActive(user.getId(), productId),
+            giftReservedQuantity(user.getId(), productId)
+        );
+    }
+
+    @Transactional
+    public WishlistItemResponseDTO setGiftNote(
+        Authentication auth,
+        Long productId,
+        WishlistGiftNoteRequestDTO request
+    ) {
+        User user = resolveUser(auth);
+        WishlistItem item = wishlistRepository
+            .findByUserIdAndProductIdForUpdate(user.getId(), productId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Wishlist item not found for product id: " + productId
+            ));
+        String giftNote = request.giftNote();
+        item.setGiftNote(giftNote == null || giftNote.isBlank() ? null : giftNote.strip());
         wishlistRepository.save(item);
         boolean notifyStock = alertRepository.findByUserIdAndProductId(user.getId(), productId)
             .map(StockAlertSubscription::isActive)

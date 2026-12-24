@@ -108,6 +108,27 @@ import { WishlistService } from '../services/wishlist.service';
                   </select>
                 </label>
                 <small>Guests can see this priority on your shared registry.</small>
+                <label>
+                  Gift preference for guests
+                  <textarea
+                    #giftNote
+                    maxlength="500"
+                    [value]="item.giftNote ?? ''"
+                    [attr.aria-label]="'Gift preference for ' + item.name"
+                  ></textarea>
+                </label>
+                <small>Optional details like color or size appear on your shared registry.</small>
+                <button
+                  type="button"
+                  [disabled]="pendingProductId() === item.productId"
+                  (click)="setGiftNote(item.productId, giftNote.value)"
+                >
+                  {{
+                    pendingProductId() === item.productId
+                      ? 'Saving...'
+                      : 'Save gift preference'
+                  }}
+                </button>
                 Reserved {{ item.giftReservedQuantity }} · Purchased {{ item.giftPurchasedQuantity }}
                 of {{ item.giftDesiredQuantity }}
                 <label>
@@ -342,6 +363,14 @@ export class WishlistComponent {
     if (value !== 'HIGH' && value !== 'NORMAL' && value !== 'LOW') return;
     this.pendingProductId.set(productId);
     this.wishlist.setPriority(productId, value).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
+    });
+  }
+
+  setGiftNote(productId: number, giftNote: string): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.setGiftNote(productId, giftNote).subscribe({
       next: () => this.pendingProductId.set(null),
       error: () => this.pendingProductId.set(null),
     });

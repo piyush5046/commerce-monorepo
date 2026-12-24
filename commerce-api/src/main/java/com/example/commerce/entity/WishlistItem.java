@@ -44,6 +44,9 @@ public class WishlistItem {
     @Column(name = "gift_priority", nullable = false, length = 16)
     private WishlistPriority priority = WishlistPriority.NORMAL;
 
+    @Column(name = "gift_note", length = 500)
+    private String giftNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -63,5 +66,7 @@ public class WishlistItem {
     }
     public WishlistPriority getPriority() { return priority; }
     public void setPriority(WishlistPriority priority) { this.priority = priority; }
+    public String getGiftNote() { return giftNote; }
+    public void setGiftNote(String giftNote) { this.giftNote = giftNote; }
     public Instant getCreatedAt() { return createdAt; }
 }

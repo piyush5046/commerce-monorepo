@@ -144,6 +144,23 @@ export class WishlistService {
       );
   }
 
+  setGiftNote(productId: number, giftNote: string): Observable<WishlistItem> {
+      const session = this.currentSessionKey();
+      if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+      this.stopLoad();
+      this.errorMessage.set(null);
+      return this.http
+        .put<WishlistItem>(`${this.apiUrl}/${productId}/gift-note`, { giftNote })
+        .pipe(
+          tap((item) => {
+            if (this.activeSession === session) this.upsert(item);
+          }),
+          catchError((error: unknown) =>
+            this.fail(error, 'Could not save the gift preference.'),
+          ),
+        );
+  }
+
   setStockAlert(productId: number, notifyWhenAvailable: boolean): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));

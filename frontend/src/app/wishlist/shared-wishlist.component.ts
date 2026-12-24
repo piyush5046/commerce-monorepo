@@ -86,6 +86,9 @@ const RESERVATION_STORAGE_KEY = 'commerce_gift_reservation_v1_';
                 Priority: {{ priorityLabel(item.priority) }}
               </strong>
             </p>
+            @if (item.giftNote) {
+              <p style="white-space: pre-wrap;"><strong>Gift preference:</strong> {{ item.giftNote }}</p>
+            }
             <p>{{ item.price | money }}</p>
             <p>{{ item.totalStock > 0 ? 'In stock (' + item.totalStock + ')' : 'Out of stock' }}</p>
             <p>
