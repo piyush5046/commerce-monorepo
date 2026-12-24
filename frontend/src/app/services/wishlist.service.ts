@@ -6,6 +6,7 @@ import { AuthService } from '../auth/auth.service';
 import {
   SharedWishlistResponse,
   WishlistItem,
+  WishlistGiftPurchaseToken,
   WishlistGiftReservationStatus,
   WishlistGiftReservationToken,
   WishlistPriority,
@@ -317,6 +318,24 @@ export class WishlistService {
       `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`
         + `/products/${productId}/reservation`,
       { quantity },
+    );
+  }
+
+  markGiftPurchasedElsewhere(
+    token: string,
+    productId: number,
+    quantity = 1,
+  ): Observable<WishlistGiftPurchaseToken> {
+    return this.http.post<WishlistGiftPurchaseToken>(
+      `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`
+        + `/products/${productId}/purchased-elsewhere`,
+      { quantity },
+    );
+  }
+
+  cancelGiftPurchasedElsewhere(token: string): Observable<void> {
+    return this.http.delete<void>(
+      `${environment.apiBaseUrl}/shared-wishlists/purchased-elsewhere/${encodeURIComponent(token)}`,
     );
   }
 

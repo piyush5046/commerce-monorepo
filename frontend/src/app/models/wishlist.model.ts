@@ -39,6 +39,11 @@ export interface WishlistGiftReservationToken {
   expiresAt: string | null;
 }
 
+export interface WishlistGiftPurchaseToken {
+  token: string;
+  quantity: number;
+}
+
 export interface WishlistGiftReservationStatus {
   expiresAt: string;
   available: boolean;

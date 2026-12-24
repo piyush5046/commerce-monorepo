@@ -1,6 +1,7 @@
 package com.example.commerce.controller;
 
 import com.example.commerce.dto.SharedWishlistResponseDTO;
+import com.example.commerce.dto.WishlistGiftPurchaseTokenDTO;
 import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
 import com.example.commerce.dto.WishlistGiftReservationStatusDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
@@ -44,6 +45,23 @@ public class SharedWishlistController {
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
             .body(shareService.reserveGift(token, productId, request));
+    }
+
+    @PostMapping("/{token}/products/{productId}/purchased-elsewhere")
+    public ResponseEntity<WishlistGiftPurchaseTokenDTO> markGiftPurchasedElsewhere(
+        @PathVariable String token,
+        @PathVariable Long productId,
+        @Valid @RequestBody(required = false) WishlistGiftReservationRequestDTO request
+    ) {
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(shareService.markGiftPurchasedElsewhere(token, productId, request));
+    }
+
+    @DeleteMapping("/purchased-elsewhere/{purchaseToken}")
+    public ResponseEntity<Void> cancelGiftPurchasedElsewhere(@PathVariable String purchaseToken) {
+        shareService.cancelGiftPurchasedElsewhere(purchaseToken);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/reservations/{reservationToken}")

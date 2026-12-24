@@ -10,6 +10,8 @@ import { WishlistService } from '../services/wishlist.service';
 import { SharedWishlistComponent } from './shared-wishlist.component';
 
 const RESERVATION_KEY = 'commerce_gift_reservation_v1_shared-token_12_claim-token';
+const PURCHASED_ELSEWHERE_KEY =
+  'commerce_gift_purchased_elsewhere_v1_shared-token_13_purchase-token';
 
 describe('SharedWishlistComponent reservation expiry', () => {
   beforeEach(() => sessionStorage.clear());
@@ -163,6 +165,35 @@ describe('SharedWishlistComponent reservation expiry', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Buyer:');
     fixture.destroy();
   });
+
+  it('lets guests report and undo a purchase made elsewhere', () => {
+    const fixture = createFixture();
+    const wishlist = TestBed.inject(WishlistService);
+    fixture.detectChanges();
+
+    const markButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) =>
+        button.textContent?.includes('Mark as purchased elsewhere'));
+    markButton?.click();
+    fixture.detectChanges();
+
+    expect(wishlist.markGiftPurchasedElsewhere).toHaveBeenCalledWith('shared-token', 13, 1);
+    expect(fixture.componentInstance.purchasedElsewhereClaims()[13]).toEqual([
+      { token: 'purchase-token', quantity: 1 },
+    ]);
+    expect(sessionStorage.getItem(PURCHASED_ELSEWHERE_KEY)).toBe('1');
+
+    const undoButton = [...fixture.nativeElement.querySelectorAll('button')]
+      .find((button: HTMLButtonElement) =>
+        button.textContent?.includes('Undo purchased-elsewhere report'));
+    undoButton?.click();
+    fixture.detectChanges();
+
+    expect(wishlist.cancelGiftPurchasedElsewhere).toHaveBeenCalledWith('purchase-token');
+    expect(fixture.componentInstance.purchasedElsewhereClaims()[13]).toBeUndefined();
+    expect(sessionStorage.getItem(PURCHASED_ELSEWHERE_KEY)).toBeNull();
+    fixture.destroy();
+  });
 });
 
 function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) {
@@ -240,6 +271,8 @@ function createFixture(expiresAt = new Date(Date.now() + 60_000).toISOString()) 
         useValue: {
           getSharedWishlist: vi.fn(() => of(response)),
           getGiftReservationStatus: vi.fn(() => of({ expiresAt, available: true, expired: false })),
+          markGiftPurchasedElsewhere: vi.fn(() => of({ token: 'purchase-token', quantity: 1 })),
+          cancelGiftPurchasedElsewhere: vi.fn(() => of(undefined)),
         },
       },
       {
