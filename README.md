@@ -74,7 +74,7 @@ Signed-in customers can save products to `/wishlist` and request a one-shot back
 
 Customers can also opt in to a one-shot email when a wishlisted product's default price drops below the price recorded at opt-in. The alert follows the product's default price, not individual variants; price increases do not trigger it. After an alert is queued or cancelled, customers can re-arm it to capture the current default price as a new baseline. Notifications use the transactional outbox and the existing email configuration.
 
-Customers can generate a read-only wishlist link to share current product details and prices. Each account has one active link; creating a replacement invalidates the previous link, and the customer can revoke it at any time. The link uses a random bearer token stored only as a hash, and the shared view does not reveal the owner's account information. Visitors can add an available default product to their cart or open the product page to choose an option.
+Customers can generate a read-only wishlist link to share current product details and prices. Each account has one active link; creating a replacement invalidates the previous link, and the customer can revoke it at any time. The link uses a random bearer token stored only as a hash, and the shared view does not reveal the owner's account information. Visitors can add an available default product to their cart or open the product page to choose an option. Visitors may also reserve one gift per wishlist item; everyone sees only whether it is reserved, not who reserved it. Reserving does not change inventory, and the visitor can cancel with a private one-time token. Wishlist owners can clear a reservation from their wishlist.
 
 ## Customer email notifications
 

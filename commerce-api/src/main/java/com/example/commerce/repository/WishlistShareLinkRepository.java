@@ -17,4 +17,11 @@ public interface WishlistShareLinkRepository extends JpaRepository<WishlistShare
     Optional<WishlistShareLink> findByUserIdForUpdate(@Param("userId") Long userId);
 
     Optional<WishlistShareLink> findByTokenHashAndActiveTrue(String tokenHash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select link from WishlistShareLink link
+        where link.tokenHash = :tokenHash and link.active = true
+        """)
+    Optional<WishlistShareLink> findActiveByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 }

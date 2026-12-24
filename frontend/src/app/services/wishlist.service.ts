@@ -6,6 +6,7 @@ import { AuthService } from '../auth/auth.service';
 import {
   SharedWishlistResponse,
   WishlistItem,
+  WishlistGiftReservationToken,
   WishlistShareStatus,
   WishlistShareToken,
 } from '../models/wishlist.model';
@@ -86,6 +87,23 @@ export class WishlistService {
     );
   }
 
+  clearGiftReservation(productId: number): Observable<WishlistItem> {
+    const session = this.currentSessionKey();
+    if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
+    this.stopLoad();
+    this.errorMessage.set(null);
+    return this.http
+      .delete<WishlistItem>(`${this.apiUrl}/${productId}/gift-reservation`)
+      .pipe(
+        tap((item) => {
+          if (this.activeSession === session) this.upsert(item);
+        }),
+        catchError((error: unknown) =>
+          this.fail(error, 'Could not clear this gift reservation.'),
+        ),
+      );
+  }
+
   setStockAlert(productId: number, notifyWhenAvailable: boolean): Observable<WishlistItem> {
     const session = this.currentSessionKey();
     if (!session) return throwError(() => new Error('Sign in to manage your wishlist.'));
@@ -152,6 +170,20 @@ export class WishlistService {
   getSharedWishlist(token: string): Observable<SharedWishlistResponse> {
     return this.http.get<SharedWishlistResponse>(
       `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`,
+    );
+  }
+
+  reserveGift(token: string, productId: number): Observable<WishlistGiftReservationToken> {
+    return this.http.post<WishlistGiftReservationToken>(
+      `${environment.apiBaseUrl}/shared-wishlists/${encodeURIComponent(token)}`
+        + `/products/${productId}/reservation`,
+      {},
+    );
+  }
+
+  cancelGiftReservation(token: string): Observable<void> {
+    return this.http.delete<void>(
+      `${environment.apiBaseUrl}/shared-wishlists/reservations/${encodeURIComponent(token)}`,
     );
   }
 

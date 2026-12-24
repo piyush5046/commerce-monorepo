@@ -23,6 +23,7 @@ import { WishlistService } from '../services/wishlist.service';
             <th>Availability</th>
             <th>Back-in-stock alert</th>
             <th>Price-drop alert</th>
+            <th>Gift registry</th>
             <th></th>
           </tr>
         </thead>
@@ -74,6 +75,20 @@ import { WishlistService } from '../services/wishlist.service';
                 <small>Tracks the default price. Re-arming uses the current price.</small>
               </td>
               <td>
+                @if (item.giftReserved) {
+                  Reserved
+                  <button
+                    type="button"
+                    [disabled]="pendingProductId() === item.productId"
+                    (click)="clearGiftReservation(item.productId)"
+                  >
+                    Clear reservation
+                  </button>
+                } @else {
+                  Not reserved
+                }
+              </td>
+              <td>
                 <button
                   type="button"
                   [disabled]="pendingProductId() === item.productId"
@@ -85,7 +100,7 @@ import { WishlistService } from '../services/wishlist.service';
             </tr>
           } @empty {
             <tr>
-              <td colspan="6">Your wishlist is empty. <a routerLink="/">Browse products</a></td>
+              <td colspan="7">Your wishlist is empty. <a routerLink="/">Browse products</a></td>
             </tr>
           }
         </tbody>
@@ -178,6 +193,14 @@ export class WishlistComponent {
         this.sharePending.set(false);
       },
       error: () => this.sharePending.set(false),
+    });
+  }
+
+  clearGiftReservation(productId: number): void {
+    this.pendingProductId.set(productId);
+    this.wishlist.clearGiftReservation(productId).subscribe({
+      next: () => this.pendingProductId.set(null),
+      error: () => this.pendingProductId.set(null),
     });
   }
 }

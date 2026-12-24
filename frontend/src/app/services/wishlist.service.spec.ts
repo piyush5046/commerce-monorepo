@@ -43,6 +43,7 @@ describe('WishlistService', () => {
       stockQuantity: 0,
       notifyWhenAvailable: false,
       notifyOnPriceDrop: false,
+      giftReserved: false,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(savedName).toBe('Restock item');
@@ -60,6 +61,7 @@ describe('WishlistService', () => {
       stockQuantity: 0,
       notifyWhenAvailable: true,
       notifyOnPriceDrop: false,
+      giftReserved: false,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isSubscribed(12)).toBe(true);
@@ -76,6 +78,7 @@ describe('WishlistService', () => {
       stockQuantity: 0,
       notifyWhenAvailable: true,
       notifyOnPriceDrop: true,
+      giftReserved: false,
       addedAt: '2026-12-21T00:00:00Z',
     });
     expect(wishlist.isPriceDropSubscribed(12)).toBe(true);
@@ -104,9 +107,40 @@ describe('WishlistService', () => {
         totalStock: 0,
         hasVariants: false,
         imageUrl: null,
+        giftReserved: false,
       }],
     });
     expect(sharedItemName).toBe('Restock item');
+
+    let reservationToken = '';
+    wishlist.reserveGift(shareToken, 12).subscribe((response) => (reservationToken = response.token));
+    http.expectOne({
+      method: 'POST',
+      url: `${environment.apiBaseUrl}/shared-wishlists/share-token/products/12/reservation`,
+    }).flush({ token: 'reservation-token' });
+    expect(reservationToken).toBe('reservation-token');
+
+    wishlist.cancelGiftReservation(reservationToken).subscribe();
+    http.expectOne({
+      method: 'DELETE',
+      url: `${environment.apiBaseUrl}/shared-wishlists/reservations/reservation-token`,
+    }).flush(null);
+
+    wishlist.clearGiftReservation(12).subscribe();
+    http.expectOne({
+      method: 'DELETE',
+      url: `${environment.apiBaseUrl}/wishlist/12/gift-reservation`,
+    }).flush({
+      productId: 12,
+      sku: 'RESTOCK-12',
+      name: 'Restock item',
+      price: 25,
+      stockQuantity: 0,
+      notifyWhenAvailable: false,
+      notifyOnPriceDrop: false,
+      giftReserved: false,
+      addedAt: '2026-12-21T00:00:00Z',
+    });
 
     wishlist.revokeShareLink().subscribe();
     http.expectOne({
