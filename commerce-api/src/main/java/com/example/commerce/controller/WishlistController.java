@@ -3,6 +3,7 @@ package com.example.commerce.controller;
 import com.example.commerce.dto.StockAlertRequestDTO;
 import com.example.commerce.dto.PriceDropAlertRequestDTO;
 import com.example.commerce.dto.WishlistGiftQuantityRequestDTO;
+import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
 import com.example.commerce.dto.WishlistItemResponseDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
@@ -90,6 +91,14 @@ public class WishlistController {
     @GetMapping("/share")
     public WishlistShareStatusDTO getShareStatus(Authentication auth) {
         return shareService.getShareStatus(auth);
+    }
+
+    @PutMapping("/share/event")
+    public WishlistShareStatusDTO updateGiftRegistryEvent(
+        @Valid @RequestBody WishlistGiftRegistryEventRequestDTO request,
+        Authentication auth
+    ) {
+        return shareService.updateGiftRegistryEvent(auth, request);
     }
 
     @PostMapping("/share")

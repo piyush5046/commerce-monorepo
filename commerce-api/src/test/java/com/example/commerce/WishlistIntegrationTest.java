@@ -311,6 +311,15 @@ class WishlistIntegrationTest {
         AuthResponseDTO customer = registerCustomer();
         ProductResponseDTO product = createProduct(3);
         String customerToken = bearer(customer.token());
+        mockMvc.perform(put("/api/wishlist/share/event")
+                .header("Authorization", customerToken)
+                .contentType("application/json")
+                .content("""
+                    {"eventName":"Wedding","eventDate":"2027-06-05","eventNote":"Please celebrate with us."}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.active").value(false))
+            .andExpect(jsonPath("$.eventName").value("Wedding"));
         mockMvc.perform(post("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
             .andExpect(status().isOk());
 
@@ -328,7 +337,10 @@ class WishlistIntegrationTest {
 
         mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.active").value(true));
+            .andExpect(jsonPath("$.active").value(true))
+            .andExpect(jsonPath("$.eventName").value("Wedding"))
+            .andExpect(jsonPath("$.eventDate").value("2027-06-05"))
+            .andExpect(jsonPath("$.eventNote").value("Please celebrate with us."));
         mockMvc.perform(put("/api/wishlist/{id}/gift-quantity", product.id())
                 .header("Authorization", customerToken)
                 .contentType("application/json")
@@ -348,6 +360,9 @@ class WishlistIntegrationTest {
             .andExpect(jsonPath("$.items[0].giftDesiredQuantity").value(3))
             .andExpect(jsonPath("$.items[0].giftReservedQuantity").value(0))
             .andExpect(jsonPath("$.items[0].giftRemainingQuantity").value(3))
+            .andExpect(jsonPath("$.eventName").value("Wedding"))
+            .andExpect(jsonPath("$.eventDate").value("2027-06-05"))
+            .andExpect(jsonPath("$.eventNote").value("Please celebrate with us."))
             .andExpect(header().string("Cache-Control", containsString("no-store")));
 
         MvcResult reservationResult = mockMvc.perform(post(
@@ -411,7 +426,9 @@ class WishlistIntegrationTest {
         mockMvc.perform(get("/api/shared-wishlists/{token}", firstToken))
             .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
-            .andExpect(status().isOk());
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.eventName").value("Wedding"))
+            .andExpect(jsonPath("$.eventDate").value("2027-06-05"));
         mockMvc.perform(delete("/api/shared-wishlists/reservations/{token}", reservationToken))
             .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/shared-wishlists/{token}", replacementToken))
@@ -451,7 +468,10 @@ class WishlistIntegrationTest {
             .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/wishlist/share").header("Authorization", customerToken))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.active").value(false));
+            .andExpect(jsonPath("$.active").value(false))
+            .andExpect(jsonPath("$.eventName").value("Wedding"))
+            .andExpect(jsonPath("$.eventDate").value("2027-06-05"))
+            .andExpect(jsonPath("$.eventNote").value("Please celebrate with us."));
         mockMvc.perform(delete("/api/wishlist/{id}", product.id()).header("Authorization", customerToken))
             .andExpect(status().isNoContent());
         mockMvc.perform(post("/api/wishlist/share").header("Authorization", customerToken))

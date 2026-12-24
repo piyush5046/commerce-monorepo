@@ -4,6 +4,7 @@ import com.example.commerce.dto.SharedWishlistItemDTO;
 import com.example.commerce.dto.SharedWishlistResponseDTO;
 import com.example.commerce.dto.WishlistGiftReservationRequestDTO;
 import com.example.commerce.dto.WishlistGiftReservationTokenDTO;
+import com.example.commerce.dto.WishlistGiftRegistryEventRequestDTO;
 import com.example.commerce.dto.WishlistShareStatusDTO;
 import com.example.commerce.dto.WishlistShareTokenDTO;
 import com.example.commerce.entity.Product;
@@ -67,9 +68,7 @@ public class WishlistShareService {
             link = new WishlistShareLink();
             link.setUser(user);
         }
-        byte[] random = new byte[32];
-        SECURE_RANDOM.nextBytes(random);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        String token = newShareToken();
         link.setTokenHash(GuestOrderService.hash(token));
         link.setActive(true);
         shareRepository.save(link);
@@ -78,10 +77,28 @@ public class WishlistShareService {
 
     public WishlistShareStatusDTO getShareStatus(Authentication auth) {
         User user = resolveUser(auth);
-        boolean active = shareRepository.findByUserId(user.getId())
-            .map(WishlistShareLink::isActive)
-            .orElse(false);
-        return new WishlistShareStatusDTO(active);
+        return shareRepository.findByUserId(user.getId())
+            .map(this::toShareStatus)
+            .orElseGet(() -> new WishlistShareStatusDTO(false, null, null, null));
+    }
+
+    @Transactional
+    public WishlistShareStatusDTO updateGiftRegistryEvent(
+        Authentication auth,
+        WishlistGiftRegistryEventRequestDTO request
+    ) {
+        User user = resolveUserForUpdate(auth);
+        WishlistShareLink link = shareRepository.findByUserIdForUpdate(user.getId()).orElse(null);
+        if (link == null) {
+            link = new WishlistShareLink();
+            link.setUser(user);
+            link.setTokenHash(GuestOrderService.hash(newShareToken()));
+            link.setActive(false);
+        }
+        link.setEventName(normalizeOptionalText(request.eventName()));
+        link.setEventDate(request.eventDate());
+        link.setEventNote(normalizeOptionalText(request.eventNote()));
+        return toShareStatus(shareRepository.save(link));
     }
 
     @Transactional
@@ -99,7 +116,14 @@ public class WishlistShareService {
         List<WishlistItem> items = wishlistRepository.findAllByUserIdOrderByCreatedAtDesc(
             link.getUser().getId()
         );
-        if (items.isEmpty()) return new SharedWishlistResponseDTO(List.of());
+        if (items.isEmpty()) {
+            return new SharedWishlistResponseDTO(
+                List.of(),
+                link.getEventName(),
+                link.getEventDate(),
+                link.getEventNote()
+            );
+        }
         Map<Long, Integer> reservedQuantities = giftReservationRepository
             .findActiveQuantitiesByShareLinkId(link.getId()).stream()
             .collect(Collectors.toMap(
@@ -134,7 +158,7 @@ public class WishlistShareService {
                 reservedQuantity,
                 Math.max(0, desiredQuantity - reservedQuantity)
             );
-        }).toList());
+        }).toList(), link.getEventName(), link.getEventDate(), link.getEventNote());
     }
 
     @Transactional
@@ -191,6 +215,27 @@ public class WishlistShareService {
         byte[] random = new byte[32];
         SECURE_RANDOM.nextBytes(random);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+    }
+
+    private String newShareToken() {
+        byte[] random = new byte[32];
+        SECURE_RANDOM.nextBytes(random);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+    }
+
+    private WishlistShareStatusDTO toShareStatus(WishlistShareLink link) {
+        return new WishlistShareStatusDTO(
+            link.isActive(),
+            link.getEventName(),
+            link.getEventDate(),
+            link.getEventNote()
+        );
+    }
+
+    private String normalizeOptionalText(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private User resolveUser(Authentication auth) {
