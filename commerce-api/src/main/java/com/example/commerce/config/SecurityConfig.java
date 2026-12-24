@@ -42,7 +42,7 @@ public class SecurityConfig {
                     "/guest-orders", "/claim-guest-order",
                     "/addresses", "/orders", "/admin/orders",
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales",
-                    "/admin/notifications", "/admin/shipment-exceptions", "/wishlist"
+                    "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions", "/wishlist"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/products/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/orders/*/receipt").permitAll()
@@ -57,11 +57,13 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/orders/*/payments").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/products/*/reviews").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/products/*/questions").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/products/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/products/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasRole("ADMIN")
                 .requestMatchers("/api/reviews/**").hasRole("ADMIN")
+                .requestMatchers("/api/questions/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/coupons/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/inventory/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/sales/**").hasRole("ADMIN")

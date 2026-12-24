@@ -26,6 +26,7 @@ import { ProductComparisonService } from './catalog/product-comparison.service';
         <a routerLink="/admin/orders">Admin Orders</a>
         <a routerLink="/admin/returns">Returns Queue</a>
         <a routerLink="/admin/reviews">Admin Reviews</a>
+        <a routerLink="/admin/questions">Product Questions</a>
         <a routerLink="/admin/coupons">Admin Coupons</a>
         <a routerLink="/admin/inventory">Admin Inventory</a>
         <a routerLink="/admin/sales">Admin Sales</a>
