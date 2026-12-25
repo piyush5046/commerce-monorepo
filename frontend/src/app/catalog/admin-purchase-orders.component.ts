@@ -3,7 +3,7 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage } from '../models/product.model';
-import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderLine, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 
@@ -92,6 +92,9 @@ interface DraftLine {
     }
 
     <h3>Purchase orders</h3>
+    <button type="button" (click)="selectListFilter('all')" [attr.aria-pressed]="listFilter() === 'all'">All orders</button>
+    <button type="button" (click)="selectListFilter('overdue')" [attr.aria-pressed]="listFilter() === 'overdue'">Overdue queue</button>
+    @if (listFilter() === 'overdue') { <p>Open overdue orders, oldest expected arrival first (UTC).</p> }
     @if (listLoading()) {
       <p>Loading purchase orders...</p>
     } @else if (listError()) {
@@ -105,7 +108,7 @@ interface DraftLine {
               <td>{{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</td>
               <td>{{ order.createdAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td>
               <td><button type="button" (click)="open(order.id)" [disabled]="saving() || !!pending()">View</button></td></tr>
-          } @empty { <tr><td colspan="6">No purchase orders yet.</td></tr> }
+          } @empty { <tr><td colspan="6">{{ listFilter() === 'overdue' ? 'No overdue purchase orders.' : 'No purchase orders yet.' }}</td></tr> }
         </tbody>
       </table>
       <p>Page {{ page.totalPages ? page.page + 1 : 0 }} of {{ page.totalPages }}</p>
@@ -203,6 +206,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   readonly draft = signal<DraftLine[]>([]);
   readonly inventory = signal<InventoryPage | null>(null);
   readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
+  readonly listFilter = signal<PurchaseOrderListFilter>('all');
   readonly detail = signal<PurchaseOrder | null>(null);
   readonly receiptHistory = signal<PurchasePage<PurchaseReceipt> | null>(null);
   readonly incoming = signal<PurchasePage<IncomingPurchaseOrder> | null>(null);
@@ -256,6 +260,11 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
 
   inventoryPage(page: number): void { this.skuPage = page; this.loadInventory(); }
   orderPage(page: number): void { this.listPage = page; this.loadList(); }
+  selectListFilter(filter: PurchaseOrderListFilter): void {
+    this.listFilter.set(filter);
+    this.listPage = 0;
+    this.loadList();
+  }
   receiptPage(page: number): void { this.historyPage = page; this.refreshDetail(); }
   incomingPage(page: number): void { this.incomingPageNumber = page; this.loadIncoming(); }
 
@@ -299,8 +308,16 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.listRequest?.unsubscribe();
     this.listLoading.set(true);
     this.listError.set(false);
-    this.listRequest = this.purchaseOrders.list(this.listPage).subscribe({
-      next: page => { this.orders.set(page); this.listLoading.set(false); },
+    this.listRequest = this.purchaseOrders.list(this.listPage, this.listFilter()).subscribe({
+      next: page => {
+        if (page.items.length === 0 && page.page > 0) {
+          this.listPage = Math.max(0, page.totalPages - 1);
+          this.loadList();
+          return;
+        }
+        this.orders.set(page);
+        this.listLoading.set(false);
+      },
       error: () => { this.listError.set(true); this.listLoading.set(false); },
     });
   }

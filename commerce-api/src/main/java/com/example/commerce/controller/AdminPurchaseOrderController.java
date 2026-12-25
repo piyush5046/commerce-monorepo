@@ -33,8 +33,14 @@ public class AdminPurchaseOrderController {
 
     @GetMapping
     public ResultPage<PurchaseOrderDTO.Summary> list(@RequestParam(defaultValue = "0") int page,
-                                                     @RequestParam(defaultValue = "20") int size) {
-        return new ResultPage<>(purchaseOrders.list(pageable(page, size)));
+                                                     @RequestParam(defaultValue = "20") int size,
+                                                     @RequestParam(defaultValue = "all") String status) {
+        Pageable pagination = pageable(page, size);
+        return switch (status) {
+            case "all" -> new ResultPage<>(purchaseOrders.list(pagination));
+            case "overdue" -> new ResultPage<>(purchaseOrders.overdue(pagination));
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid purchase order status filter");
+        };
     }
 
     @GetMapping("/{id}")

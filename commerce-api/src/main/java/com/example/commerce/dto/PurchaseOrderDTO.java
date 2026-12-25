@@ -29,8 +29,12 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
     public record Summary(Long id, String supplier, PurchaseOrderStatus status, String createdBy, Instant createdAt,
                           LocalDate expectedArrivalDate, boolean overdue) {
         public Summary(PurchaseOrder order) {
+            this(order, LocalDate.now(ZoneOffset.UTC));
+        }
+
+        public Summary(PurchaseOrder order, LocalDate today) {
             this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
-                order.getExpectedArrivalDate(), order.isOverdue(LocalDate.now(ZoneOffset.UTC)));
+                order.getExpectedArrivalDate(), order.isOverdue(today));
         }
     }
 

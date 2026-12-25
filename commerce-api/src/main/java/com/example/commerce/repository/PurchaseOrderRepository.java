@@ -18,14 +18,17 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     @Query("select p from PurchaseOrder p where p.id = :id")
     Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("""
-        select po.id from PurchaseOrder po
-        where po.id > :afterId and po.expectedArrivalDate < :today
+    String OVERDUE_FILTER = """
+        po.expectedArrivalDate < :today
           and po.status in (com.example.commerce.entity.PurchaseOrderStatus.OPEN,
                             com.example.commerce.entity.PurchaseOrderStatus.PARTIALLY_RECEIVED)
-        order by po.id
-        """)
+        """;
+
+    @Query("select po.id from PurchaseOrder po where " + OVERDUE_FILTER + " and po.id > :afterId order by po.id")
     List<Long> findOverdueIdsAfter(@Param("afterId") long afterId, @Param("today") LocalDate today, Pageable pageable);
+
+    @Query("select po from PurchaseOrder po where " + OVERDUE_FILTER)
+    Page<PurchaseOrder> findOverdue(@Param("today") LocalDate today, Pageable pageable);
 
     @Query("""
         select po, (line.orderedQuantity - line.receivedQuantity)

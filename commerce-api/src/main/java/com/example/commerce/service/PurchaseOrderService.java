@@ -11,11 +11,14 @@ import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.repository.PurchaseOrderRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +47,13 @@ public class PurchaseOrderService {
 
     public Page<PurchaseOrderDTO.Summary> list(Pageable pageable) {
         return orders.findAll(pageable).map(PurchaseOrderDTO.Summary::new);
+    }
+
+    public Page<PurchaseOrderDTO.Summary> overdue(Pageable pageable) {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+            Sort.by("expectedArrivalDate").and(Sort.by("id")));
+        return orders.findOverdue(today, ordered).map(order -> new PurchaseOrderDTO.Summary(order, today));
     }
 
     public PurchaseOrderDTO get(Long id) {
