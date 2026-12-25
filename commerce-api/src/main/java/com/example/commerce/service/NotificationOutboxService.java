@@ -11,6 +11,7 @@ import com.example.commerce.entity.PaymentRefund;
 import com.example.commerce.entity.PaymentStatus;
 import com.example.commerce.entity.PriceDropAlertSubscription;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.PurchaseOrder;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.StockAlertSubscription;
 import com.example.commerce.entity.User;
@@ -349,6 +350,15 @@ public class NotificationOutboxService {
             admin.getEmail(), "Low stock: " + product.getSku(), body);
     }
 
+    public boolean enqueuePurchaseOrderOverdueAlert(PurchaseOrder order, User admin, String frontendBaseUrl) {
+        String key = "purchase-overdue:" + order.getId() + ":" + order.getArrivalDateGeneration() + ":" + admin.getId();
+        String body = "Purchase order #" + order.getId() + " from " + order.getSupplier()
+            + " is still outstanding. Its expected arrival date was " + order.getExpectedArrivalDate() + " (UTC).\n"
+            + "Review the order: " + frontendBaseUrl.replaceAll("/+$", "")
+            + "/admin/purchase-orders?orderId=" + order.getId();
+        return enqueue(key, admin.getEmail(), "Overdue purchase order #" + order.getId(), body);
+    }
+
     public void enqueuePriceDropAlert(
         PriceDropAlertSubscription subscription,
         BigDecimal previousPrice,
@@ -410,6 +420,16 @@ public class NotificationOutboxService {
             claim.getLeaseExpiresAt(),
             claim.getRetryGeneration()
         ) == 1;
+    }
+
+    public int cancelPendingPurchaseOrderAlerts(Long orderId) {
+        return repository.cancelPendingPurchaseOrderAlerts("purchase-overdue:" + orderId + ":",
+            NotificationOutboxStatus.PENDING, NotificationOutboxStatus.FAILED, NotificationOutboxStatus.CANCELLED);
+    }
+
+    public boolean cancelClaimedPurchaseOrderAlert(NotificationOutboxEntry claim) {
+        return repository.cancelClaimedPurchaseOrderAlert(claim.getId(), NotificationOutboxStatus.PROCESSING,
+            NotificationOutboxStatus.CANCELLED, claim.getLeaseExpiresAt(), claim.getRetryGeneration()) == 1;
     }
 
     @Transactional(readOnly = true)

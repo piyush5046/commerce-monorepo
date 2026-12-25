@@ -3,6 +3,7 @@ package com.example.commerce.service;
 import com.example.commerce.entity.NotificationOutboxEntry;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +24,7 @@ public class EmailNotificationDispatcher {
     private final NotificationOutboxService outboxService;
     private final AbandonedCartReminderService cartReminders;
     private final GiftRegistryEventReminderService giftRegistryReminders;
+    private final PurchaseOrderOverdueAlertService purchaseOrderAlerts;
     private final JavaMailSender mailSender;
     private final String fromAddress;
 
@@ -30,12 +32,14 @@ public class EmailNotificationDispatcher {
         NotificationOutboxService outboxService,
         AbandonedCartReminderService cartReminders,
         GiftRegistryEventReminderService giftRegistryReminders,
+        PurchaseOrderOverdueAlertService purchaseOrderAlerts,
         JavaMailSender mailSender,
         @Value("${app.notifications.from:no-reply@example.com}") String fromAddress
     ) {
         this.outboxService = outboxService;
         this.cartReminders = cartReminders;
         this.giftRegistryReminders = giftRegistryReminders;
+        this.purchaseOrderAlerts = purchaseOrderAlerts;
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
     }
@@ -56,6 +60,13 @@ public class EmailNotificationDispatcher {
             if (GiftRegistryEventReminderService.isReminderEvent(entry.getEventKey())
                 && !giftRegistryReminders.isCurrentReminder(entry.getEventKey(), LocalDate.now())) {
                 outboxService.cancelClaimedEventReminder(entry);
+                continue;
+            }
+            if (PurchaseOrderOverdueAlertService.isOverdueAlert(entry.getEventKey())
+                && !purchaseOrderAlerts.isCurrentAlert(entry, LocalDate.now(ZoneOffset.UTC))) {
+                if (!outboxService.cancelClaimedPurchaseOrderAlert(entry)) {
+                    logger.warn("Stale purchase order notification {} lost its outbox claim", entry.getId());
+                }
                 continue;
             }
 

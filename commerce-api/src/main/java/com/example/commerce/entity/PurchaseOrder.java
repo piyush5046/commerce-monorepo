@@ -34,6 +34,8 @@ public class PurchaseOrder {
     private Instant createdAt;
     @Column(name = "expected_arrival_date")
     private LocalDate expectedArrivalDate;
+    @Column(name = "arrival_date_generation", nullable = false)
+    private long arrivalDateGeneration;
     @Column(name = "cancelled_by")
     private String cancelledBy;
     @Column(name = "cancelled_at")
@@ -68,6 +70,11 @@ public class PurchaseOrder {
         cancelledAt = Instant.now();
     }
 
+    public boolean isOverdue(LocalDate today) {
+        return (status == PurchaseOrderStatus.OPEN || status == PurchaseOrderStatus.PARTIALLY_RECEIVED)
+            && expectedArrivalDate != null && expectedArrivalDate.isBefore(today);
+    }
+
     public Long getId() { return id; }
     public String getSupplier() { return supplier; }
     public PurchaseOrderStatus getStatus() { return status; }
@@ -75,6 +82,8 @@ public class PurchaseOrder {
     public Instant getCreatedAt() { return createdAt; }
     public LocalDate getExpectedArrivalDate() { return expectedArrivalDate; }
     public void setExpectedArrivalDate(LocalDate expectedArrivalDate) { this.expectedArrivalDate = expectedArrivalDate; }
+    public long getArrivalDateGeneration() { return arrivalDateGeneration; }
+    public void incrementArrivalDateGeneration() { arrivalDateGeneration = Math.addExact(arrivalDateGeneration, 1); }
     public String getCancelledBy() { return cancelledBy; }
     public Instant getCancelledAt() { return cancelledAt; }
     public List<PurchaseOrderLine> getLines() { return lines; }

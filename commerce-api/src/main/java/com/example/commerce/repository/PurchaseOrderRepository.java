@@ -2,6 +2,7 @@ package com.example.commerce.repository;
 
 import com.example.commerce.entity.PurchaseOrder;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +17,15 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PurchaseOrder p where p.id = :id")
     Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+        select po.id from PurchaseOrder po
+        where po.id > :afterId and po.expectedArrivalDate < :today
+          and po.status in (com.example.commerce.entity.PurchaseOrderStatus.OPEN,
+                            com.example.commerce.entity.PurchaseOrderStatus.PARTIALLY_RECEIVED)
+        order by po.id
+        """)
+    List<Long> findOverdueIdsAfter(@Param("afterId") long afterId, @Param("today") LocalDate today, Pageable pageable);
 
     @Query("""
         select po, (line.orderedQuantity - line.receivedQuantity)
