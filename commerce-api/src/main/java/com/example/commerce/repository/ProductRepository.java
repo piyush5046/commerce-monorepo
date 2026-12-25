@@ -47,6 +47,16 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     Page<Product> findInventory(@Param("status") String status, @Param("threshold") int threshold,
                                 @Param("pattern") String pattern, Pageable pageable);
 
+    @EntityGraph(attributePaths = "parentProduct")
+    @Query("""
+        select p from Product p left join p.parentProduct parent
+        where p.reorderPoint is not null and p.stockQuantity <= p.reorderPoint
+          and (lower(p.sku) like :pattern escape '!'
+            or lower(coalesce(parent.name, p.name)) like :pattern escape '!')
+        order by (p.reorderPoint - p.stockQuantity) desc, p.stockQuantity asc, p.id asc
+        """)
+    Page<Product> findReplenishment(@Param("pattern") String pattern, Pageable pageable);
+
     @Query("select coalesce(p.parentProduct.id, p.id) from Product p where p.id = :id")
     Optional<Long> findRootId(@Param("id") Long id);
 

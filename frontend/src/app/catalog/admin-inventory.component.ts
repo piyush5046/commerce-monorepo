@@ -5,7 +5,7 @@ import { InventoryItem, InventoryPage, InventoryStatus } from '../models/product
 import { ProductService } from '../services/product.service';
 
 function isInventoryStatus(value: string): value is InventoryStatus {
-  return ['all', 'out_of_stock', 'low_stock', 'in_stock'].includes(value);
+  return ['all', 'out_of_stock', 'low_stock', 'in_stock', 'reorder'].includes(value);
 }
 
 @Component({
@@ -16,19 +16,25 @@ function isInventoryStatus(value: string): value is InventoryStatus {
     <h2>Inventory management</h2>
     <p><a routerLink="/admin/inventory/history">View all movement history</a></p>
     <p>Low stock means 1 to {{ threshold() }} units per SKU. Out-of-stock SKUs are listed separately.</p>
+    <p>Reorder points are optional per SKU. Alerts are queued when stock reaches the point or below; email delivery must be enabled.</p>
+    <button type="button" (click)="showReplenishment()" [disabled]="saving()">View replenishment queue</button>
     <form (submit)="$event.preventDefault(); applyFilters(search.value, status.value, thresholdInput.valueAsNumber)">
       <label>Product name or SKU <input #search type="search" maxlength="100" /></label>
       <label>Availability
-        <select #status>
+        <select #status [value]="selectedStatus()">
           <option value="all">All stock</option>
           <option value="out_of_stock">Out of stock</option>
           <option value="low_stock">Low stock</option>
           <option value="in_stock">In stock</option>
+          <option value="reorder">Needs replenishment</option>
         </select>
       </label>
       <label>Low-stock threshold <input #thresholdInput type="number" min="1" max="2147483647" step="1" value="5" required /></label>
       <button type="submit" [disabled]="saving()">Apply filters</button>
     </form>
+    @if (selectedStatus() === 'reorder') {
+      <p>Replenishment queue: greatest shortage below the reorder point first.</p>
+    }
 
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
@@ -38,14 +44,19 @@ function isInventoryStatus(value: string): value is InventoryStatus {
       <button type="button" (click)="load()">Retry loading inventory</button>
     } @else if (inventory(); as page) {
       <table border="1" cellpadding="8">
-        <thead><tr><th>Product</th><th>SKU</th><th>Option</th><th>Stock</th><th>Update stock</th></tr></thead>
+        <thead><tr><th>Product</th><th>SKU</th><th>Option</th><th>Stock</th><th>Update stock</th><th>Reorder point</th></tr></thead>
         <tbody>
           @for (item of page.items; track item.id) {
             <tr>
               <td><a [routerLink]="['/products', item.productId]">{{ item.name }}</a></td>
               <td>{{ item.sku }}</td>
               <td>{{ optionLabel(item) }}</td>
-              <td>{{ item.stockQuantity }} ({{ stockLabel(item.stockQuantity) }})</td>
+              <td>
+                {{ item.stockQuantity }} ({{ stockLabel(item.stockQuantity) }})
+                @if (item.reorderPoint !== null && item.stockQuantity <= item.reorderPoint) {
+                  <br />At or below reorder point
+                }
+              </td>
               <td>
                 <a routerLink="/admin/inventory/history" [queryParams]="{ productId: item.id }">History</a>
                 <label>New quantity for {{ item.sku }}
@@ -53,9 +64,23 @@ function isInventoryStatus(value: string): value is InventoryStatus {
                 </label>
                 <button type="button" (click)="update(item, quantity.valueAsNumber)" [disabled]="saving()">Save</button>
               </td>
+              <td>
+                <p>{{ item.reorderPoint === null ? 'Disabled' : 'Current: ' + item.reorderPoint }}</p>
+                @if (selectedStatus() === 'reorder' && item.reorderPoint !== null) {
+                  <p>{{ item.reorderPoint - item.stockQuantity }} below reorder point</p>
+                }
+                <label>Reorder point for {{ item.sku }}
+                  <input #point type="number" min="0" max="2147483647" step="1"
+                    [value]="item.reorderPoint ?? ''" [disabled]="saving()" />
+                </label>
+                <button type="button" (click)="saveReorderPoint(item, point.valueAsNumber)" [disabled]="saving()">Save reorder point</button>
+                @if (item.reorderPoint !== null) {
+                  <button type="button" (click)="saveReorderPoint(item, null)" [disabled]="saving()">Disable reorder point</button>
+                }
+              </td>
             </tr>
           } @empty {
-            <tr><td colspan="5">No inventory matches these filters.</td></tr>
+            <tr><td colspan="6">No inventory matches these filters.</td></tr>
           }
         </tbody>
       </table>
@@ -70,7 +95,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   private readonly products = inject(ProductService);
   private request?: Subscription;
   private saveRequest?: Subscription;
-  private status: InventoryStatus = 'all';
+  readonly selectedStatus = signal<InventoryStatus>('all');
   private query = '';
   private page = 0;
   readonly threshold = signal(5);
@@ -91,7 +116,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
       return;
     }
     this.query = query.trim();
-    this.status = status;
+    this.selectedStatus.set(status);
     this.threshold.set(threshold);
     this.page = 0;
     this.message.set(null);
@@ -103,12 +128,19 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
     this.load();
   }
 
+  showReplenishment(): void {
+    this.selectedStatus.set('reorder');
+    this.page = 0;
+    this.message.set(null);
+    this.load();
+  }
+
   load(): void {
     this.request?.unsubscribe();
     this.loading.set(true);
     this.loadFailed.set(false);
     this.error.set(null);
-    this.request = this.products.getInventory(this.status, this.threshold(), this.query, this.page).subscribe({
+    this.request = this.products.getInventory(this.selectedStatus(), this.threshold(), this.query, this.page).subscribe({
       next: (result) => {
         if (result.items.length === 0 && result.page > 0) {
           this.page = Math.max(0, result.totalPages - 1);
@@ -146,6 +178,31 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
         this.error.set(error.status === 409
           ? 'Stock changed since loading. Refresh before updating it.'
           : 'Could not update stock.');
+      },
+    });
+  }
+
+  saveReorderPoint(item: InventoryItem, point: number | null): void {
+    if (this.saving()) return;
+    this.message.set(null);
+    if (point !== null && (!Number.isInteger(point) || point < 0 || point > 2147483647)) {
+      this.error.set('Enter a whole reorder point between 0 and 2147483647.');
+      return;
+    }
+    this.error.set(null);
+    this.saving.set(true);
+    this.saveRequest = this.products.updateReorderPoint(item.id, item.reorderPoint, point).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.message.set(point === null ? `Reorder point disabled for ${item.sku}.`
+          : `Reorder point updated for ${item.sku}.`);
+        this.load();
+      },
+      error: error => {
+        this.saving.set(false);
+        this.error.set(error.status === 409
+          ? 'Reorder point changed since loading. Refresh before updating it.'
+          : 'Could not update the reorder point.');
       },
     });
   }

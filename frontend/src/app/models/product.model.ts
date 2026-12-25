@@ -77,7 +77,7 @@ export interface ProductSearchPage {
   totalPages: number;
 }
 
-export type InventoryStatus = 'all' | 'out_of_stock' | 'low_stock' | 'in_stock';
+export type InventoryStatus = 'all' | 'out_of_stock' | 'low_stock' | 'in_stock' | 'reorder';
 
 export interface InventoryItem {
   id: number;
@@ -87,6 +87,7 @@ export interface InventoryItem {
   size: string | null;
   color: string | null;
   stockQuantity: number;
+  reorderPoint: number | null;
 }
 
 export interface InventoryPage {
