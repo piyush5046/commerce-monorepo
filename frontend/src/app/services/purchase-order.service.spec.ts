@@ -55,4 +55,21 @@ describe('PurchaseOrderService', () => {
     request.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
     http.verify();
   });
+
+  it('records and pages supplier follow-ups', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(PurchaseOrderService);
+    service.addFollowUp(7, 'Called supplier').subscribe();
+    const create = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders/7/follow-ups`);
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual({ note: 'Called supplier' });
+    create.flush({});
+    service.followUps(7, 2).subscribe();
+    const history = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/purchase-orders/7/follow-ups`);
+    expect(history.request.params.get('page')).toBe('2');
+    expect(history.request.params.get('size')).toBe('20');
+    history.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
 });

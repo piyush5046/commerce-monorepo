@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { InventoryItem } from '../models/product.model';
-import { PurchaseOrder, PurchaseOrderListFilter, PurchasePage, PurchaseReceipt } from '../models/purchase-order.model';
+import { PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchasePage, PurchaseReceipt } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 import { AdminPurchaseOrdersComponent } from './admin-purchase-orders.component';
@@ -23,6 +23,9 @@ describe('AdminPurchaseOrdersComponent', () => {
   const emptyHistory: PurchasePage<PurchaseReceipt> = {
     items: [], page: 0, size: 20, totalElements: 0, totalPages: 0,
   };
+  const followUp: PurchaseOrderFollowUp = {
+    id: 1, note: 'Called supplier', recordedBy: 'admin@example.com', recordedAt: '2026-01-02T10:00:00Z',
+  };
 
   async function setup(options: { query?: Record<string, string>; failFirstReceipt?: boolean; conflict?: boolean } = {}) {
     const inventory = { getInventory: vi.fn(() => of({
@@ -33,6 +36,10 @@ describe('AdminPurchaseOrdersComponent', () => {
         of({ items: [order], page, size: 20, totalElements: 1, totalPages: 1 })),
       get: vi.fn(() => of(order)),
       receipts: vi.fn(() => of(emptyHistory)),
+      followUps: vi.fn((_id: number, page: number) => of({
+        items: [followUp], page, size: 20, totalElements: 1, totalPages: 1,
+      })),
+      addFollowUp: vi.fn(() => of(followUp)),
       create: vi.fn(() => of(order)),
       updateArrival: vi.fn(() => of({ ...order, expectedArrivalDate: '2099-01-01', overdue: false })),
       incoming: vi.fn(() => of({
@@ -192,5 +199,58 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.componentInstance.selectListFilter('overdue');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('No overdue purchase orders.');
+  });
+
+  it('records an internal follow-up and reloads the history', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    expect(purchaseOrders.followUps).toHaveBeenCalledWith(42, 0);
+    expect(fixture.nativeElement.textContent).toContain('Called supplier');
+    expect(fixture.nativeElement.textContent).toContain('admin@example.com');
+    const textarea = (fixture.nativeElement as HTMLElement).querySelector('textarea')!;
+    textarea.value = '  Called again\nWaiting for reply  ';
+    textarea.dispatchEvent(new Event('input'));
+    textarea.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(purchaseOrders.addFollowUp).toHaveBeenCalledWith(42, 'Called again\nWaiting for reply');
+    expect(purchaseOrders.followUps).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.followUpDraft()).toBe('');
+    expect(fixture.componentInstance.message()).toContain('Follow-up recorded');
+  });
+
+  it('validates notes and preserves the draft if a save cannot be confirmed', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    fixture.componentInstance.followUpDraft.set('   ');
+    fixture.componentInstance.addFollowUp(order);
+    fixture.componentInstance.followUpDraft.set('x'.repeat(2001));
+    fixture.componentInstance.addFollowUp(order);
+    expect(purchaseOrders.addFollowUp).not.toHaveBeenCalled();
+    purchaseOrders.addFollowUp.mockReturnValueOnce(throwError(() => ({ status: 0 })));
+    fixture.componentInstance.followUpDraft.set('Waiting for supplier');
+    fixture.componentInstance.addFollowUp(order);
+    expect(fixture.componentInstance.followUpDraft()).toBe('Waiting for supplier');
+    expect(fixture.componentInstance.error()).toContain('Refresh history');
+  });
+
+  it('keeps order details available if follow-up history fails to load', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    purchaseOrders.followUps.mockReturnValueOnce(throwError(() => ({ status: 500 })));
+    fixture.componentInstance.loadFollowUps();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.detail()?.id).toBe(42);
+    expect(fixture.nativeElement.textContent).toContain('Could not load follow-ups');
+    fixture.componentInstance.loadFollowUps();
+    expect(fixture.componentInstance.followUpError()).toBe(false);
+  });
+
+  it('does not switch orders while a follow-up save is in progress', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    const pending = new Subject<PurchaseOrderFollowUp>();
+    purchaseOrders.addFollowUp.mockReturnValueOnce(pending);
+    fixture.componentInstance.followUpDraft.set('Contacted supplier');
+    fixture.componentInstance.addFollowUp(order);
+    fixture.componentInstance.open(99);
+    expect(purchaseOrders.get).not.toHaveBeenCalledWith(99);
+    pending.next(followUp);
+    pending.complete();
+    expect(purchaseOrders.followUps).toHaveBeenLastCalledWith(42, 0);
   });
 });

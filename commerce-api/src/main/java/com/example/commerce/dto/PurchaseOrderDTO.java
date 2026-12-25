@@ -1,6 +1,7 @@
 package com.example.commerce.dto;
 
 import com.example.commerce.entity.PurchaseOrder;
+import com.example.commerce.entity.PurchaseOrderFollowUp;
 import com.example.commerce.entity.PurchaseOrderLine;
 import com.example.commerce.entity.PurchaseOrderReceipt;
 import com.example.commerce.entity.PurchaseOrderStatus;
@@ -62,10 +63,17 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
         }
     }
 
+    public record FollowUp(Long id, String note, String recordedBy, Instant recordedAt) {
+        public FollowUp(PurchaseOrderFollowUp followUp) {
+            this(followUp.getId(), followUp.getNote(), followUp.getRecordedBy(), followUp.getRecordedAt());
+        }
+    }
+
     public record CreateRequest(@NotBlank @Size(max = 200) String supplier,
                                 @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines,
                                 LocalDate expectedArrivalDate) {}
     public record ArrivalUpdate(@NotNull Boolean enabled, LocalDate expectedDate, LocalDate expectedArrivalDate) {}
+    public record FollowUpRequest(@NotBlank @Size(max = 2000) String note) {}
     public record CreateLine(@NotNull @Positive Long productId,
                              @NotNull @Positive @Max(Integer.MAX_VALUE) BigDecimal quantity) {}
     public record ReceiveRequest(@NotNull @Positive Long lineId, @NotBlank @Size(max = 36) String requestKey,

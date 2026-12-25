@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 
 @Injectable({ providedIn: 'root' })
 export class PurchaseOrderService {
@@ -46,5 +46,15 @@ export class PurchaseOrderService {
 
   receive(id: number, request: PurchaseReceiptRequest) {
     return this.http.post<PurchaseReceipt>(`${this.url}/${id}/receipts`, request);
+  }
+
+  followUps(id: number, page: number) {
+    return this.http.get<PurchasePage<PurchaseOrderFollowUp>>(`${this.url}/${id}/follow-ups`, {
+      params: new HttpParams().set('page', page).set('size', 20),
+    });
+  }
+
+  addFollowUp(id: number, note: string) {
+    return this.http.post<PurchaseOrderFollowUp>(`${this.url}/${id}/follow-ups`, { note });
   }
 }

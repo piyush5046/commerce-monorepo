@@ -23,10 +23,12 @@ import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -331,6 +333,72 @@ class PurchaseOrderIntegrationTest {
                 + "\"expectedArrivalDate\":\"" + today.plusDays(1) + "\"}").andExpect(status().isOk());
         queue(0, 1).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(baseline + 1));
         assertThat(queueIdsInOrder()).contains(lastId).doesNotContain(firstId, tiedId, partialId);
+    }
+
+    @Test
+    void followUpsAreAdminOnlyPaginatedAndPreservePurchaseOrderAndStock() throws Exception {
+        long product = product(0);
+        JsonNode order = create(product, 2);
+        long id = order.get("id").asLong();
+        long otherId = create(product, 1).get("id").asLong();
+        String path = "/api/admin/purchase-orders/{id}/follow-ups";
+        mvc.perform(get(path, id)).andExpect(status().isUnauthorized());
+        mvc.perform(post(path, id).contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"test\"}"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(get(path, id).header("Authorization", token(customer))).andExpect(status().isForbidden());
+        mvc.perform(post(path, id).header("Authorization", token(customer))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"test\"}"))
+            .andExpect(status().isForbidden());
+        for (String content : List.of("{}", "{\"note\":null}", "{\"note\":\" \\n \"}",
+                mapper.writeValueAsString(Map.of("note", "x".repeat(2001))))) {
+            followUp(id, admin, content).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get(path, id).header("Authorization", token(admin)).param("size", "101"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(path, Long.MAX_VALUE).header("Authorization", token(admin)))
+            .andExpect(status().isNotFound());
+        followUp(Long.MAX_VALUE, admin, "{\"note\":\"test\"}").andExpect(status().isNotFound());
+
+        long notificationsBefore = outbox.count();
+        String firstNote = "Called supplier\nAwaiting confirmation.";
+        JsonNode first = mapper.readTree(followUp(id, admin,
+                mapper.writeValueAsString(Map.of("note", "  " + firstNote + "  ")))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.note").value(firstNote))
+            .andExpect(jsonPath("$.recordedBy").value(admin.getEmail()))
+            .andReturn().getResponse().getContentAsString());
+        assertThat(Instant.parse(first.get("recordedAt").asString())).isNotNull();
+        User otherAdmin = user(Role.ADMIN);
+        JsonNode second = mapper.readTree(followUp(id, otherAdmin,
+                mapper.writeValueAsString(Map.of("note", "Supplier confirmed.")))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.recordedBy").value(otherAdmin.getEmail()))
+            .andReturn().getResponse().getContentAsString());
+        followUp(otherId, admin, "{\"note\":\"Different order\"}").andExpect(status().isCreated());
+        followUp(otherId, admin, mapper.writeValueAsString(Map.of("note", "x".repeat(2000))))
+            .andExpect(status().isCreated());
+
+        mvc.perform(get(path, id).header("Authorization", token(admin)).param("size", "1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+            .andExpect(jsonPath("$.items[0].id").value(second.get("id").asLong()));
+        mvc.perform(get(path, id).header("Authorization", token(admin)).param("size", "1").param("page", "1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(first.get("id").asLong()))
+            .andExpect(jsonPath("$.items[0].note").value(firstNote));
+        mvc.perform(get(path, otherId).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+        assertThat(outbox.count()).isEqualTo(notificationsBefore);
+        assertThat(productRepository.findById(product).orElseThrow().getStockQuantity()).isZero();
+        mvc.perform(get("/api/admin/purchase-orders/{id}", id).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"))
+            .andExpect(jsonPath("$.lines[0].receivedQuantity").value(0));
+        mvc.perform(post("/api/admin/purchase-orders/{id}/cancel", id).header("Authorization", token(admin)))
+            .andExpect(status().isOk());
+        followUp(id, admin, "{\"note\":\"Closed with supplier\"}").andExpect(status().isCreated());
+        mvc.perform(get(path, id).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(3));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions followUp(long id, User actor, String body) throws Exception {
+        return mvc.perform(post("/api/admin/purchase-orders/{id}/follow-ups", id)
+            .header("Authorization", token(actor)).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private List<Long> queueIdsInOrder() throws Exception {
