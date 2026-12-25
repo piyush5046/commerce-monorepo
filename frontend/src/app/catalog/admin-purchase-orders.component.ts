@@ -8,10 +8,12 @@ import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
+import { costValue, estimate, validCosts } from './purchase-order-costs';
 
 interface DraftLine {
   item: InventoryItem;
   quantity: number;
+  unitCost: string;
 }
 
 @Component({
@@ -33,6 +35,10 @@ interface DraftLine {
       (selectedChange)="selectedSupplier.set($event)" />
     <label>Supplier <input #supplier maxlength="200" [disabled]="saving() || !!selectedSupplier()" /></label>
     <label>Expected arrival (optional) <input #arrival type="date" min="1000-01-01" max="9999-12-31" [disabled]="saving()" /></label>
+    <label>Cost currency (optional, e.g. USD)
+      <input #currency maxlength="3" [value]="costCurrency()" (input)="costCurrency.set(currency.value)" [disabled]="saving()" />
+    </label>
+    <p>Optional estimates are snapshots only; they do not affect stock valuation or payments. Use a two-decimal currency.</p>
     <form (submit)="$event.preventDefault(); searchSkus(search.value)">
       <label>Find SKU or product <input #search type="search" maxlength="100" [value]="query()" /></label>
       <button type="submit">Search inventory</button>
@@ -69,6 +75,11 @@ interface DraftLine {
     <h4>Items to order</h4>
     @for (line of draft(); track line.item.id) {
       <p>{{ line.item.sku }} — {{ line.quantity }}
+        <label>Unit cost for {{ line.item.sku }}
+          <input #unitCost type="text" inputmode="decimal" [value]="line.unitCost"
+            (input)="setUnitCost(line.item.id, unitCost.value)" [disabled]="saving()" />
+        </label>
+        · Line estimate: {{ estimate([line]) ?? 'Incomplete' }}
         <button type="button" (click)="removeLine(line.item.id)" [disabled]="saving()">Remove</button>
         @if (line.item.preferredSupplier; as preferred) {
           <br />Preferred supplier for {{ line.item.sku }}: {{ preferred.name }}
@@ -78,6 +89,7 @@ interface DraftLine {
         }
       </p>
     } @empty { <p>No items selected.</p> }
+    <p>Estimated total: {{ estimate(draft()) ?? 'Incomplete' }} {{ costCurrency().toUpperCase() }}</p>
     <button type="button" (click)="create(supplier.value, arrival.value, arrival.validity.valid)" [disabled]="saving() || !!pending() || draft().length === 0">Create purchase order</button>
 
     @if (incomingSku(); as sku) {
@@ -142,6 +154,7 @@ interface DraftLine {
         <p><a routerLink="/admin/suppliers" [queryParams]="{ supplierId: order.supplierId }">View supplier record</a></p>
       }
       <p>Status: {{ order.status }} · Created by {{ order.createdBy }}</p>
+      <p>Cost currency: {{ order.costCurrency ?? 'Not set' }} · Estimated total: {{ order.estimatedTotal ?? 'Incomplete' }}</p>
       <p>Expected arrival: {{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</p>
       @if (isOpen(order)) {
         <label>Expected arrival for order #{{ order.id }}
@@ -155,11 +168,12 @@ interface DraftLine {
       }
       @if (order.cancelledAt) { <p>Cancelled by {{ order.cancelledBy }} at {{ order.cancelledAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC.</p> }
       <table border="1" cellpadding="6">
-        <thead><tr><th>SKU</th><th>Product / option</th><th>Ordered</th><th>Received</th><th>Receive</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Product / option</th><th>Ordered</th><th>Received</th><th>Unit cost</th><th>Line estimate</th><th>Receive</th></tr></thead>
         <tbody>
           @for (line of order.lines; track line.id) {
             <tr><td>{{ line.sku }}</td><td>{{ line.productName }} / {{ optionLabel(line.size, line.color) }}</td>
-              <td>{{ line.orderedQuantity }}</td><td>{{ line.receivedQuantity }}</td><td>
+              <td>{{ line.orderedQuantity }}</td><td>{{ line.receivedQuantity }}</td>
+              <td>{{ line.unitCost ?? 'Not set' }}</td><td>{{ line.estimatedLineTotal ?? 'Incomplete' }}</td><td>
               @if (isOpen(order) && line.receivedQuantity < line.orderedQuantity) {
                 <label>Receive {{ line.sku }}
                   <input #receiveQuantity type="number" min="1" [max]="line.orderedQuantity - line.receivedQuantity"
@@ -265,6 +279,8 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   private incomingPageNumber = 0;
   readonly query = signal('');
   readonly draft = signal<DraftLine[]>([]);
+  readonly costCurrency = signal('');
+  readonly estimate = estimate;
   readonly selectedSupplier = signal<Pick<Supplier, 'id' | 'name'> | null>(null);
   readonly inventory = signal<InventoryPage | null>(null);
   readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
@@ -474,11 +490,14 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
       this.error.set('A purchase order can contain at most 50 SKUs.');
     } else {
       this.error.set(null);
-      this.draft.update(lines => [...lines, { item, quantity }]);
+      this.draft.update(lines => [...lines, { item, quantity, unitCost: '' }]);
     }
   }
 
   removeLine(id: number): void { this.draft.update(lines => lines.filter(line => line.item.id !== id)); }
+  setUnitCost(id: number, unitCost: string): void {
+    this.draft.update(lines => lines.map(line => line.item.id === id ? { ...line, unitCost } : line));
+  }
 
   usePreferredSupplier(supplier: PreferredSupplier): void {
     if (!this.saving() && !this.pending() && supplier.active) this.selectedSupplier.set(supplier);
@@ -496,19 +515,25 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
       this.error.set('Enter an arrival date between years 1000 and 9999.');
       return;
     }
+    if (!validCosts(this.costCurrency(), this.draft())) {
+      this.error.set('Enter a three-letter currency and nonnegative unit costs with at most 10 whole digits and two decimal places.');
+      return;
+    }
     this.error.set(null);
     this.message.set(null);
     this.saving.set(true);
     const lines = this.draft().map(line => ({
-      productId: line.item.id, quantity: line.quantity,
+      productId: line.item.id, quantity: line.quantity, unitCost: costValue(line.unitCost),
     }));
+    const currency = costValue(this.costCurrency())?.toUpperCase() ?? null;
     const request = selected
-      ? this.purchaseOrders.create(null, lines, arrival || null, selected.id)
-      : this.purchaseOrders.create(name, lines, arrival || null);
+      ? this.purchaseOrders.create(null, lines, arrival || null, selected.id, currency)
+      : this.purchaseOrders.create(name, lines, arrival || null, undefined, currency);
     this.requests.add(request.subscribe({
       next: order => {
         this.saving.set(false);
         this.draft.set([]);
+        this.costCurrency.set('');
         this.selectedSupplier.set(null);
         this.message.set(`Purchase order #${order.id} created. It has not been sent to the supplier.`);
         this.listPage = 0;
@@ -519,7 +544,9 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
       },
       error: error => {
         this.saving.set(false);
-        this.error.set(error.status === 409
+        this.error.set(error.status === 400
+          ? 'The order was rejected. Check the currency and unit costs.'
+          : error.status === 409
           ? 'The supplier is archived. Choose another supplier before trying again.'
           : 'Could not confirm creation. Refresh the order list before trying again.');
       },

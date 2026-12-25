@@ -275,7 +275,7 @@ describe('AdminInventoryComponent', () => {
     quantity.value = '3';
     quantity.dispatchEvent(new Event('input', { bubbles: true }));
     create.click();
-    expect(orders.create).toHaveBeenCalledWith(null, [{ productId: 2, quantity: 6 }, { productId: 3, quantity: 3 }], null, 7);
+    expect(orders.create).toHaveBeenCalledWith(null, [{ productId: 2, quantity: 6, unitCost: null }, { productId: 3, quantity: 3, unitCost: null }], null, 7, null);
     component.createSupplierOrder(8);
     expect(orders.create).toHaveBeenCalledTimes(1);
     pending.next({ id: 42 });
@@ -383,11 +383,33 @@ describe('AdminInventoryComponent', () => {
     const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
       .find(candidate => candidate.textContent?.trim() === 'Save draft for Acme')!;
     button.click();
-    expect(saved.create).toHaveBeenCalledWith(7, [{ productId: 2, quantity: null }]);
+    expect(saved.create).toHaveBeenCalledWith(7, [{ productId: 2, quantity: null, unitCost: null }], null);
     expect(component.draftGroups().map(group => group.supplier.id)).toEqual([8]);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('My saved replenishment drafts');
     expect(fixture.nativeElement.textContent).toContain('Draft #11 saved');
+  });
+
+  it('saves the cost and currency belonging to the selected supplier group', async () => {
+    const first = { ...item, suggestedOrderQuantity: 2, preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const second = { ...first, id: 3, preferredSupplier: { id: 8, name: 'Other', active: true } };
+    const inventory = { getInventory: vi.fn(() => of(page)) };
+    const saved = { create: vi.fn(() => of({ id: 11 })), list: vi.fn(() => of({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: inventory },
+        { provide: ReplenishmentDraftService, useValue: saved }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.toggleDraft(first, true);
+    component.toggleDraft(second, true);
+    component.setDraftCurrency(7, 'usd');
+    component.setDraftCost(first.id, '4.25');
+    expect(component.draftGroups()[1].lines[0].costCurrency).toBe('');
+    component.saveDraft(7);
+    expect(saved.create).toHaveBeenCalledWith(7, [{ productId: first.id, quantity: 2, unitCost: '4.25' }], 'USD');
   });
 
   it('blocks another save and order creation after an uncertain draft save until checked', async () => {

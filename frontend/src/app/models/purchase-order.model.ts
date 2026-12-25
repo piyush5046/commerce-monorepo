@@ -32,12 +32,16 @@ export interface PurchaseOrderLine {
   color: string | null;
   orderedQuantity: number;
   receivedQuantity: number;
+  unitCost: string | null;
+  estimatedLineTotal: string | null;
 }
 
 export interface PurchaseOrder extends PurchaseOrderSummary {
   cancelledBy: string | null;
   cancelledAt: string | null;
   lines: PurchaseOrderLine[];
+  costCurrency: string | null;
+  estimatedTotal: string | null;
 }
 
 export interface PurchaseReceipt {
