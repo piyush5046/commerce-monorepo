@@ -151,7 +151,11 @@ public class PurchaseOrderService {
         if (!Objects.equals(order.getNextFollowUpDate(), request.expectedDate())) {
             throw conflict("Follow-up date changed. Refresh and try again.");
         }
-        order.setNextFollowUpDate(request.nextFollowUpDate());
+        if (!Objects.equals(order.getNextFollowUpDate(), request.nextFollowUpDate())) {
+            order.incrementFollowUpDateGeneration();
+            order.setNextFollowUpDate(request.nextFollowUpDate());
+            notifications.cancelPendingPurchaseOrderFollowUpAlerts(id);
+        }
         return new PurchaseOrderDTO(order);
     }
 
@@ -170,6 +174,7 @@ public class PurchaseOrderService {
         if (order.getStatus() != PurchaseOrderStatus.CANCELLED) {
             order.cancel(InventoryMovementService.currentActor());
             notifications.cancelPendingPurchaseOrderAlerts(id);
+            notifications.cancelPendingPurchaseOrderFollowUpAlerts(id);
         }
         return new PurchaseOrderDTO(order);
     }
@@ -214,6 +219,7 @@ public class PurchaseOrderService {
         order.refreshStatus();
         if (order.getStatus() == PurchaseOrderStatus.RECEIVED) {
             notifications.cancelPendingPurchaseOrderAlerts(id);
+            notifications.cancelPendingPurchaseOrderFollowUpAlerts(id);
         }
         movements.recordPurchaseReceipt(product, before, order.getId(), InventoryMovementService.currentActor());
         if (before == 0) {

@@ -22,6 +22,7 @@ import com.example.commerce.service.EmailNotificationDispatcher;
 import com.example.commerce.service.GiftRegistryEventReminderService;
 import com.example.commerce.service.NotificationOutboxService;
 import com.example.commerce.service.PurchaseOrderOverdueAlertService;
+import com.example.commerce.service.PurchaseOrderFollowUpAlertService;
 import com.example.commerce.service.PurchaseOrderService;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -139,7 +140,7 @@ class PurchaseOrderOverdueAlertIntegrationTest {
         when(dispatcherOutbox.cancelClaimedPurchaseOrderAlert(claim)).thenReturn(true);
         var dispatcher = new EmailNotificationDispatcher(dispatcherOutbox,
             mock(AbandonedCartReminderService.class), mock(GiftRegistryEventReminderService.class),
-            alerts, mail, "no-reply@example.com");
+            alerts, mock(PurchaseOrderFollowUpAlertService.class), mail, "no-reply@example.com");
         dispatcher.dispatchPending();
         verify(dispatcherOutbox).cancelClaimedPurchaseOrderAlert(claim);
         verify(mail, never()).send(any(SimpleMailMessage.class));
@@ -160,7 +161,7 @@ class PurchaseOrderOverdueAlertIntegrationTest {
         when(dispatcherOutbox.cancelClaimedPurchaseOrderAlert(entry)).thenReturn(true);
         var dispatcher = new EmailNotificationDispatcher(dispatcherOutbox,
             mock(AbandonedCartReminderService.class), mock(GiftRegistryEventReminderService.class),
-            alerts, mail, "no-reply@example.com");
+            alerts, mock(PurchaseOrderFollowUpAlertService.class), mail, "no-reply@example.com");
         dispatcher.dispatchPending();
         verify(mail).send(any(SimpleMailMessage.class));
         verify(dispatcherOutbox).markSent(eq(entry), any());

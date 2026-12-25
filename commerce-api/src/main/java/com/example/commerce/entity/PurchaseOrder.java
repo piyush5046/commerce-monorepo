@@ -42,6 +42,8 @@ public class PurchaseOrder {
     private LocalDate nextFollowUpDate;
     @Column(name = "arrival_date_generation", nullable = false)
     private long arrivalDateGeneration;
+    @Column(name = "follow_up_date_generation", nullable = false)
+    private long followUpDateGeneration;
     @Column(name = "cancelled_by")
     private String cancelledBy;
     @Column(name = "cancelled_at")
@@ -97,6 +99,8 @@ public class PurchaseOrder {
     public void setNextFollowUpDate(LocalDate nextFollowUpDate) { this.nextFollowUpDate = nextFollowUpDate; }
     public long getArrivalDateGeneration() { return arrivalDateGeneration; }
     public void incrementArrivalDateGeneration() { arrivalDateGeneration = Math.addExact(arrivalDateGeneration, 1); }
+    public long getFollowUpDateGeneration() { return followUpDateGeneration; }
+    public void incrementFollowUpDateGeneration() { followUpDateGeneration = Math.addExact(followUpDateGeneration, 1); }
     public String getCancelledBy() { return cancelledBy; }
     public Instant getCancelledAt() { return cancelledAt; }
     public List<PurchaseOrderLine> getLines() { return lines; }
