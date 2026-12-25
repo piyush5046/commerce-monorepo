@@ -3,6 +3,8 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage, InventoryStatus } from '../models/product.model';
 import { ProductService } from '../services/product.service';
+import { Supplier } from '../models/supplier.model';
+import { SupplierPickerComponent } from './supplier-picker.component';
 
 function isInventoryStatus(value: string): value is InventoryStatus {
   return ['all', 'out_of_stock', 'low_stock', 'in_stock', 'reorder'].includes(value);
@@ -11,7 +13,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
 @Component({
   selector: 'app-admin-inventory',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, SupplierPickerComponent],
   template: `
     <h2>Inventory management</h2>
     <p><a routerLink="/admin/inventory/history">View all movement history</a> ·
@@ -46,7 +48,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
       <button type="button" (click)="load()">Retry loading inventory</button>
     } @else if (inventory(); as page) {
       <table border="1" cellpadding="8">
-        <thead><tr><th>Product</th><th>SKU</th><th>Option</th><th>Stock</th><th>Update stock</th><th>Reorder point</th><th>Incoming / target</th></tr></thead>
+        <thead><tr><th>Product</th><th>SKU</th><th>Option</th><th>Stock</th><th>Update stock</th><th>Reorder point</th><th>Incoming / target</th><th>Preferred supplier</th></tr></thead>
         <tbody>
           @for (item of page.items; track item.id) {
             <tr>
@@ -97,9 +99,24 @@ function isInventoryStatus(value: string): value is InventoryStatus {
                   <button type="button" (click)="saveTarget(item, null)" [disabled]="saving()">Disable target</button>
                 }
               </td>
+              <td>
+                @if (item.preferredSupplier; as supplier) {
+                  <p>{{ supplier.name }} @if (!supplier.active) { (archived) }</p>
+                  <button type="button" (click)="savePreferredSupplier(item, null)"
+                    [disabled]="saving() || supplierRefreshRequired()">Clear preferred supplier</button>
+                } @else { <p>None</p> }
+                @if (editingSupplierId() === item.id) {
+                  <app-supplier-picker [disabled]="saving() || supplierRefreshRequired()"
+                    (selectedChange)="savePreferredSupplier(item, $event)" />
+                  <button type="button" (click)="editingSupplierId.set(null)">Cancel supplier selection</button>
+                } @else {
+                  <button type="button" (click)="editingSupplierId.set(item.id)"
+                    [disabled]="saving() || supplierRefreshRequired()">Choose preferred supplier</button>
+                }
+              </td>
             </tr>
           } @empty {
-            <tr><td colspan="7">No inventory matches these filters.</td></tr>
+            <tr><td colspan="8">No inventory matches these filters.</td></tr>
           }
         </tbody>
       </table>
@@ -124,6 +141,8 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   readonly saving = signal(false);
   readonly error = signal<string | null>(null);
   readonly message = signal<string | null>(null);
+  readonly editingSupplierId = signal<number | null>(null);
+  readonly supplierRefreshRequired = signal(false);
 
   ngOnInit(): void { this.load(); }
   ngOnDestroy(): void { this.request?.unsubscribe(); this.saveRequest?.unsubscribe(); }
@@ -156,6 +175,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
 
   load(): void {
     this.request?.unsubscribe();
+    this.editingSupplierId.set(null);
     this.loading.set(true);
     this.loadFailed.set(false);
     this.error.set(null);
@@ -167,6 +187,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
           return;
         }
         this.inventory.set(result);
+        this.supplierRefreshRequired.set(false);
         this.loading.set(false);
       },
       error: () => {
@@ -247,6 +268,28 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
         this.error.set(error.status === 409
           ? 'Replenishment target changed since loading. Refresh before updating it.'
           : 'Could not update the replenishment target.');
+      },
+    });
+  }
+
+  savePreferredSupplier(item: InventoryItem, supplier: Supplier | null): void {
+    if (this.saving() || this.supplierRefreshRequired()) return;
+    this.message.set(null);
+    this.error.set(null);
+    this.saving.set(true);
+    this.saveRequest = this.products.updatePreferredSupplier(item.id, item.preferredSupplier?.id ?? null, supplier?.id ?? null).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.message.set(`Preferred supplier updated for ${item.sku}.`);
+        this.load();
+      },
+      error: error => {
+        this.saving.set(false);
+        this.editingSupplierId.set(null);
+        this.supplierRefreshRequired.set(true);
+        this.error.set(error.status === 409
+          ? 'The preferred supplier changed or was archived. Refresh inventory before trying again.'
+          : 'Could not confirm the preferred supplier update. Refresh inventory before trying again.');
       },
     });
   }

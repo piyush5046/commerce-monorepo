@@ -55,14 +55,14 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
             or lower(coalesce(parent.name, p.name)) like :pattern escape '!')
         """;
 
-    @EntityGraph(attributePaths = "parentProduct")
+    @EntityGraph(attributePaths = {"parentProduct", "preferredSupplier"})
     @Query(value = "select p, " + INCOMING_QUANTITY + " from Product p left join p.parentProduct parent "
         + INVENTORY_FILTER, countQuery = "select count(p) from Product p left join p.parentProduct parent "
         + INVENTORY_FILTER)
     Page<Object[]> findInventory(@Param("status") String status, @Param("threshold") int threshold,
                                  @Param("pattern") String pattern, Pageable pageable);
 
-    @EntityGraph(attributePaths = "parentProduct")
+    @EntityGraph(attributePaths = {"parentProduct", "preferredSupplier"})
     @Query(value = "select p, " + INCOMING_QUANTITY + " from Product p left join p.parentProduct parent "
         + REPLENISHMENT_FILTER + "order by (p.reorderPoint - p.stockQuantity) desc, p.stockQuantity asc, p.id asc",
         countQuery = "select count(p) from Product p left join p.parentProduct parent " + REPLENISHMENT_FILTER)

@@ -200,6 +200,116 @@ class SupplierIntegrationTest {
         }
     }
 
+    @Test
+    void preferredSuppliersAreGuardedPerSkuAndArchivedAssignmentsRemainVisible() throws Exception {
+        long root = product();
+        Product variant = new Product();
+        variant.setSku("SUP-VARIANT-" + UUID.randomUUID());
+        variant.setName("Supplier variant");
+        variant.setPrice(BigDecimal.TEN);
+        variant.setStockQuantity(0);
+        variant.setParentProduct(products.findById(root).orElseThrow());
+        long variantId = products.saveAndFlush(variant).getId();
+        long supplier = id(create("{\"name\":\"Preferred supplier\"}").andExpect(status().isCreated()));
+        long other = id(create("{\"name\":\"Other supplier\"}").andExpect(status().isCreated()));
+        String path = "/api/admin/inventory/" + root + "/preferred-supplier";
+        mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
+        mvc.perform(put(path).header("Authorization", token(customer)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"enabled\":false}")).andExpect(status().isForbidden());
+        preference(root, "{\"enabled\":true,\"supplierId\":0}").andExpect(status().isBadRequest());
+        preference(root, "{\"enabled\":false,\"supplierId\":" + supplier + "}").andExpect(status().isBadRequest());
+        preference(root, "{\"enabled\":true,\"supplierId\":" + Long.MAX_VALUE + "}").andExpect(status().isNotFound());
+        preference(root, "{\"enabled\":true,\"expectedSupplierId\":null,\"supplierId\":" + supplier + "}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.preferredSupplier.id").value(supplier))
+            .andExpect(jsonPath("$.preferredSupplier.name").value("Preferred supplier"))
+            .andExpect(jsonPath("$.preferredSupplier.active").value(true));
+        mvc.perform(put("/api/admin/inventory/{id}/reorder-point", root).header("Authorization", token(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true,\"expectedReorderPoint\":null,\"reorderPoint\":4}"))
+            .andExpect(status().isOk());
+        String sku = products.findById(root).orElseThrow().getSku();
+        mvc.perform(get("/api/admin/inventory").header("Authorization", token(admin)).param("status", "reorder").param("q", sku))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].preferredSupplier.id").value(supplier));
+        preference(root, "{\"enabled\":true,\"expectedSupplierId\":null,\"supplierId\":" + other + "}")
+            .andExpect(status().isConflict());
+        mvc.perform(get("/api/admin/inventory").header("Authorization", token(admin)).param("q", variant.getSku()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].preferredSupplier").doesNotExist());
+        preference(variantId, "{\"enabled\":true,\"supplierId\":" + other + "}").andExpect(status().isOk());
+
+        String lines = "\"lines\":[{\"productId\":" + root + ",\"quantity\":1}]";
+        long order = id(createOrder("{\"supplierId\":" + supplier + "," + lines + "}").andExpect(status().isCreated()));
+        update(supplier, "{\"expectedRevision\":0,\"name\":\"Renamed supplier\"}").andExpect(status().isOk());
+        updateStatus(supplier, 1, false).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/inventory").header("Authorization", token(admin)).param("q", sku))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].preferredSupplier.name").value("Renamed supplier"))
+            .andExpect(jsonPath("$.items[0].preferredSupplier.active").value(false));
+        preference(variantId, "{\"enabled\":true,\"expectedSupplierId\":" + other + ",\"supplierId\":" + supplier + "}")
+            .andExpect(status().isConflict());
+        preference(root, "{\"enabled\":false,\"expectedSupplierId\":" + supplier + "}").andExpect(status().isOk())
+            .andExpect(jsonPath("$.preferredSupplier").doesNotExist());
+        mvc.perform(get("/api/admin/purchase-orders/{id}", order).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.supplier").value("Preferred supplier"));
+        assertThat(products.findById(root).orElseThrow().getStockQuantity()).isEqualTo(4);
+    }
+
+    @Test
+    void simultaneousPreferredSupplierChangesCannotOverwriteEachOther() throws Exception {
+        long product = product();
+        long first = id(create("{\"name\":\"First preference\"}").andExpect(status().isCreated()));
+        long second = id(create("{\"name\":\"Second preference\"}").andExpect(status().isCreated()));
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var one = executor.submit(() -> {
+                start.await();
+                return preference(product, "{\"enabled\":true,\"supplierId\":" + first + "}")
+                    .andReturn().getResponse().getStatus();
+            });
+            var two = executor.submit(() -> {
+                start.await();
+                return preference(product, "{\"enabled\":true,\"supplierId\":" + second + "}")
+                    .andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertThat(java.util.List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder(200, 409);
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void archivingAndAssigningPreferredSupplierAreSerialized() throws Exception {
+        long product = product();
+        long supplier = id(create("{\"name\":\"Preference race\"}").andExpect(status().isCreated()));
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var assign = executor.submit(() -> {
+                start.await();
+                return preference(product, "{\"enabled\":true,\"supplierId\":" + supplier + "}")
+                    .andReturn().getResponse().getStatus();
+            });
+            var archive = executor.submit(() -> {
+                start.await();
+                return updateStatus(supplier, 0, false).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertThat(archive.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(assign.get(15, TimeUnit.SECONDS)).isIn(200, 409);
+            preference(product, "{\"enabled\":true,\"supplierId\":" + supplier + "}").andExpect(status().isConflict());
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private ResultActions preference(long product, String body) throws Exception {
+        return mvc.perform(put("/api/admin/inventory/{id}/preferred-supplier", product)
+            .header("Authorization", token(admin)).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
     private ResultActions create(String body) throws Exception {
         return mvc.perform(post("/api/admin/suppliers").header("Authorization", token(admin))
             .contentType(MediaType.APPLICATION_JSON).content(body));

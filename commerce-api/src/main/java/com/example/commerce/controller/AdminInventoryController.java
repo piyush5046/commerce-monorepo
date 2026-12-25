@@ -8,6 +8,7 @@ import com.example.commerce.service.InventoryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -99,6 +100,14 @@ public class AdminInventoryController {
         return inventoryService.updateReplenishmentTarget(id, expected, target);
     }
 
+    @PutMapping("/{id}/preferred-supplier")
+    public InventoryItemDTO updatePreferredSupplier(@PathVariable Long id, @Valid @RequestBody PreferredSupplierUpdate request) {
+        if (request.enabled() != (request.supplierId() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a supplier only when enabled");
+        }
+        return inventoryService.updatePreferredSupplier(id, request.expectedSupplierId(), request.supplierId());
+    }
+
     private int wholeStock(BigDecimal value) {
         try {
             return value.intValueExact();
@@ -141,5 +150,11 @@ public class AdminInventoryController {
         @NotNull Boolean enabled,
         @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedTarget,
         @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal replenishmentTarget
+    ) {}
+
+    public record PreferredSupplierUpdate(
+        @NotNull Boolean enabled,
+        @Positive Long expectedSupplierId,
+        @Positive Long supplierId
     ) {}
 }

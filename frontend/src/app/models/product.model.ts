@@ -79,6 +79,12 @@ export interface ProductSearchPage {
 
 export type InventoryStatus = 'all' | 'out_of_stock' | 'low_stock' | 'in_stock' | 'reorder';
 
+export interface PreferredSupplier {
+  id: number;
+  name: string;
+  active: boolean;
+}
+
 export interface InventoryItem {
   id: number;
   productId: number;
@@ -91,6 +97,7 @@ export interface InventoryItem {
   replenishmentTarget: number | null;
   incomingQuantity: string;
   suggestedOrderQuantity: number | null;
+  preferredSupplier: PreferredSupplier | null;
 }
 
 export interface InventoryPage {
