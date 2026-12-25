@@ -89,11 +89,22 @@ public class AdminInventoryController {
         return inventoryService.updateReorderPoint(id, expected, point);
     }
 
+    @PutMapping("/{id}/replenishment-target")
+    public InventoryItemDTO updateReplenishmentTarget(@PathVariable Long id, @Valid @RequestBody TargetUpdate request) {
+        if (request.enabled() != (request.replenishmentTarget() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a target only when enabled");
+        }
+        Integer expected = request.expectedTarget() == null ? null : wholeStock(request.expectedTarget());
+        Integer target = request.replenishmentTarget() == null ? null : wholeStock(request.replenishmentTarget());
+        return inventoryService.updateReplenishmentTarget(id, expected, target);
+    }
+
     private int wholeStock(BigDecimal value) {
         try {
             return value.intValueExact();
         } catch (ArithmeticException error) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock quantities and reorder points must be whole numbers", error);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Stock quantities, reorder points, and targets must be whole numbers", error);
         }
     }
 
@@ -124,5 +135,11 @@ public class AdminInventoryController {
         @NotNull Boolean enabled,
         @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedReorderPoint,
         @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal reorderPoint
+    ) {}
+
+    public record TargetUpdate(
+        @NotNull Boolean enabled,
+        @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedTarget,
+        @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal replenishmentTarget
     ) {}
 }

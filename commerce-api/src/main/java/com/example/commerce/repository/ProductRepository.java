@@ -34,28 +34,39 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     boolean existsByParentProductIdAndVariantKey(Long parentId, String key);
     List<Product> findByParentProductIdOrderById(Long parentId);
 
-    @EntityGraph(attributePaths = "parentProduct")
-    @Query("""
-        select p from Product p left join p.parentProduct parent
+    String INCOMING_QUANTITY = """
+        (select coalesce(sum(cast(line.orderedQuantity as big_decimal) - line.receivedQuantity), 0)
+         from PurchaseOrderLine line
+         where line.productId = p.id and line.purchaseOrder.status in
+             (com.example.commerce.entity.PurchaseOrderStatus.OPEN,
+              com.example.commerce.entity.PurchaseOrderStatus.PARTIALLY_RECEIVED))
+        """;
+    String INVENTORY_FILTER = """
         where (:status = 'all'
             or (:status = 'out_of_stock' and p.stockQuantity = 0)
             or (:status = 'low_stock' and p.stockQuantity > 0 and p.stockQuantity <= :threshold)
             or (:status = 'in_stock' and p.stockQuantity > 0))
           and (lower(p.sku) like :pattern escape '!'
             or lower(coalesce(parent.name, p.name)) like :pattern escape '!')
-        """)
-    Page<Product> findInventory(@Param("status") String status, @Param("threshold") int threshold,
-                                @Param("pattern") String pattern, Pageable pageable);
-
-    @EntityGraph(attributePaths = "parentProduct")
-    @Query("""
-        select p from Product p left join p.parentProduct parent
+        """;
+    String REPLENISHMENT_FILTER = """
         where p.reorderPoint is not null and p.stockQuantity <= p.reorderPoint
           and (lower(p.sku) like :pattern escape '!'
             or lower(coalesce(parent.name, p.name)) like :pattern escape '!')
-        order by (p.reorderPoint - p.stockQuantity) desc, p.stockQuantity asc, p.id asc
-        """)
-    Page<Product> findReplenishment(@Param("pattern") String pattern, Pageable pageable);
+        """;
+
+    @EntityGraph(attributePaths = "parentProduct")
+    @Query(value = "select p, " + INCOMING_QUANTITY + " from Product p left join p.parentProduct parent "
+        + INVENTORY_FILTER, countQuery = "select count(p) from Product p left join p.parentProduct parent "
+        + INVENTORY_FILTER)
+    Page<Object[]> findInventory(@Param("status") String status, @Param("threshold") int threshold,
+                                 @Param("pattern") String pattern, Pageable pageable);
+
+    @EntityGraph(attributePaths = "parentProduct")
+    @Query(value = "select p, " + INCOMING_QUANTITY + " from Product p left join p.parentProduct parent "
+        + REPLENISHMENT_FILTER + "order by (p.reorderPoint - p.stockQuantity) desc, p.stockQuantity asc, p.id asc",
+        countQuery = "select count(p) from Product p left join p.parentProduct parent " + REPLENISHMENT_FILTER)
+    Page<Object[]> findReplenishment(@Param("pattern") String pattern, Pageable pageable);
 
     @Query("select coalesce(p.parentProduct.id, p.id) from Product p where p.id = :id")
     Optional<Long> findRootId(@Param("id") Long id);

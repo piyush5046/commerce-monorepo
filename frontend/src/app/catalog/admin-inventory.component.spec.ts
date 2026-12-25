@@ -9,6 +9,7 @@ describe('AdminInventoryComponent', () => {
   const item: InventoryItem = {
     id: 2, productId: 1, name: 'Chair', sku: 'CHAIR-BLUE',
     size: 'M', color: 'Blue', stockQuantity: 3, reorderPoint: null,
+    replenishmentTarget: null, incomingQuantity: '0', suggestedOrderQuantity: null,
   };
   const page: InventoryPage = { items: [item], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 
@@ -122,6 +123,46 @@ describe('AdminInventoryComponent', () => {
     const fixture = TestBed.createComponent(AdminInventoryComponent);
     fixture.detectChanges();
     fixture.componentInstance.saveReorderPoint(item, 3);
+    expect(fixture.componentInstance.error()).toContain('Refresh');
+  });
+
+  it('shows incoming stock and saves or disables a guarded replenishment target', async () => {
+    const configured = { ...item, replenishmentTarget: 12, incomingQuantity: '9007199254740993',
+      suggestedOrderQuantity: 0 };
+    const service = {
+      getInventory: vi.fn(() => of({ ...page, items: [configured] })),
+      updateReplenishmentTarget: vi.fn(() => of(configured)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Incoming: 9007199254740993');
+    expect(element.textContent).toContain('Suggested order: 0');
+    expect(element.textContent).toContain('Target covered');
+    fixture.componentInstance.saveTarget(configured, 1.5);
+    expect(service.updateReplenishmentTarget).not.toHaveBeenCalled();
+    fixture.componentInstance.saveTarget(configured, 15);
+    expect(service.updateReplenishmentTarget).toHaveBeenLastCalledWith(2, 12, 15);
+    fixture.componentInstance.saveTarget(configured, null);
+    expect(service.updateReplenishmentTarget).toHaveBeenLastCalledWith(2, 12, null);
+  });
+
+  it('requires refresh when a replenishment target changed', async () => {
+    const service = {
+      getInventory: vi.fn(() => of(page)),
+      updateReplenishmentTarget: vi.fn(() => throwError(() => ({ status: 409 }))),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.saveTarget(item, 10);
     expect(fixture.componentInstance.error()).toContain('Refresh');
   });
 });

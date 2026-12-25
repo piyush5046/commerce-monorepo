@@ -34,6 +34,9 @@ public class Product {
     @Column(name = "reorder_point")
     private Integer reorderPoint;
 
+    @Column(name = "replenishment_target")
+    private Integer replenishmentTarget;
+
     @Column(name = "low_stock_alert_generation", nullable = false)
     private long lowStockAlertGeneration;
 
@@ -76,6 +79,8 @@ public class Product {
     public void setStockQuantity(int stockQuantity) { this.stockQuantity = stockQuantity; }
     public Integer getReorderPoint() { return reorderPoint; }
     public void setReorderPoint(Integer reorderPoint) { this.reorderPoint = reorderPoint; }
+    public Integer getReplenishmentTarget() { return replenishmentTarget; }
+    public void setReplenishmentTarget(Integer replenishmentTarget) { this.replenishmentTarget = replenishmentTarget; }
     public long getLowStockAlertGeneration() { return lowStockAlertGeneration; }
     public void incrementLowStockAlertGeneration() {
         lowStockAlertGeneration = Math.addExact(lowStockAlertGeneration, 1);

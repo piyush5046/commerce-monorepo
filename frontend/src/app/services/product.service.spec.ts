@@ -89,4 +89,20 @@ describe('ProductService search', () => {
     disable.flush({});
     http.verify();
   });
+
+  it('sends a guarded replenishment target change', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(ProductService);
+    service.updateReplenishmentTarget(12, null, 20).subscribe();
+    const update = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12/replenishment-target`);
+    expect(update.request.method).toBe('PUT');
+    expect(update.request.body).toEqual({ expectedTarget: null, enabled: true, replenishmentTarget: 20 });
+    update.flush({});
+    service.updateReplenishmentTarget(12, 20, null).subscribe();
+    const disable = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12/replenishment-target`);
+    expect(disable.request.body).toEqual({ expectedTarget: 20, enabled: false, replenishmentTarget: null });
+    disable.flush({});
+    http.verify();
+  });
 });

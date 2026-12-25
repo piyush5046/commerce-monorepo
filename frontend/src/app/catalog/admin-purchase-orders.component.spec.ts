@@ -10,7 +10,8 @@ import { AdminPurchaseOrdersComponent } from './admin-purchase-orders.component'
 describe('AdminPurchaseOrdersComponent', () => {
   const sku: InventoryItem = {
     id: 8, productId: 7, name: 'Chair', sku: 'CHAIR-BLUE', size: 'M', color: 'Blue',
-    stockQuantity: 0, reorderPoint: 2,
+    stockQuantity: 0, reorderPoint: 2, replenishmentTarget: 10,
+    incomingQuantity: '2', suggestedOrderQuantity: 8,
   };
   const order: PurchaseOrder = {
     id: 42, supplier: 'Supplier', status: 'OPEN', createdBy: 'admin@example.com',
@@ -59,6 +60,9 @@ describe('AdminPurchaseOrdersComponent', () => {
   it('starts from an inventory SKU and creates a multi-step purchase order', async () => {
     const { fixture, inventory, purchaseOrders } = await setup({ query: { sku: 'CHAIR-BLUE' } });
     expect(inventory.getInventory).toHaveBeenCalledWith('all', 5, 'CHAIR-BLUE', 0);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('2 incoming');
+    expect(element.querySelector<HTMLInputElement>('td input')!.value).toBe('8');
     fixture.componentInstance.addLine(sku, 1.5);
     expect(fixture.componentInstance.error()).toContain('whole quantity');
     fixture.componentInstance.addLine(sku, 4);
@@ -68,6 +72,7 @@ describe('AdminPurchaseOrdersComponent', () => {
     expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier', [{ productId: 8, quantity: 4 }]);
     expect(fixture.componentInstance.detail()?.id).toBe(42);
     expect(fixture.componentInstance.draft()).toEqual([]);
+    expect(inventory.getInventory).toHaveBeenCalledTimes(2);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('It has not been sent to the supplier');
   });
@@ -87,7 +92,7 @@ describe('AdminPurchaseOrdersComponent', () => {
   });
 
   it('rejects invalid quantities and reloads after a stale receipt conflict', async () => {
-    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' }, conflict: true });
+    const { fixture, inventory, purchaseOrders } = await setup({ query: { orderId: '42' }, conflict: true });
     fixture.componentInstance.receive(order, order.lines[0], 6);
     expect(purchaseOrders.receive).not.toHaveBeenCalled();
     fixture.componentInstance.receive(order, order.lines[0], 1);
@@ -96,5 +101,19 @@ describe('AdminPurchaseOrdersComponent', () => {
     expect(purchaseOrders.get).toHaveBeenCalledTimes(2);
     fixture.componentInstance.cancel(42);
     expect(purchaseOrders.cancel).toHaveBeenCalledWith(42);
+    expect(inventory.getInventory).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires an explicit quantity when existing stock and incoming orders cover the target', async () => {
+    const { fixture, inventory } = await setup();
+    inventory.getInventory.mockReturnValue(of({
+      items: [{ ...sku, suggestedOrderQuantity: 0 }], page: 0, size: 20, totalElements: 1, totalPages: 1,
+    }));
+    fixture.componentInstance.loadInventory();
+    fixture.detectChanges();
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('td input')!;
+    expect(input.value).toBe('');
+    fixture.componentInstance.addLine(sku, input.valueAsNumber);
+    expect(fixture.componentInstance.draft()).toEqual([]);
   });
 });

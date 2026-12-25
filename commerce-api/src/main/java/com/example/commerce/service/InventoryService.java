@@ -2,15 +2,23 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.InventoryItemDTO;
 import com.example.commerce.entity.InventoryMovementReason;
+import com.example.commerce.entity.Product;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.PurchaseOrderRepository;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -20,21 +28,24 @@ public class InventoryService {
     private final StockAlertService stockAlerts;
     private final InventoryMovementService movements;
     private final LowStockAlertService lowStockAlerts;
+    private final PurchaseOrderRepository purchaseOrders;
 
     public InventoryService(ProductRepository products, StockAlertService stockAlerts, InventoryMovementService movements,
-                            LowStockAlertService lowStockAlerts) {
+                            LowStockAlertService lowStockAlerts, PurchaseOrderRepository purchaseOrders) {
         this.products = products;
         this.stockAlerts = stockAlerts;
         this.movements = movements;
         this.lowStockAlerts = lowStockAlerts;
+        this.purchaseOrders = purchaseOrders;
     }
 
     public Page<InventoryItemDTO> list(String status, int threshold, String query, Pageable pageable) {
         String pattern = "%" + query.trim().toLowerCase(Locale.ROOT)
             .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        return (status.equals("reorder")
+        Page<Object[]> result = status.equals("reorder")
             ? products.findReplenishment(pattern, Pageable.ofSize(pageable.getPageSize()).withPage(pageable.getPageNumber()))
-            : products.findInventory(status, threshold, pattern, pageable)).map(InventoryItemDTO::new);
+            : products.findInventory(status, threshold, pattern, pageable);
+        return result.map(row -> new InventoryItemDTO((Product) row[0], ((BigDecimal) row[1]).toBigIntegerExact()));
     }
 
     @Transactional
@@ -49,10 +60,21 @@ public class InventoryService {
             product.setReorderPoint(point);
             lowStockAlerts.reorderPointChanged(product, previous);
         }
-        return new InventoryItemDTO(product);
+        return item(product);
     }
 
     @Transactional
+    public InventoryItemDTO updateReplenishmentTarget(Long id, Integer expected, Integer target) {
+        var product = products.findByIdForUpdate(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+        if (!Objects.equals(product.getReplenishmentTarget(), expected)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Replenishment target changed. Refresh and try again.");
+        }
+        product.setReplenishmentTarget(target);
+        return item(product);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public InventoryItemDTO update(Long id, int expectedStock, int stockQuantity) {
         Long rootId = products.findRootId(id)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
@@ -70,6 +92,19 @@ public class InventoryService {
             products.flush();
             stockAlerts.notifyBackInStock(id);
         }
-        return new InventoryItemDTO(product);
+        return item(product);
+    }
+
+    private InventoryItemDTO item(Product product) {
+        return new InventoryItemDTO(product,
+            outstanding(java.util.List.of(product.getId())).getOrDefault(product.getId(), BigInteger.ZERO));
+    }
+
+    private Map<Long, BigInteger> outstanding(Collection<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return purchaseOrders.outstandingByProduct(ids).stream().collect(Collectors.toMap(
+            row -> ((Number) row[0]).longValue(),
+            row -> ((BigDecimal) row[1]).toBigIntegerExact()
+        ));
     }
 }

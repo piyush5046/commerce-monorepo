@@ -34,6 +34,14 @@ export class ProductService {
     });
   }
 
+  updateReplenishmentTarget(id: number, expectedTarget: number | null, replenishmentTarget: number | null): Observable<InventoryItem> {
+    return this.http.put<InventoryItem>(`${this.inventoryUrl}/${id}/replenishment-target`, {
+      expectedTarget,
+      enabled: replenishmentTarget !== null,
+      replenishmentTarget,
+    });
+  }
+
   getProducts(): Observable<Product[]> {
     return this.http.get<Product[]>(this.apiUrl);
   }
