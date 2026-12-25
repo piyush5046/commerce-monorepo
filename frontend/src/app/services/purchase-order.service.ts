@@ -1,16 +1,16 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 
 @Injectable({ providedIn: 'root' })
 export class PurchaseOrderService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiBaseUrl}/admin/purchase-orders`;
 
-  list(page: number) {
+  list(page: number, status: PurchaseOrderListFilter) {
     return this.http.get<PurchasePage<PurchaseOrderSummary>>(this.url, {
-      params: new HttpParams().set('page', page).set('size', 20),
+      params: new HttpParams().set('page', page).set('size', 20).set('status', status),
     });
   }
 

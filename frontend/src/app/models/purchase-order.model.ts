@@ -1,4 +1,5 @@
 export type PurchaseOrderStatus = 'OPEN' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
+export type PurchaseOrderListFilter = 'all' | 'overdue';
 
 export interface PurchaseOrderSummary {
   id: number;

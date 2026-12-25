@@ -42,4 +42,17 @@ describe('PurchaseOrderService', () => {
     incoming.flush({ items: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
     http.verify();
   });
+
+  it('requests the selected order filter and page', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(PurchaseOrderService);
+    service.list(2, 'overdue').subscribe();
+    const request = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/purchase-orders`);
+    expect(request.request.params.get('status')).toBe('overdue');
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('size')).toBe('20');
+    request.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
 });

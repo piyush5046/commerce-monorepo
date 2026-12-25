@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { InventoryItem } from '../models/product.model';
-import { PurchaseOrder, PurchasePage, PurchaseReceipt } from '../models/purchase-order.model';
+import { PurchaseOrder, PurchaseOrderListFilter, PurchasePage, PurchaseReceipt } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 import { AdminPurchaseOrdersComponent } from './admin-purchase-orders.component';
@@ -29,7 +29,8 @@ describe('AdminPurchaseOrdersComponent', () => {
       items: [sku], page: 0, size: 20, totalElements: 1, totalPages: 1,
     })) };
     const purchaseOrders = {
-      list: vi.fn(() => of({ items: [order], page: 0, size: 20, totalElements: 1, totalPages: 1 })),
+      list: vi.fn((page: number, _status: PurchaseOrderListFilter) =>
+        of({ items: [order], page, size: 20, totalElements: 1, totalPages: 1 })),
       get: vi.fn(() => of(order)),
       receipts: vi.fn(() => of(emptyHistory)),
       create: vi.fn(() => of(order)),
@@ -150,5 +151,46 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.componentInstance.updateArrival(order, '2099-01-01', false);
     expect(purchaseOrders.updateArrival).not.toHaveBeenCalled();
     expect(fixture.componentInstance.error()).toContain('arrival date');
+  });
+
+  it('switches to the overdue queue and preserves its filter after actions', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'all');
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    buttons.find(button => button.textContent?.trim() === 'Overdue queue')!.click();
+    fixture.detectChanges();
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'overdue');
+    expect(fixture.nativeElement.textContent).toContain('oldest expected arrival first');
+    expect(buttons.find(button => button.textContent?.trim() === 'Overdue queue')!.getAttribute('aria-pressed')).toBe('true');
+    fixture.componentInstance.open(order.id);
+    fixture.componentInstance.updateArrival(order, '2099-01-01', true);
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'overdue');
+    fixture.componentInstance.receive(order, order.lines[0], 1);
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'overdue');
+    fixture.componentInstance.cancel(order.id);
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'overdue');
+    fixture.componentInstance.selectListFilter('all');
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'all');
+  });
+
+  it('returns to the last available queue page after orders leave it', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    fixture.componentInstance.selectListFilter('overdue');
+    purchaseOrders.list
+      .mockReturnValueOnce(of({ items: [], page: 1, size: 20, totalElements: 1, totalPages: 1 }))
+      .mockReturnValueOnce(of({ items: [order], page: 0, size: 20, totalElements: 1, totalPages: 1 }));
+    fixture.componentInstance.orderPage(1);
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'overdue');
+    expect(fixture.componentInstance.orders()?.page).toBe(0);
+  });
+
+  it('explains when the overdue queue is empty', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    purchaseOrders.list.mockReturnValue(of({
+      items: [], page: 0, size: 20, totalElements: 0, totalPages: 0,
+    }));
+    fixture.componentInstance.selectListFilter('overdue');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No overdue purchase orders.');
   });
 });

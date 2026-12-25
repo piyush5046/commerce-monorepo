@@ -25,6 +25,8 @@ import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -271,6 +273,99 @@ class PurchaseOrderIntegrationTest {
             .andExpect(status().isConflict());
         createRequest(body.replace("2000-01-01", "2026-02-30")).andExpect(status().isBadRequest());
         createRequest(body.replace("2000-01-01", "0999-01-01")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void overdueQueueFiltersSortsPaginatesAndTracksLifecycle() throws Exception {
+        mvc.perform(get("/api/admin/purchase-orders").param("status", "overdue"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/purchase-orders").param("status", "overdue")
+                .header("Authorization", token(customer))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/purchase-orders").param("status", "invalid")
+                .header("Authorization", token(admin))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/purchase-orders").param("status", "overdue").param("size", "101")
+                .header("Authorization", token(admin))).andExpect(status().isBadRequest());
+        long baseline = mapper.readTree(queue(0, 1).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get("totalElements").asLong();
+
+        long product = product(0);
+        JsonNode first = datedOrder(product, "1901-01-01");
+        JsonNode tied = datedOrder(product, "1901-01-01");
+        JsonNode partial = datedOrder(product, "1902-01-01");
+        JsonNode last = datedOrder(product, "1903-01-01");
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        datedOrder(product, today.toString());
+        datedOrder(product, today.plusDays(1).toString());
+        create(product, 2);
+        JsonNode cancelled = datedOrder(product, "1901-01-01");
+        mvc.perform(post("/api/admin/purchase-orders/{id}/cancel", cancelled.get("id").asLong())
+                .header("Authorization", token(admin))).andExpect(status().isOk());
+        JsonNode received = datedOrder(product, "1901-01-01");
+        receive(received.get("id").asLong(), receipt(received.get("lines").get(0).get("id").asLong(),
+                UUID.randomUUID().toString(), 0, 2)).andExpect(status().isOk());
+        long partialId = partial.get("id").asLong();
+        long partialLine = partial.get("lines").get(0).get("id").asLong();
+        receive(partialId, receipt(partialLine, UUID.randomUUID().toString(), 0, 1)).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/purchase-orders/{id}", partialId).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PARTIALLY_RECEIVED"));
+
+        queue(0, 2).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(baseline + 4));
+        List<Long> queueIds = queueIdsInOrder();
+        long firstId = first.get("id").asLong();
+        long tiedId = tied.get("id").asLong();
+        long lastId = last.get("id").asLong();
+        assertThat(queueIds).contains(firstId, tiedId, partialId, lastId);
+        assertThat(queueIds.indexOf(firstId)).isLessThan(queueIds.indexOf(tiedId));
+        assertThat(queueIds.indexOf(tiedId)).isLessThan(queueIds.indexOf(partialId));
+        assertThat(queueIds.indexOf(partialId)).isLessThan(queueIds.indexOf(lastId));
+        mvc.perform(get("/api/admin/purchase-orders").param("size", "1")
+                .header("Authorization", token(admin))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].id").value(received.get("id").asLong()));
+        mvc.perform(get("/api/admin/purchase-orders").param("size", "1").param("status", "all")
+                .header("Authorization", token(admin))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].id").value(received.get("id").asLong()));
+        mvc.perform(post("/api/admin/purchase-orders/{id}/cancel", tied.get("id").asLong())
+                .header("Authorization", token(admin))).andExpect(status().isOk());
+        receive(partialId, receipt(partialLine, UUID.randomUUID().toString(), 1, 1)).andExpect(status().isOk());
+        arrival(first.get("id").asLong(), "{\"enabled\":true,\"expectedDate\":\"1901-01-01\","
+                + "\"expectedArrivalDate\":\"" + today.plusDays(1) + "\"}").andExpect(status().isOk());
+        queue(0, 1).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(baseline + 1));
+        assertThat(queueIdsInOrder()).contains(lastId).doesNotContain(firstId, tiedId, partialId);
+    }
+
+    private List<Long> queueIdsInOrder() throws Exception {
+        List<Long> ids = new ArrayList<>();
+        String previousDate = null;
+        long previousId = 0;
+        for (int page = 0; ; page++) {
+            JsonNode result = mapper.readTree(queue(page, 2).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+            for (JsonNode item : result.get("items")) {
+                String date = item.get("expectedArrivalDate").asString();
+                long id = item.get("id").asLong();
+                assertThat(item.get("overdue").asBoolean()).isTrue();
+                if (previousDate != null) {
+                    assertThat(date.compareTo(previousDate)).isGreaterThanOrEqualTo(0);
+                    if (date.equals(previousDate)) assertThat(id).isGreaterThan(previousId);
+                }
+                previousDate = date;
+                previousId = id;
+                ids.add(id);
+            }
+            if (page + 1 >= result.get("totalPages").asInt()) return ids;
+        }
+    }
+
+    private org.springframework.test.web.servlet.ResultActions queue(int page, int size) throws Exception {
+        return mvc.perform(get("/api/admin/purchase-orders").header("Authorization", token(admin))
+            .param("status", "overdue").param("page", String.valueOf(page)).param("size", String.valueOf(size)));
+    }
+
+    private JsonNode datedOrder(long product, String date) throws Exception {
+        String body = "{\"supplier\":\"Queue supplier\",\"expectedArrivalDate\":\"" + date
+            + "\",\"lines\":[{\"productId\":" + product + ",\"quantity\":2}]}";
+        return mapper.readTree(createRequest(body).andExpect(status().isCreated())
+            .andReturn().getResponse().getContentAsString());
     }
 
     private org.springframework.test.web.servlet.ResultActions incoming(long productId, int page) throws Exception {
