@@ -61,6 +61,13 @@ public class PurchaseOrderService {
         return orders.findOverdue(today, ordered).map(order -> new PurchaseOrderDTO.Summary(order, today));
     }
 
+    public Page<PurchaseOrderDTO.Summary> followUpDue(Pageable pageable) {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+            Sort.by("nextFollowUpDate").and(Sort.by("id")));
+        return orders.findFollowUpDue(today, ordered).map(order -> new PurchaseOrderDTO.Summary(order, today));
+    }
+
     public PurchaseOrderDTO get(Long id) {
         return new PurchaseOrderDTO(find(id));
     }
@@ -93,7 +100,7 @@ public class PurchaseOrderService {
     @Transactional
     public PurchaseOrderDTO create(PurchaseOrderDTO.CreateRequest request) {
         PurchaseOrder order = new PurchaseOrder(request.supplier().trim(), InventoryMovementService.currentActor());
-        validateDate(request.expectedArrivalDate());
+        validateDate(request.expectedArrivalDate(), "Arrival");
         order.setExpectedArrivalDate(request.expectedArrivalDate());
         var productIds = new HashSet<Long>();
         for (var requested : request.lines()) {
@@ -113,8 +120,8 @@ public class PurchaseOrderService {
         if (request.enabled() != (request.expectedArrivalDate() != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide an arrival date only when enabled");
         }
-        validateDate(request.expectedDate());
-        validateDate(request.expectedArrivalDate());
+        validateDate(request.expectedDate(), "Arrival");
+        validateDate(request.expectedArrivalDate(), "Arrival");
         PurchaseOrder order = lock(id);
         if (order.getStatus() == PurchaseOrderStatus.RECEIVED || order.getStatus() == PurchaseOrderStatus.CANCELLED) {
             throw conflict("Purchase order is closed");
@@ -130,9 +137,27 @@ public class PurchaseOrderService {
         return new PurchaseOrderDTO(order);
     }
 
-    private void validateDate(LocalDate date) {
+    @Transactional
+    public PurchaseOrderDTO updateFollowUpReminder(Long id, PurchaseOrderDTO.FollowUpReminderUpdate request) {
+        if (request.enabled() != (request.nextFollowUpDate() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a follow-up date only when enabled");
+        }
+        validateDate(request.expectedDate(), "Follow-up");
+        validateDate(request.nextFollowUpDate(), "Follow-up");
+        PurchaseOrder order = lock(id);
+        if (order.getStatus() == PurchaseOrderStatus.RECEIVED || order.getStatus() == PurchaseOrderStatus.CANCELLED) {
+            throw conflict("Purchase order is closed");
+        }
+        if (!Objects.equals(order.getNextFollowUpDate(), request.expectedDate())) {
+            throw conflict("Follow-up date changed. Refresh and try again.");
+        }
+        order.setNextFollowUpDate(request.nextFollowUpDate());
+        return new PurchaseOrderDTO(order);
+    }
+
+    private void validateDate(LocalDate date, String label) {
         if (date != null && (date.getYear() < 1000 || date.getYear() > 9999)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Arrival date must be between years 1000 and 9999");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " date must be between years 1000 and 9999");
         }
     }
 

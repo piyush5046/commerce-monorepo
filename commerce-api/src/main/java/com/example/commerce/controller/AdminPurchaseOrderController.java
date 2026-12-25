@@ -39,6 +39,7 @@ public class AdminPurchaseOrderController {
         return switch (status) {
             case "all" -> new ResultPage<>(purchaseOrders.list(pagination));
             case "overdue" -> new ResultPage<>(purchaseOrders.overdue(pagination));
+            case "follow-up-due" -> new ResultPage<>(purchaseOrders.followUpDue(pagination));
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid purchase order status filter");
         };
     }
@@ -66,6 +67,12 @@ public class AdminPurchaseOrderController {
     public PurchaseOrderDTO updateArrival(@PathVariable Long id,
                                          @Valid @RequestBody PurchaseOrderDTO.ArrivalUpdate request) {
         return purchaseOrders.updateArrival(id, request);
+    }
+
+    @PutMapping("/{id}/follow-up-reminder")
+    public PurchaseOrderDTO updateFollowUpReminder(@PathVariable Long id,
+            @Valid @RequestBody PurchaseOrderDTO.FollowUpReminderUpdate request) {
+        return purchaseOrders.updateFollowUpReminder(id, request);
     }
 
     @PostMapping("/{id}/cancel")

@@ -28,6 +28,12 @@ export class PurchaseOrderService {
     });
   }
 
+  updateFollowUpReminder(id: number, expectedDate: string | null, nextFollowUpDate: string | null) {
+    return this.http.put<PurchaseOrder>(`${this.url}/${id}/follow-up-reminder`, {
+      expectedDate, enabled: nextFollowUpDate !== null, nextFollowUpDate,
+    });
+  }
+
   incoming(productId: number, page: number) {
     return this.http.get<PurchasePage<IncomingPurchaseOrder>>(`${this.url}/incoming`, {
       params: new HttpParams().set('productId', productId).set('page', page).set('size', 20),

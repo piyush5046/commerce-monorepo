@@ -12,6 +12,7 @@ import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.service.PurchaseOrderService;
 import com.example.commerce.service.StockAlertService;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -85,6 +86,53 @@ class PurchaseOrderConcurrencyIntegrationTest {
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void simultaneousReminderChangesRejectTheStaleUpdate() throws Exception {
+        authenticate();
+        Product product = new Product();
+        product.setSku("PO-REMINDER-RACE-" + UUID.randomUUID());
+        product.setName("Reminder race product");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(0);
+        long productId = products.saveAndFlush(product).getId();
+        var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.ONE)), null));
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> updateReminder(order.id(), LocalDate.of(2030, 1, 1), ready, start));
+            var second = executor.submit(() -> updateReminder(order.id(), LocalDate.of(2030, 1, 2), ready, start));
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder(true, false);
+            assertThat(service.get(order.id()).nextFollowUpDate())
+                .isIn(LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 2));
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private boolean updateReminder(long id, LocalDate date, CountDownLatch ready, CountDownLatch start)
+        throws InterruptedException {
+        authenticate();
+        try {
+            ready.countDown();
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race did not start");
+            try {
+                service.updateFollowUpReminder(id, new PurchaseOrderDTO.FollowUpReminderUpdate(true, null, date));
+                return true;
+            } catch (ResponseStatusException error) {
+                if (error.getStatusCode().value() != 409) throw error;
+                return false;
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 

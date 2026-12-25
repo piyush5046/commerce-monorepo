@@ -31,6 +31,14 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     Page<PurchaseOrder> findOverdue(@Param("today") LocalDate today, Pageable pageable);
 
     @Query("""
+        select po from PurchaseOrder po
+        where po.nextFollowUpDate <= :today
+          and po.status in (com.example.commerce.entity.PurchaseOrderStatus.OPEN,
+                            com.example.commerce.entity.PurchaseOrderStatus.PARTIALLY_RECEIVED)
+        """)
+    Page<PurchaseOrder> findFollowUpDue(@Param("today") LocalDate today, Pageable pageable);
+
+    @Query("""
         select po, (line.orderedQuantity - line.receivedQuantity)
         from PurchaseOrder po join po.lines line
         where line.productId = :productId and line.receivedQuantity < line.orderedQuantity
