@@ -20,6 +20,7 @@ interface DraftLine {
     <h2>Purchase orders</h2>
     <p><a routerLink="/admin/inventory">Back to inventory</a></p>
     <p>Purchase orders are internal records; they are not sent to suppliers. Record each SKU received separately.</p>
+    <p>Incoming amounts and suggestions are snapshots, not reservations. Check them before creating an order.</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
 
@@ -35,14 +36,18 @@ interface DraftLine {
       <p role="alert">Could not load inventory. <button type="button" (click)="loadInventory()">Retry</button></p>
     } @else if (inventory(); as page) {
       <table border="1" cellpadding="6">
-        <thead><tr><th>SKU</th><th>Product / option</th><th>Stock</th><th>Order quantity</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Product / option</th><th>Stock / incoming</th><th>Order quantity</th></tr></thead>
         <tbody>
           @for (item of page.items; track item.id) {
             <tr>
               <td>{{ item.sku }}</td><td>{{ item.name }} / {{ optionLabel(item.size, item.color) }}</td>
-              <td>{{ item.stockQuantity }}</td>
+              <td>{{ item.stockQuantity }} in stock · {{ item.incomingQuantity }} incoming
+                @if (item.suggestedOrderQuantity !== null) { <br />Suggested: {{ item.suggestedOrderQuantity }} }
+              </td>
               <td><label>Quantity for {{ item.sku }}
-                <input #quantity type="number" min="1" max="2147483647" step="1" value="1" [disabled]="saving()" />
+                <input #quantity type="number" min="1" max="2147483647" step="1"
+                  [value]="item.suggestedOrderQuantity === 0 ? '' : (item.suggestedOrderQuantity ?? 1)"
+                  [disabled]="saving()" />
               </label>
               <button type="button" (click)="addLine(item, quantity.valueAsNumber)" [disabled]="saving()">Add</button></td>
             </tr>
@@ -282,6 +287,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.message.set(`Purchase order #${order.id} created. It has not been sent to the supplier.`);
         this.listPage = 0;
         this.loadList();
+        this.loadInventory();
         this.open(order.id);
       },
       error: () => {
@@ -354,6 +360,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.message.set('Purchase order cancelled; previous receipts remain recorded.');
         this.refreshDetail();
         this.loadList();
+        this.loadInventory();
       },
       error: () => {
         this.saving.set(false);

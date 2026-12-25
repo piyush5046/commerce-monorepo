@@ -18,6 +18,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
       <a routerLink="/admin/purchase-orders">Purchase orders</a></p>
     <p>Low stock means 1 to {{ threshold() }} units per SKU. Out-of-stock SKUs are listed separately.</p>
     <p>Reorder points are optional per SKU. Alerts are queued when stock reaches the point or below; email delivery must be enabled.</p>
+    <p>Incoming quantities are unreceived units on open purchase orders, not available stock. Suggestions use an optional per-SKU target and may change.</p>
     <button type="button" (click)="showReplenishment()" [disabled]="saving()">View replenishment queue</button>
     <form (submit)="$event.preventDefault(); applyFilters(search.value, status.value, thresholdInput.valueAsNumber)">
       <label>Product name or SKU <input #search type="search" maxlength="100" /></label>
@@ -45,7 +46,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
       <button type="button" (click)="load()">Retry loading inventory</button>
     } @else if (inventory(); as page) {
       <table border="1" cellpadding="8">
-        <thead><tr><th>Product</th><th>SKU</th><th>Option</th><th>Stock</th><th>Update stock</th><th>Reorder point</th></tr></thead>
+        <thead><tr><th>Product</th><th>SKU</th><th>Option</th><th>Stock</th><th>Update stock</th><th>Reorder point</th><th>Incoming / target</th></tr></thead>
         <tbody>
           @for (item of page.items; track item.id) {
             <tr>
@@ -80,9 +81,24 @@ function isInventoryStatus(value: string): value is InventoryStatus {
                   <button type="button" (click)="saveReorderPoint(item, null)" [disabled]="saving()">Disable reorder point</button>
                 }
               </td>
+              <td>
+                <p>Incoming: {{ item.incomingQuantity }}</p>
+                @if (item.suggestedOrderQuantity !== null) {
+                  <p>Suggested order: {{ item.suggestedOrderQuantity }}</p>
+                  @if (item.suggestedOrderQuantity === 0) { <p>Target covered by stock and incoming orders.</p> }
+                } @else { <p>No target set.</p> }
+                <label>Replenishment target for {{ item.sku }}
+                  <input #target type="number" min="0" max="2147483647" step="1"
+                    [value]="item.replenishmentTarget ?? ''" [disabled]="saving()" />
+                </label>
+                <button type="button" (click)="saveTarget(item, target.valueAsNumber)" [disabled]="saving()">Save target</button>
+                @if (item.replenishmentTarget !== null) {
+                  <button type="button" (click)="saveTarget(item, null)" [disabled]="saving()">Disable target</button>
+                }
+              </td>
             </tr>
           } @empty {
-            <tr><td colspan="6">No inventory matches these filters.</td></tr>
+            <tr><td colspan="7">No inventory matches these filters.</td></tr>
           }
         </tbody>
       </table>
@@ -205,6 +221,31 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
         this.error.set(error.status === 409
           ? 'Reorder point changed since loading. Refresh before updating it.'
           : 'Could not update the reorder point.');
+      },
+    });
+  }
+
+  saveTarget(item: InventoryItem, target: number | null): void {
+    if (this.saving()) return;
+    this.message.set(null);
+    if (target !== null && (!Number.isInteger(target) || target < 0 || target > 2147483647)) {
+      this.error.set('Enter a whole replenishment target between 0 and 2147483647.');
+      return;
+    }
+    this.error.set(null);
+    this.saving.set(true);
+    this.saveRequest = this.products.updateReplenishmentTarget(item.id, item.replenishmentTarget, target).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.message.set(target === null ? `Replenishment target disabled for ${item.sku}.`
+          : `Replenishment target updated for ${item.sku}.`);
+        this.load();
+      },
+      error: error => {
+        this.saving.set(false);
+        this.error.set(error.status === 409
+          ? 'Replenishment target changed since loading. Refresh before updating it.'
+          : 'Could not update the replenishment target.');
       },
     });
   }

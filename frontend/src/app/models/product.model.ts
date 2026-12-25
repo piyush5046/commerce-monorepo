@@ -88,6 +88,9 @@ export interface InventoryItem {
   color: string | null;
   stockQuantity: number;
   reorderPoint: number | null;
+  replenishmentTarget: number | null;
+  incomingQuantity: string;
+  suggestedOrderQuantity: number | null;
 }
 
 export interface InventoryPage {
