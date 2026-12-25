@@ -459,6 +459,10 @@ class ReturnRequestIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.exchange.productId").value(replacement.getId()));
 
+        mockMvc.perform(put("/api/admin/inventory/{id}/reorder-point", replacement.getId())
+                .header("Authorization", adminToken).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true,\"expectedReorderPoint\":null,\"reorderPoint\":1}"))
+            .andExpect(status().isOk());
         mockMvc.perform(post("/api/orders/{orderId}/returns/{returnId}/receive", order.id(), orderReturn.getId())
                 .header("Authorization", adminToken))
             .andExpect(status().isOk())
@@ -466,6 +470,8 @@ class ReturnRequestIntegrationTest {
         assertStock(original.getId(), 2);
         assertStock(unavailable.getId(), 0);
         assertStock(replacement.getId(), 1);
+        assertThat(notificationOutboxRepository.findAll()).anySatisfy(entry ->
+            assertThat(entry.getEventKey()).startsWith("low-stock:" + replacement.getId() + ":1:"));
         Payment payment = paymentRepository.findFirstByOrderIdOrderByCreatedAtDescIdDesc(order.id()).orElseThrow();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
         assertThat(paymentRefundRepository.findByPaymentIdOrderByCreatedAtAscIdAsc(payment.getId())).isEmpty();

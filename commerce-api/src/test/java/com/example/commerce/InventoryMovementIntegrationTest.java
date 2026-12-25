@@ -14,6 +14,7 @@ import com.example.commerce.entity.Role;
 import com.example.commerce.entity.ShippingAddress;
 import com.example.commerce.entity.User;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.NotificationOutboxRepository;
 import com.example.commerce.repository.ShippingAddressRepository;
 import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
@@ -45,6 +46,7 @@ class InventoryMovementIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired UserRepository users;
     @Autowired ProductRepository products;
+    @Autowired NotificationOutboxRepository outbox;
     @Autowired ShippingAddressRepository addresses;
     @Autowired JwtService jwt;
     @Autowired UnpaidOrderExpirationProcessor expiration;
@@ -243,6 +245,23 @@ class InventoryMovementIntegrationTest {
             throw new IllegalStateException("rollback");
         })).isInstanceOf(IllegalStateException.class);
         assertThat(products.findById(product).orElseThrow().getStockQuantity()).isEqualTo(2);
+        history(product, 1);
+    }
+
+    @Test
+    void rollsBackTheLowStockAlertWithTheInventoryChange() throws Exception {
+        long product = createProduct(5);
+        inventory.updateReorderPoint(product, null, 3);
+        String key = "low-stock:" + product + ":1:" + admin.getId();
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            inventory.update(product, 5, 2);
+            assertThat(outbox.findByEventKey(key)).isPresent();
+            throw new IllegalStateException("rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        var saved = products.findById(product).orElseThrow();
+        assertThat(saved.getStockQuantity()).isEqualTo(5);
+        assertThat(saved.getLowStockAlertGeneration()).isZero();
+        assertThat(outbox.findByEventKey(key)).isEmpty();
         history(product, 1);
     }
 

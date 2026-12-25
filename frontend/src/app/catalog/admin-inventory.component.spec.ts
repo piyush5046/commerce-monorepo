@@ -8,7 +8,7 @@ import { AdminInventoryComponent } from './admin-inventory.component';
 describe('AdminInventoryComponent', () => {
   const item: InventoryItem = {
     id: 2, productId: 1, name: 'Chair', sku: 'CHAIR-BLUE',
-    size: 'M', color: 'Blue', stockQuantity: 3,
+    size: 'M', color: 'Blue', stockQuantity: 3, reorderPoint: null,
   };
   const page: InventoryPage = { items: [item], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 
@@ -74,5 +74,54 @@ describe('AdminInventoryComponent', () => {
     fixture.componentInstance.applyFilters('', 'out_of_stock', 5);
     oldRequest.next(page);
     expect(fixture.componentInstance.inventory()?.items).toEqual([]);
+  });
+
+  it('opens the replenishment queue and saves or disables a SKU reorder point', async () => {
+    const configured = { ...item, stockQuantity: 0, reorderPoint: 2 };
+    const service = {
+      getInventory: vi.fn(() => of({ ...page, items: [configured] })),
+      updateReorderPoint: vi.fn(() => of(configured)),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    Array.from(element.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'View replenishment queue')!.click();
+    fixture.detectChanges();
+    expect(service.getInventory).toHaveBeenLastCalledWith('reorder', 5, '', 0);
+    expect(element.textContent).toContain('2 below reorder point');
+
+    fixture.componentInstance.saveReorderPoint(configured, Number.NaN);
+    expect(service.updateReorderPoint).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.error()).toContain('whole reorder point');
+    const point = element.querySelectorAll<HTMLInputElement>('td input')[1];
+    point.value = '4';
+    Array.from(element.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'Save reorder point')!.click();
+    expect(service.updateReorderPoint).toHaveBeenCalledWith(configured.id, 2, 4);
+    fixture.detectChanges();
+    Array.from(element.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'Disable reorder point')!.click();
+    expect(service.updateReorderPoint).toHaveBeenLastCalledWith(configured.id, 2, null);
+    expect(fixture.componentInstance.message()).toContain('disabled');
+  });
+
+  it('asks for a refresh when another administrator changes the reorder point', async () => {
+    const service = {
+      getInventory: vi.fn(() => of(page)),
+      updateReorderPoint: vi.fn(() => throwError(() => ({ status: 409 }))),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.saveReorderPoint(item, 3);
+    expect(fixture.componentInstance.error()).toContain('Refresh');
   });
 });

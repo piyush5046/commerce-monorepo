@@ -13,6 +13,7 @@ import com.example.commerce.entity.PriceDropAlertSubscription;
 import com.example.commerce.entity.Product;
 import com.example.commerce.entity.ReturnStatus;
 import com.example.commerce.entity.StockAlertSubscription;
+import com.example.commerce.entity.User;
 import com.example.commerce.repository.NotificationOutboxRepository;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -331,6 +332,21 @@ public class NotificationOutboxService {
             title,
             details + " Visit the product page to see available options and prices."
         );
+    }
+
+    public void enqueueLowStockAlert(Product product, User admin) {
+        Product family = product.getParentProduct() == null ? product : product.getParentProduct();
+        String option = Stream.of(
+            product.getVariantSize() == null ? null : "Size: " + product.getVariantSize(),
+            product.getVariantColor() == null ? null : "Color: " + product.getVariantColor()
+        ).filter(Objects::nonNull).collect(Collectors.joining(", "));
+        String body = family.getName() + " (SKU: " + product.getSku() + ") reached its reorder point.\n"
+            + (option.isEmpty() ? "" : option + "\n")
+            + "Stock at alert: " + product.getStockQuantity() + "\n"
+            + "Reorder point: " + product.getReorderPoint() + "\n"
+            + "Review current stock in the admin inventory replenishment queue.";
+        enqueue("low-stock:" + product.getId() + ":" + product.getLowStockAlertGeneration() + ":" + admin.getId(),
+            admin.getEmail(), "Low stock: " + product.getSku(), body);
     }
 
     public void enqueuePriceDropAlert(

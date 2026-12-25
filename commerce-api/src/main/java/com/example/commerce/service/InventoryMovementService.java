@@ -20,10 +20,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class InventoryMovementService {
     private final InventoryMovementRepository movements;
     private final ProductRepository products;
+    private final LowStockAlertService lowStockAlerts;
 
-    public InventoryMovementService(InventoryMovementRepository movements, ProductRepository products) {
+    public InventoryMovementService(InventoryMovementRepository movements, ProductRepository products,
+                                    LowStockAlertService lowStockAlerts) {
         this.movements = movements;
         this.products = products;
+        this.lowStockAlerts = lowStockAlerts;
     }
 
     @Transactional(readOnly = true)
@@ -44,14 +47,23 @@ public class InventoryMovementService {
     public void record(Long productId, String sku, String name, int before, int after,
         InventoryMovementReason reason, Order order, String actor) {
         if (before == after) return;
-        movements.save(new InventoryMovement(productId, sku, name, before, after, reason,
-            order == null ? null : order.getId(), order == null ? null : order.getOrderNumber(), actor));
+        saveMovement(productId, sku, name, before, after, reason, order, actor);
+        lowStockAlerts.stockChanged(productId, before, after);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(Product product, int before, InventoryMovementReason reason, Order order, String actor) {
         String name = product.getParentProduct() == null ? product.getName() : product.getParentProduct().getName();
-        record(product.getId(), product.getSku(), name, before, product.getStockQuantity(), reason, order, actor);
+        int after = product.getStockQuantity();
+        if (before == after) return;
+        saveMovement(product.getId(), product.getSku(), name, before, after, reason, order, actor);
+        lowStockAlerts.stockChanged(product, before);
+    }
+
+    private void saveMovement(Long productId, String sku, String name, int before, int after,
+                              InventoryMovementReason reason, Order order, String actor) {
+        movements.save(new InventoryMovement(productId, sku, name, before, after, reason,
+            order == null ? null : order.getId(), order == null ? null : order.getOrderNumber(), actor));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

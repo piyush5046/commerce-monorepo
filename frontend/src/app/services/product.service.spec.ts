@@ -73,4 +73,20 @@ describe('ProductService search', () => {
     update.flush({});
     http.verify();
   });
+
+  it('sends a guarded reorder-point change and supports disabling it', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(ProductService);
+    service.updateReorderPoint(12, null, 0).subscribe();
+    const enable = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12/reorder-point`);
+    expect(enable.request.method).toBe('PUT');
+    expect(enable.request.body).toEqual({ expectedReorderPoint: null, enabled: true, reorderPoint: 0 });
+    enable.flush({});
+    service.updateReorderPoint(12, 0, null).subscribe();
+    const disable = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12/reorder-point`);
+    expect(disable.request.body).toEqual({ expectedReorderPoint: 0, enabled: false, reorderPoint: null });
+    disable.flush({});
+    http.verify();
+  });
 });

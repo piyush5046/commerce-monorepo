@@ -29,7 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/admin/inventory")
 public class AdminInventoryController {
-    private static final Set<String> STATUSES = Set.of("all", "out_of_stock", "low_stock", "in_stock");
+    private static final Set<String> STATUSES = Set.of("all", "out_of_stock", "low_stock", "in_stock", "reorder");
     private final InventoryService inventoryService;
     private final InventoryMovementService movementService;
 
@@ -77,11 +77,21 @@ public class AdminInventoryController {
         return inventoryService.update(id, wholeStock(request.expectedStock()), wholeStock(request.stockQuantity()));
     }
 
+    @PutMapping("/{id}/reorder-point")
+    public InventoryItemDTO updateReorderPoint(@PathVariable Long id, @Valid @RequestBody ReorderPointUpdate request) {
+        if (request.enabled() != (request.reorderPoint() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a reorder point only when enabled");
+        }
+        Integer expected = request.expectedReorderPoint() == null ? null : wholeStock(request.expectedReorderPoint());
+        Integer point = request.reorderPoint() == null ? null : wholeStock(request.reorderPoint());
+        return inventoryService.updateReorderPoint(id, expected, point);
+    }
+
     private int wholeStock(BigDecimal value) {
         try {
             return value.intValueExact();
         } catch (ArithmeticException error) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock quantities must be whole numbers", error);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock quantities and reorder points must be whole numbers", error);
         }
     }
 
@@ -105,5 +115,11 @@ public class AdminInventoryController {
     public record StockUpdate(
         @NotNull @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedStock,
         @NotNull @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal stockQuantity
+    ) {}
+
+    public record ReorderPointUpdate(
+        @NotNull Boolean enabled,
+        @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedReorderPoint,
+        @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal reorderPoint
     ) {}
 }

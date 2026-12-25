@@ -26,6 +26,14 @@ export class ProductService {
     return this.http.put<InventoryItem>(`${this.inventoryUrl}/${id}`, { expectedStock, stockQuantity });
   }
 
+  updateReorderPoint(id: number, expectedReorderPoint: number | null, reorderPoint: number | null): Observable<InventoryItem> {
+    return this.http.put<InventoryItem>(`${this.inventoryUrl}/${id}/reorder-point`, {
+      expectedReorderPoint,
+      enabled: reorderPoint !== null,
+      reorderPoint,
+    });
+  }
+
   getProducts(): Observable<Product[]> {
     return this.http.get<Product[]>(this.apiUrl);
   }

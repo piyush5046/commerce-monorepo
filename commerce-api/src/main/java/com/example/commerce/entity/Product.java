@@ -31,6 +31,12 @@ public class Product {
     @Column(nullable = false)
     private int stockQuantity;
 
+    @Column(name = "reorder_point")
+    private Integer reorderPoint;
+
+    @Column(name = "low_stock_alert_generation", nullable = false)
+    private long lowStockAlertGeneration;
+
     @Column(length = 5000)
     private String description;
 
@@ -68,6 +74,12 @@ public class Product {
 
     public int getStockQuantity() { return stockQuantity; }
     public void setStockQuantity(int stockQuantity) { this.stockQuantity = stockQuantity; }
+    public Integer getReorderPoint() { return reorderPoint; }
+    public void setReorderPoint(Integer reorderPoint) { this.reorderPoint = reorderPoint; }
+    public long getLowStockAlertGeneration() { return lowStockAlertGeneration; }
+    public void incrementLowStockAlertGeneration() {
+        lowStockAlertGeneration = Math.addExact(lowStockAlertGeneration, 1);
+    }
 
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
