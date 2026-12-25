@@ -18,8 +18,11 @@ export class PurchaseOrderService {
     return this.http.get<PurchaseOrder>(`${this.url}/${id}`);
   }
 
-  create(supplier: string, lines: { productId: number; quantity: number }[], expectedArrivalDate: string | null) {
-    return this.http.post<PurchaseOrder>(this.url, { supplier, lines, expectedArrivalDate });
+  create(supplier: string | null, lines: { productId: number; quantity: number }[],
+      expectedArrivalDate: string | null, supplierId?: number) {
+    return this.http.post<PurchaseOrder>(this.url, {
+      supplier, lines, expectedArrivalDate, ...(supplierId === undefined ? {} : { supplierId }),
+    });
   }
 
   updateArrival(id: number, expectedDate: string | null, expectedArrivalDate: string | null) {

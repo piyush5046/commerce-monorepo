@@ -41,7 +41,7 @@ public class SecurityConfig {
                     "/login", "/register", "/forgot-password", "/reset-password", "/account", "/checkout",
                     "/guest-orders", "/claim-guest-order",
                     "/addresses", "/orders", "/admin/orders",
-                    "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales",
+                    "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales", "/admin/suppliers",
                     "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions",
                     "/admin/gift-registry", "/wishlist",
                     "/wishlist/shared/*"
@@ -71,6 +71,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/coupons/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/inventory/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/purchase-orders/**").hasRole("ADMIN")
+                .requestMatchers("/api/admin/suppliers/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/sales/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/orders/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/notifications/**").hasRole("ADMIN")

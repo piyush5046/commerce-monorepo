@@ -4,6 +4,7 @@ export type PurchaseOrderListFilter = 'all' | 'overdue' | 'follow-up-due';
 export interface PurchaseOrderSummary {
   id: number;
   supplier: string;
+  supplierId: number | null;
   status: PurchaseOrderStatus;
   createdBy: string;
   createdAt: string;

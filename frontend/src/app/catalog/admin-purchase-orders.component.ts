@@ -6,6 +6,8 @@ import { InventoryItem, InventoryPage } from '../models/product.model';
 import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
+import { Supplier } from '../models/supplier.model';
+import { SupplierPickerComponent } from './supplier-picker.component';
 
 interface DraftLine {
   item: InventoryItem;
@@ -15,7 +17,7 @@ interface DraftLine {
 @Component({
   selector: 'app-admin-purchase-orders',
   standalone: true,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, SupplierPickerComponent],
   template: `
     <h2>Purchase orders</h2>
     <p><a routerLink="/admin/inventory">Back to inventory</a></p>
@@ -26,7 +28,10 @@ interface DraftLine {
     @if (error()) { <p role="alert">{{ error() }}</p> }
 
     <h3>Create purchase order</h3>
-    <label>Supplier <input #supplier maxlength="200" [disabled]="saving()" /></label>
+    <p><a routerLink="/admin/suppliers">Manage supplier directory</a></p>
+    <app-supplier-picker [selected]="selectedSupplier()" [disabled]="saving() || !!pending()"
+      (selectedChange)="selectedSupplier.set($event)" />
+    <label>Supplier <input #supplier maxlength="200" [disabled]="saving() || !!selectedSupplier()" /></label>
     <label>Expected arrival (optional) <input #arrival type="date" min="1000-01-01" max="9999-12-31" [disabled]="saving()" /></label>
     <form (submit)="$event.preventDefault(); searchSkus(search.value)">
       <label>Find SKU or product <input #search type="search" maxlength="100" [value]="query()" /></label>
@@ -126,6 +131,9 @@ interface DraftLine {
       <p role="alert">Could not load purchase order. <button type="button" (click)="refreshDetail()">Retry</button></p>
     } @else if (detail(); as order) {
       <h3>Purchase order #{{ order.id }} — {{ order.supplier }}</h3>
+      @if (order.supplierId !== null) {
+        <p><a routerLink="/admin/suppliers" [queryParams]="{ supplierId: order.supplierId }">View supplier record</a></p>
+      }
       <p>Status: {{ order.status }} · Created by {{ order.createdBy }}</p>
       <p>Expected arrival: {{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</p>
       @if (isOpen(order)) {
@@ -250,6 +258,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   private incomingPageNumber = 0;
   readonly query = signal('');
   readonly draft = signal<DraftLine[]>([]);
+  readonly selectedSupplier = signal<Supplier | null>(null);
   readonly inventory = signal<InventoryPage | null>(null);
   readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
   readonly listFilter = signal<PurchaseOrderListFilter>('all');
@@ -466,8 +475,9 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
 
   create(supplier: string, arrival: string, arrivalValid: boolean): void {
     if (this.saving() || this.pending()) return;
+    const selected = this.selectedSupplier();
     const name = supplier.trim();
-    if (!name || name.length > 200 || this.draft().length === 0) {
+    if ((!selected && (!name || name.length > 200)) || this.draft().length === 0) {
       this.error.set('Enter a supplier and select at least one SKU.');
       return;
     }
@@ -478,12 +488,17 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.error.set(null);
     this.message.set(null);
     this.saving.set(true);
-    this.requests.add(this.purchaseOrders.create(name, this.draft().map(line => ({
+    const lines = this.draft().map(line => ({
       productId: line.item.id, quantity: line.quantity,
-    })), arrival || null).subscribe({
+    }));
+    const request = selected
+      ? this.purchaseOrders.create(null, lines, arrival || null, selected.id)
+      : this.purchaseOrders.create(name, lines, arrival || null);
+    this.requests.add(request.subscribe({
       next: order => {
         this.saving.set(false);
         this.draft.set([]);
+        this.selectedSupplier.set(null);
         this.message.set(`Purchase order #${order.id} created. It has not been sent to the supplier.`);
         this.listPage = 0;
         this.loadList();
@@ -491,9 +506,11 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.loadIncoming();
         this.open(order.id);
       },
-      error: () => {
+      error: error => {
         this.saving.set(false);
-        this.error.set('Could not confirm creation. Refresh the order list before trying again.');
+        this.error.set(error.status === 409
+          ? 'The supplier is archived. Choose another supplier before trying again.'
+          : 'Could not confirm creation. Refresh the order list before trying again.');
       },
     }));
   }

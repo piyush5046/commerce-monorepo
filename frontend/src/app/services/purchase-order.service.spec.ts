@@ -30,6 +30,11 @@ describe('PurchaseOrderService', () => {
     const create = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders`);
     expect(create.request.body.expectedArrivalDate).toBe('2099-01-01');
     create.flush({});
+    service.create(null, [{ productId: 3, quantity: 2 }], null, 9).subscribe();
+    const linked = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders`);
+    expect(linked.request.body).toEqual({ supplier: null, supplierId: 9,
+      lines: [{ productId: 3, quantity: 2 }], expectedArrivalDate: null });
+    linked.flush({});
     service.updateArrival(7, '2099-01-01', null).subscribe();
     const update = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders/7/expected-arrival`);
     expect(update.request.method).toBe('PUT');

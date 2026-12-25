@@ -17,6 +17,7 @@ import { WishlistComponent } from './wishlist/wishlist.component';
 import { SharedWishlistComponent } from './wishlist/shared-wishlist.component';
 import { AdminInventoryComponent } from './catalog/admin-inventory.component';
 import { AdminPurchaseOrdersComponent } from './catalog/admin-purchase-orders.component';
+import { AdminSuppliersComponent } from './catalog/admin-suppliers.component';
 import { AdminSalesComponent } from './orders/admin-sales.component';
 import { AdminInventoryHistoryComponent } from './catalog/admin-inventory-history.component';
 import { OrderReceiptComponent } from './orders/order-receipt.component';
@@ -57,6 +58,7 @@ export const routes: Routes = [
   { path: 'admin/inventory', component: AdminInventoryComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory/history', component: AdminInventoryHistoryComponent, canActivate: [adminGuard] },
   { path: 'admin/purchase-orders', component: AdminPurchaseOrdersComponent, canActivate: [adminGuard] },
+  { path: 'admin/suppliers', component: AdminSuppliersComponent, canActivate: [adminGuard] },
   { path: 'admin/sales', component: AdminSalesComponent, canActivate: [adminGuard] },
   { path: 'admin/notifications', component: AdminNotificationsComponent, canActivate: [adminGuard] },
   { path: 'admin/shipment-exceptions', component: AdminShipmentExceptionsComponent, canActivate: [adminGuard] },

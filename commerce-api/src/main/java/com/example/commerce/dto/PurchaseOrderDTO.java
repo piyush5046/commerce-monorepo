@@ -18,7 +18,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 
-public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus status, String createdBy,
+public record PurchaseOrderDTO(Long id, String supplier, Long supplierId, PurchaseOrderStatus status, String createdBy,
                                Instant createdAt, LocalDate expectedArrivalDate, boolean overdue,
                                LocalDate nextFollowUpDate, boolean followUpDue,
                                String cancelledBy, Instant cancelledAt, List<Line> lines) {
@@ -27,20 +27,20 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
     }
 
     public PurchaseOrderDTO(PurchaseOrder order, LocalDate today) {
-        this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
+        this(order.getId(), order.getSupplier(), order.getSupplierId(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
             order.getExpectedArrivalDate(), order.isOverdue(today), order.getNextFollowUpDate(), order.isFollowUpDue(today),
             order.getCancelledBy(), order.getCancelledAt(),
             order.getLines().stream().map(Line::new).toList());
     }
 
-    public record Summary(Long id, String supplier, PurchaseOrderStatus status, String createdBy, Instant createdAt,
+    public record Summary(Long id, String supplier, Long supplierId, PurchaseOrderStatus status, String createdBy, Instant createdAt,
                           LocalDate expectedArrivalDate, boolean overdue, LocalDate nextFollowUpDate, boolean followUpDue) {
         public Summary(PurchaseOrder order) {
             this(order, LocalDate.now(ZoneOffset.UTC));
         }
 
         public Summary(PurchaseOrder order, LocalDate today) {
-            this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
+            this(order.getId(), order.getSupplier(), order.getSupplierId(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
                 order.getExpectedArrivalDate(), order.isOverdue(today), order.getNextFollowUpDate(), order.isFollowUpDue(today));
         }
     }
@@ -75,9 +75,13 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
         }
     }
 
-    public record CreateRequest(@NotBlank @Size(max = 200) String supplier,
+    public record CreateRequest(@Size(max = 200) String supplier,
                                 @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines,
-                                LocalDate expectedArrivalDate) {}
+                                LocalDate expectedArrivalDate, @Positive Long supplierId) {
+        public CreateRequest(String supplier, List<CreateLine> lines, LocalDate expectedArrivalDate) {
+            this(supplier, lines, expectedArrivalDate, null);
+        }
+    }
     public record ArrivalUpdate(@NotNull Boolean enabled, LocalDate expectedDate, LocalDate expectedArrivalDate) {}
     public record FollowUpReminderUpdate(@NotNull Boolean enabled, LocalDate expectedDate, LocalDate nextFollowUpDate) {}
     public record FollowUpRequest(@NotBlank @Size(max = 2000) String note) {}

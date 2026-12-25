@@ -11,6 +11,7 @@ import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.PurchaseOrderFollowUpRepository;
 import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.repository.PurchaseOrderRepository;
+import com.example.commerce.repository.SupplierRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -36,11 +37,12 @@ public class PurchaseOrderService {
     private final StockAlertService stockAlerts;
     private final NotificationOutboxService notifications;
     private final PurchaseOrderFollowUpRepository followUps;
+    private final SupplierRepository suppliers;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, PurchaseOrderReceiptRepository receipts,
                                 ProductRepository products, InventoryMovementService movements,
                                 StockAlertService stockAlerts, NotificationOutboxService notifications,
-                                PurchaseOrderFollowUpRepository followUps) {
+                                PurchaseOrderFollowUpRepository followUps, SupplierRepository suppliers) {
         this.orders = orders;
         this.receipts = receipts;
         this.products = products;
@@ -48,6 +50,7 @@ public class PurchaseOrderService {
         this.stockAlerts = stockAlerts;
         this.notifications = notifications;
         this.followUps = followUps;
+        this.suppliers = suppliers;
     }
 
     public Page<PurchaseOrderDTO.Summary> list(Pageable pageable) {
@@ -99,7 +102,20 @@ public class PurchaseOrderService {
 
     @Transactional
     public PurchaseOrderDTO create(PurchaseOrderDTO.CreateRequest request) {
-        PurchaseOrder order = new PurchaseOrder(request.supplier().trim(), InventoryMovementService.currentActor());
+        boolean hasName = request.supplier() != null && !request.supplier().isBlank();
+        if (hasName == (request.supplierId() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a supplier name or supplier ID");
+        }
+        String supplierName;
+        if (request.supplierId() != null) {
+            var supplier = suppliers.findByIdForUpdate(request.supplierId())
+                .orElseThrow(() -> new ResourceNotFoundException("Supplier not found"));
+            if (!supplier.isActive()) throw conflict("Supplier is archived");
+            supplierName = supplier.getName();
+        } else {
+            supplierName = request.supplier().strip();
+        }
+        PurchaseOrder order = new PurchaseOrder(supplierName, request.supplierId(), InventoryMovementService.currentActor());
         validateDate(request.expectedArrivalDate(), "Arrival");
         order.setExpectedArrivalDate(request.expectedArrivalDate());
         var productIds = new HashSet<Long>();

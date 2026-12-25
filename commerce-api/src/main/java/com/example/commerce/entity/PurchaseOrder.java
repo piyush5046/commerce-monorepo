@@ -27,6 +27,8 @@ public class PurchaseOrder {
     private Long id;
     @Column(nullable = false, length = 200)
     private String supplier;
+    @Column(name = "supplier_id", updatable = false)
+    private Long supplierId;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private PurchaseOrderStatus status = PurchaseOrderStatus.OPEN;
@@ -55,7 +57,12 @@ public class PurchaseOrder {
     protected PurchaseOrder() {}
 
     public PurchaseOrder(String supplier, String createdBy) {
+        this(supplier, null, createdBy);
+    }
+
+    public PurchaseOrder(String supplier, Long supplierId, String createdBy) {
         this.supplier = supplier;
+        this.supplierId = supplierId;
         this.createdBy = createdBy;
     }
 
@@ -90,6 +97,7 @@ public class PurchaseOrder {
 
     public Long getId() { return id; }
     public String getSupplier() { return supplier; }
+    public Long getSupplierId() { return supplierId; }
     public PurchaseOrderStatus getStatus() { return status; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
