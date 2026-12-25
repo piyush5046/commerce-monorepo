@@ -3,10 +3,15 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { InventoryItem, InventoryPage } from '../models/product.model';
 import { ProductService } from '../services/product.service';
+import { PurchaseOrderService } from '../services/purchase-order.service';
 import { SupplierService } from '../services/supplier.service';
 import { AdminInventoryComponent } from './admin-inventory.component';
 
 describe('AdminInventoryComponent', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [{ provide: PurchaseOrderService, useValue: { create: vi.fn() } }] });
+  });
+
   const item: InventoryItem = {
     id: 2, productId: 1, name: 'Chair', sku: 'CHAIR-BLUE',
     size: 'M', color: 'Blue', stockQuantity: 3, reorderPoint: null,
@@ -217,5 +222,138 @@ describe('AdminInventoryComponent', () => {
     fixture.componentInstance.load();
     fixture.componentInstance.savePreferredSupplier(item, selected);
     expect(service.updatePreferredSupplier).toHaveBeenCalledTimes(2);
+  });
+
+  it('groups selected queue SKUs by supplier and creates only the confirmed group', async () => {
+    const first = { ...item, reorderPoint: 4, suggestedOrderQuantity: 6, preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const second = { ...first, id: 3, sku: 'CHAIR-RED', suggestedOrderQuantity: 0 };
+    const third = { ...first, id: 4, sku: 'DESK', preferredSupplier: { id: 8, name: 'Acme', active: true } };
+    const noSupplier = { ...first, id: 5, sku: 'NO-SUPPLIER', preferredSupplier: null };
+    const archived = { ...first, id: 6, sku: 'ARCHIVED', preferredSupplier: { id: 9, name: 'Old', active: false } };
+    const inventory = { getInventory: vi.fn(() => of({ ...page, items: [first, second, third, noSupplier, archived] })) };
+    const pending = new Subject<{ id: number }>();
+    const orders = { create: vi.fn(() => pending) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: inventory },
+        { provide: PurchaseOrderService, useValue: orders }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.showReplenishment();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const boxes = Array.from(element.querySelectorAll<HTMLInputElement>('input[type=checkbox]'));
+    expect(boxes).toHaveLength(5);
+    expect(boxes[3].disabled).toBe(true);
+    expect(boxes[4].disabled).toBe(true);
+    boxes[0].click();
+    boxes[1].click();
+    boxes[2].click();
+    fixture.detectChanges();
+    expect(component.draftGroups().map(group => [group.supplier.id, group.lines.length])).toEqual([[7, 2], [8, 1]]);
+    expect(component.draft()[0].quantity).toBe(6);
+    expect(component.draft()[1].quantity).toBeNull();
+    const section = Array.from(element.querySelectorAll('section'))
+      .find(candidate => candidate.querySelector('h4')?.textContent?.includes('#7'))!;
+    const create = Array.from(section.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'Create order for Acme')!;
+    create.click();
+    expect(orders.create).not.toHaveBeenCalled();
+    expect(component.error()).toContain('positive whole quantity');
+    const quantity = Array.from(section.querySelectorAll('label'))
+      .find(label => label.textContent?.includes('Order quantity for CHAIR-RED'))!.querySelector('input')!;
+    quantity.value = '1.5';
+    quantity.dispatchEvent(new Event('input', { bubbles: true }));
+    create.click();
+    expect(orders.create).not.toHaveBeenCalled();
+    quantity.value = '3';
+    quantity.dispatchEvent(new Event('input', { bubbles: true }));
+    create.click();
+    expect(orders.create).toHaveBeenCalledWith(null, [{ productId: 2, quantity: 6 }, { productId: 3, quantity: 3 }], null, 7);
+    component.createSupplierOrder(8);
+    expect(orders.create).toHaveBeenCalledTimes(1);
+    pending.next({ id: 42 });
+    expect(component.draftGroups().map(group => group.supplier.id)).toEqual([8]);
+    expect(component.lastCreatedOrderId()).toBe(42);
+    expect(component.message()).toContain('not been sent');
+    fixture.detectChanges();
+    expect(element.querySelector('a[href="/admin/purchase-orders?orderId=42"]')).not.toBeNull();
+  });
+
+  it('preserves selected SKUs across pages and limits each order to 50 distinct SKUs', async () => {
+    const supplier = { id: 7, name: 'Acme', active: true };
+    const configured = { ...item, reorderPoint: 4, preferredSupplier: supplier };
+    const service = { getInventory: vi.fn(() => of({ ...page, items: [configured] })) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.showReplenishment();
+    for (let id = 1; id <= 50; id++) component.toggleDraft({ ...configured, id, sku: `SKU-${id}` }, true);
+    component.changePage(1);
+    expect(component.draft()).toHaveLength(50);
+    component.toggleDraft({ ...configured, id: 51, sku: 'SKU-51' }, true);
+    expect(component.draft()).toHaveLength(50);
+    expect(component.error()).toContain('at most 50');
+    component.removeDraftLine(1);
+    component.toggleDraft({ ...configured, id: 51, sku: 'SKU-51' }, true);
+    expect(component.draft()).toHaveLength(50);
+  });
+
+  it('keeps drafts and blocks retries when creation outcome is uncertain', async () => {
+    const configured = { ...item, suggestedOrderQuantity: 2, preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const service = { getInventory: vi.fn(() => of(page)) };
+    const orders = { create: vi.fn(() => throwError(() => ({ status: 0 }))) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service },
+        { provide: PurchaseOrderService, useValue: orders }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.toggleDraft(configured, true);
+    component.createSupplierOrder(7);
+    expect(component.draft()).toHaveLength(1);
+    expect(component.uncertainSuppliers().has(7)).toBe(true);
+    component.createSupplierOrder(7);
+    expect(orders.create).toHaveBeenCalledTimes(1);
+    component.removeDraftLine(configured.id);
+    component.setDraftQuantity(configured.id, 9);
+    expect(component.draft()[0].quantity).toBe(2);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Check purchase orders');
+    const quantity = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input[type=number]'))
+      .find(input => input.parentElement?.textContent?.includes('Order quantity for CHAIR-BLUE'));
+    expect(quantity?.disabled).toBe(true);
+    const acknowledge = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'I checked orders; allow another attempt')!;
+    acknowledge.click();
+    component.createSupplierOrder(7);
+    expect(orders.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains the draft on a rejected archived supplier without marking it uncertain', async () => {
+    const configured = { ...item, suggestedOrderQuantity: 2, preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const service = { getInventory: vi.fn(() => of(page)) };
+    const orders = { create: vi.fn(() => throwError(() => ({ status: 409 }))) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service },
+        { provide: PurchaseOrderService, useValue: orders }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.toggleDraft(configured, true);
+    component.createSupplierOrder(7);
+    expect(component.draft()).toHaveLength(1);
+    expect(component.uncertainSuppliers().size).toBe(0);
+    expect(component.error()).toContain('archived');
   });
 });

@@ -1,13 +1,20 @@
-import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage, InventoryStatus } from '../models/product.model';
 import { ProductService } from '../services/product.service';
+import { PurchaseOrderService } from '../services/purchase-order.service';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
 
 function isInventoryStatus(value: string): value is InventoryStatus {
   return ['all', 'out_of_stock', 'low_stock', 'in_stock', 'reorder'].includes(value);
+}
+
+interface ReplenishmentLine {
+  item: InventoryItem;
+  supplier: { id: number; name: string };
+  quantity: number | null;
 }
 
 @Component({
@@ -38,10 +45,45 @@ function isInventoryStatus(value: string): value is InventoryStatus {
     </form>
     @if (selectedStatus() === 'reorder') {
       <p>Replenishment queue: greatest shortage below the reorder point first.</p>
+      <p>Select SKUs with an active preferred supplier to review grouped purchase orders.</p>
     }
 
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (lastCreatedOrderId(); as orderId) {
+      <p><a routerLink="/admin/purchase-orders" [queryParams]="{ orderId }">View purchase order #{{ orderId }}</a></p>
+    }
+    @if (draftGroups().length) {
+      <h3>Review replenishment drafts</h3>
+      <p>Drafts are kept only on this page. Stock, incoming quantities, and supplier preferences may have changed.
+        Review each group before creating an order; orders are not sent to suppliers.</p>
+      @for (group of draftGroups(); track group.supplier.id) {
+        <section>
+          <h4>{{ group.supplier.name }} (supplier #{{ group.supplier.id }})</h4>
+          @for (line of group.lines; track line.item.id) {
+            <p>{{ line.item.sku }} — {{ line.item.name }} / {{ optionLabel(line.item) }}
+              <span> · Stock: {{ line.item.stockQuantity }} · Incoming: {{ line.item.incomingQuantity }}
+                · Suggested: {{ line.item.suggestedOrderQuantity ?? 'not set' }}</span>
+              <label>Order quantity for {{ line.item.sku }}
+                <input #draftQuantity type="number" min="1" max="2147483647" step="1"
+                  [value]="line.quantity ?? ''" (input)="setDraftQuantity(line.item.id, draftQuantity.valueAsNumber)"
+                  [disabled]="saving() || uncertainSuppliers().has(group.supplier.id)" />
+              </label>
+              <button type="button" (click)="removeDraftLine(line.item.id)"
+                [disabled]="saving() || uncertainSuppliers().has(group.supplier.id)">Remove {{ line.item.sku }}</button>
+            </p>
+          }
+          @if (uncertainSuppliers().has(group.supplier.id)) {
+            <p role="alert">Could not confirm whether this order was created.
+              <a routerLink="/admin/purchase-orders" target="_blank" rel="noopener">Check purchase orders</a>
+              before allowing another attempt.</p>
+            <button type="button" (click)="allowRetry(group.supplier.id)" [disabled]="saving()">I checked orders; allow another attempt</button>
+          }
+          <button type="button" (click)="createSupplierOrder(group.supplier.id)"
+            [disabled]="saving() || uncertainSuppliers().has(group.supplier.id)">Create order for {{ group.supplier.name }}</button>
+        </section>
+      }
+    }
     @if (loading()) {
       <p>Loading inventory...</p>
     } @else if (loadFailed()) {
@@ -113,6 +155,17 @@ function isInventoryStatus(value: string): value is InventoryStatus {
                   <button type="button" (click)="editingSupplierId.set(item.id)"
                     [disabled]="saving() || supplierRefreshRequired()">Choose preferred supplier</button>
                 }
+                @if (selectedStatus() === 'reorder') {
+                  <label>
+                    <input #draftCheck type="checkbox" [checked]="isDrafted(item.id)"
+                      [disabled]="saving() || isDraftUncertain(item.id) || (!isDrafted(item.id) && (!item.preferredSupplier?.active || supplierRefreshRequired()))"
+                      (change)="toggleDraft(item, draftCheck.checked); draftCheck.checked = isDrafted(item.id)" />
+                    Add {{ item.sku }} to replenishment drafts
+                  </label>
+                  @if (!item.preferredSupplier?.active && !isDrafted(item.id)) {
+                    <p>Choose an active preferred supplier to select this SKU.</p>
+                  }
+                }
               </td>
             </tr>
           } @empty {
@@ -129,6 +182,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
 })
 export class AdminInventoryComponent implements OnInit, OnDestroy {
   private readonly products = inject(ProductService);
+  private readonly purchaseOrders = inject(PurchaseOrderService);
   private request?: Subscription;
   private saveRequest?: Subscription;
   readonly selectedStatus = signal<InventoryStatus>('all');
@@ -143,6 +197,18 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   readonly message = signal<string | null>(null);
   readonly editingSupplierId = signal<number | null>(null);
   readonly supplierRefreshRequired = signal(false);
+  readonly draft = signal<ReplenishmentLine[]>([]);
+  readonly uncertainSuppliers = signal<Set<number>>(new Set());
+  readonly lastCreatedOrderId = signal<number | null>(null);
+  readonly draftGroups = computed(() => {
+    const groups = new Map<number, { supplier: ReplenishmentLine['supplier']; lines: ReplenishmentLine[] }>();
+    for (const line of this.draft()) {
+      const group = groups.get(line.supplier.id);
+      if (group) group.lines.push(line);
+      else groups.set(line.supplier.id, { supplier: line.supplier, lines: [line] });
+    }
+    return [...groups.values()];
+  });
 
   ngOnInit(): void { this.load(); }
   ngOnDestroy(): void { this.request?.unsubscribe(); this.saveRequest?.unsubscribe(); }
@@ -290,6 +356,92 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
         this.error.set(error.status === 409
           ? 'The preferred supplier changed or was archived. Refresh inventory before trying again.'
           : 'Could not confirm the preferred supplier update. Refresh inventory before trying again.');
+      },
+    });
+  }
+
+  isDrafted(id: number): boolean {
+    return this.draft().some(line => line.item.id === id);
+  }
+
+  isDraftUncertain(id: number): boolean {
+    return this.draft().some(line => line.item.id === id && this.uncertainSuppliers().has(line.supplier.id));
+  }
+
+  toggleDraft(item: InventoryItem, selected: boolean): void {
+    if (this.saving()) return;
+    if (!selected) {
+      this.removeDraftLine(item.id);
+      return;
+    }
+    const supplier = item.preferredSupplier;
+    if (!supplier?.active || this.supplierRefreshRequired() || this.isDrafted(item.id)) return;
+    if (this.draft().filter(line => line.supplier.id === supplier.id).length >= 50) {
+      this.error.set('Each purchase order can contain at most 50 SKUs. Create or remove items before adding more for this supplier.');
+      return;
+    }
+    this.error.set(null);
+    this.draft.update(lines => [...lines, {
+      item, supplier: { id: supplier.id, name: supplier.name },
+      quantity: item.suggestedOrderQuantity !== null && item.suggestedOrderQuantity > 0
+        ? item.suggestedOrderQuantity : null,
+    }]);
+  }
+
+  removeDraftLine(id: number): void {
+    if (!this.saving() && !this.isDraftUncertain(id)) this.draft.update(lines => lines.filter(line => line.item.id !== id));
+  }
+
+  setDraftQuantity(id: number, quantity: number): void {
+    if (this.saving() || this.isDraftUncertain(id)) return;
+    this.draft.update(lines => lines.map(line => line.item.id === id
+      ? { ...line, quantity: Number.isNaN(quantity) ? null : quantity } : line));
+  }
+
+  allowRetry(supplierId: number): void {
+    if (this.saving()) return;
+    this.uncertainSuppliers.update(current => {
+      const next = new Set(current);
+      next.delete(supplierId);
+      return next;
+    });
+    this.error.set(null);
+  }
+
+  createSupplierOrder(supplierId: number): void {
+    if (this.saving() || this.uncertainSuppliers().has(supplierId)) return;
+    const group = this.draftGroups().find(candidate => candidate.supplier.id === supplierId);
+    if (!group) return;
+    const lines: { productId: number; quantity: number }[] = [];
+    for (const line of group.lines) {
+      const quantity = line.quantity;
+      if (quantity === null || !Number.isInteger(quantity) || quantity < 1 || quantity > 2147483647) {
+        this.error.set('Enter a positive whole quantity up to 2147483647 for each SKU in this group.');
+        return;
+      }
+      lines.push({ productId: line.item.id, quantity });
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.saveRequest = this.purchaseOrders.create(null, lines, null, supplierId).subscribe({
+      next: order => {
+        this.saving.set(false);
+        this.draft.update(current => current.filter(line => line.supplier.id !== supplierId));
+        this.lastCreatedOrderId.set(order.id);
+        this.message.set(`Purchase order #${order.id} created. It has not been sent to the supplier.`);
+        this.load();
+      },
+      error: error => {
+        this.saving.set(false);
+        if ([400, 401, 403, 404, 409, 422].includes(error.status)) {
+          this.error.set(error.status === 409
+            ? 'The supplier is archived. Remove these draft items, update their preferences, and select them again.'
+            : 'The purchase order was rejected. Check the supplier and SKUs before trying again.');
+        } else {
+          this.uncertainSuppliers.update(current => new Set(current).add(supplierId));
+          this.error.set('Could not confirm purchase order creation. Check purchase orders before trying again.');
+        }
       },
     });
   }
