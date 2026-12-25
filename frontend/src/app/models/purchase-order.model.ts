@@ -54,6 +54,13 @@ export interface PurchaseReceiptRequest {
   quantity: number;
 }
 
+export interface PurchaseOrderFollowUp {
+  id: number;
+  note: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
 export interface PurchasePage<T> {
   items: T[];
   page: number;

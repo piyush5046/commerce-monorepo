@@ -3,7 +3,7 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage } from '../models/product.model';
-import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 
@@ -184,6 +184,34 @@ interface DraftLine {
         <button type="button" (click)="receiptPage(history.page - 1)" [disabled]="history.page === 0 || saving()">Previous receipts</button>
         <button type="button" (click)="receiptPage(history.page + 1)" [disabled]="history.page + 1 >= history.totalPages || saving()">Next receipts</button>
       }
+      <h4>Supplier follow-up history</h4>
+      <p>Internal notes only; recording a follow-up does not contact the supplier.</p>
+      <form (submit)="$event.preventDefault(); addFollowUp(order)">
+        <label>Follow-up note for order #{{ order.id }}
+          <textarea #followUpText maxlength="2000" required [value]="followUpDraft()"
+            (input)="followUpDraft.set(followUpText.value)" [disabled]="saving() || !!pending()"></textarea>
+        </label>
+        <button type="submit" [disabled]="saving() || !!pending()">Record follow-up</button>
+      </form>
+      @if (followUpLoading()) {
+        <p>Loading follow-ups...</p>
+      } @else if (followUpError()) {
+        <p role="alert">Could not load follow-ups. <button type="button" (click)="loadFollowUps()">Retry</button></p>
+      } @else if (followUpHistory(); as history) {
+        <table border="1" cellpadding="6">
+          <thead><tr><th>Recorded (UTC)</th><th>Recorded by</th><th>Note</th></tr></thead>
+          <tbody>
+            @for (followUp of history.items; track followUp.id) {
+              <tr><td>{{ followUp.recordedAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td>
+                <td>{{ followUp.recordedBy }}</td><td style="white-space: pre-wrap">{{ followUp.note }}</td></tr>
+            } @empty { <tr><td colspan="3">No follow-ups recorded.</td></tr> }
+          </tbody>
+        </table>
+        <p>Page {{ history.totalPages ? history.page + 1 : 0 }} of {{ history.totalPages }}</p>
+        <button type="button" (click)="followUpPage(history.page - 1)" [disabled]="history.page === 0 || saving()">Previous follow-ups</button>
+        <button type="button" (click)="followUpPage(history.page + 1)" [disabled]="history.page + 1 >= history.totalPages || saving()">Next follow-ups</button>
+        <button type="button" (click)="loadFollowUps()" [disabled]="saving()">Refresh follow-ups</button>
+      }
     }
   `,
 })
@@ -196,10 +224,12 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   private detailRequest?: Subscription;
   private listRequest?: Subscription;
   private incomingRequest?: Subscription;
+  private followUpRequest?: Subscription;
   private selectedId: number | null = null;
   private skuPage = 0;
   private listPage = 0;
   private historyPage = 0;
+  private followUpPageNumber = 0;
   private incomingProductId: number | null = null;
   private incomingPageNumber = 0;
   readonly query = signal('');
@@ -209,6 +239,10 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   readonly listFilter = signal<PurchaseOrderListFilter>('all');
   readonly detail = signal<PurchaseOrder | null>(null);
   readonly receiptHistory = signal<PurchasePage<PurchaseReceipt> | null>(null);
+  readonly followUpHistory = signal<PurchasePage<PurchaseOrderFollowUp> | null>(null);
+  readonly followUpDraft = signal('');
+  readonly followUpLoading = signal(false);
+  readonly followUpError = signal(false);
   readonly incoming = signal<PurchasePage<IncomingPurchaseOrder> | null>(null);
   readonly incomingSku = signal<string | null>(null);
   readonly incomingLoading = signal(false);
@@ -250,6 +284,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.listRequest?.unsubscribe();
     this.detailRequest?.unsubscribe();
     this.incomingRequest?.unsubscribe();
+    this.followUpRequest?.unsubscribe();
   }
 
   searchSkus(query: string): void {
@@ -266,6 +301,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.loadList();
   }
   receiptPage(page: number): void { this.historyPage = page; this.refreshDetail(); }
+  followUpPage(page: number): void { this.followUpPageNumber = page; this.loadFollowUps(); }
   incomingPage(page: number): void { this.incomingPageNumber = page; this.loadIncoming(); }
 
   showIncoming(productId: number, sku: string): void {
@@ -323,11 +359,59 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   }
 
   open(id: number): void {
-    if (this.pending()) return;
+    if (this.pending() || this.saving()) return;
     this.selectedId = id;
     this.historyPage = 0;
+    this.followUpPageNumber = 0;
+    this.followUpDraft.set('');
     this.confirmCancel.set(false);
     this.refreshDetail();
+    this.loadFollowUps();
+  }
+
+  loadFollowUps(): void {
+    if (this.selectedId === null) return;
+    this.followUpRequest?.unsubscribe();
+    this.followUpLoading.set(true);
+    this.followUpError.set(false);
+    this.followUpRequest = this.purchaseOrders.followUps(this.selectedId, this.followUpPageNumber).subscribe({
+      next: page => {
+        if (page.items.length === 0 && page.page > 0) {
+          this.followUpPageNumber = Math.max(0, page.totalPages - 1);
+          this.loadFollowUps();
+          return;
+        }
+        this.followUpHistory.set(page);
+        this.followUpLoading.set(false);
+      },
+      error: () => { this.followUpError.set(true); this.followUpLoading.set(false); },
+    });
+  }
+
+  addFollowUp(order: PurchaseOrder): void {
+    if (this.saving() || this.pending() || this.selectedId !== order.id) return;
+    const raw = this.followUpDraft();
+    const note = raw.trim();
+    if (!note || raw.length > 2000) {
+      this.error.set('Enter a follow-up note of up to 2000 characters.');
+      return;
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.requests.add(this.purchaseOrders.addFollowUp(order.id, note).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.followUpDraft.set('');
+        this.message.set('Follow-up recorded.');
+        this.followUpPageNumber = 0;
+        this.loadFollowUps();
+      },
+      error: () => {
+        this.saving.set(false);
+        this.error.set('Could not confirm the follow-up was saved. Refresh history before trying again.');
+      },
+    }));
   }
 
   refreshDetail(): void {

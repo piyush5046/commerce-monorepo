@@ -86,6 +86,20 @@ public class AdminPurchaseOrderController {
         return purchaseOrders.receive(id, request);
     }
 
+    @GetMapping("/{id}/follow-ups")
+    public ResultPage<PurchaseOrderDTO.FollowUp> followUps(@PathVariable Long id,
+                                                           @RequestParam(defaultValue = "0") int page,
+                                                           @RequestParam(defaultValue = "20") int size) {
+        return new ResultPage<>(purchaseOrders.followUps(id, pageable(page, size)));
+    }
+
+    @PostMapping("/{id}/follow-ups")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PurchaseOrderDTO.FollowUp addFollowUp(@PathVariable Long id,
+                                                 @Valid @RequestBody PurchaseOrderDTO.FollowUpRequest request) {
+        return purchaseOrders.addFollowUp(id, request);
+    }
+
     private Pageable pageable(int page, int size) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page");

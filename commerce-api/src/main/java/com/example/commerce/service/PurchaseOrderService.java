@@ -2,11 +2,13 @@ package com.example.commerce.service;
 
 import com.example.commerce.dto.PurchaseOrderDTO;
 import com.example.commerce.entity.PurchaseOrder;
+import com.example.commerce.entity.PurchaseOrderFollowUp;
 import com.example.commerce.entity.PurchaseOrderLine;
 import com.example.commerce.entity.PurchaseOrderReceipt;
 import com.example.commerce.entity.PurchaseOrderStatus;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.PurchaseOrderFollowUpRepository;
 import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.repository.PurchaseOrderRepository;
 import java.math.BigDecimal;
@@ -33,16 +35,19 @@ public class PurchaseOrderService {
     private final InventoryMovementService movements;
     private final StockAlertService stockAlerts;
     private final NotificationOutboxService notifications;
+    private final PurchaseOrderFollowUpRepository followUps;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, PurchaseOrderReceiptRepository receipts,
                                 ProductRepository products, InventoryMovementService movements,
-                                StockAlertService stockAlerts, NotificationOutboxService notifications) {
+                                StockAlertService stockAlerts, NotificationOutboxService notifications,
+                                PurchaseOrderFollowUpRepository followUps) {
         this.orders = orders;
         this.receipts = receipts;
         this.products = products;
         this.movements = movements;
         this.stockAlerts = stockAlerts;
         this.notifications = notifications;
+        this.followUps = followUps;
     }
 
     public Page<PurchaseOrderDTO.Summary> list(Pageable pageable) {
@@ -71,6 +76,18 @@ public class PurchaseOrderService {
     public Page<PurchaseOrderDTO.Receipt> receipts(Long id, Pageable pageable) {
         find(id);
         return receipts.findByPurchaseOrderId(id, pageable).map(PurchaseOrderDTO.Receipt::new);
+    }
+
+    public Page<PurchaseOrderDTO.FollowUp> followUps(Long id, Pageable pageable) {
+        find(id);
+        return followUps.findByPurchaseOrderId(id, pageable).map(PurchaseOrderDTO.FollowUp::new);
+    }
+
+    @Transactional
+    public PurchaseOrderDTO.FollowUp addFollowUp(Long id, PurchaseOrderDTO.FollowUpRequest request) {
+        PurchaseOrder order = find(id);
+        return new PurchaseOrderDTO.FollowUp(followUps.saveAndFlush(new PurchaseOrderFollowUp(
+            order, request.note().strip(), InventoryMovementService.currentActor())));
     }
 
     @Transactional
