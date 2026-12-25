@@ -23,6 +23,8 @@ import com.example.commerce.repository.UserRepository;
 import com.example.commerce.security.JwtService;
 import com.example.commerce.service.ProductService;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -186,6 +188,99 @@ class PurchaseOrderIntegrationTest {
         assertThat(productRepository.findById(product).orElseThrow().getStockQuantity()).isEqualTo(2);
         mvc.perform(get("/api/admin/purchase-orders/{id}/receipts", id).header("Authorization", token(admin)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void arrivalDatesAndIncomingOrdersFollowPurchaseOrderLifecycle() throws Exception {
+        long product = product(0);
+        long other = product(0);
+        mvc.perform(put("/api/admin/inventory/{id}/replenishment-target", product).header("Authorization", token(admin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true,\"expectedTarget\":null,\"replenishmentTarget\":10}"))
+            .andExpect(status().isOk());
+        String body = "{\"supplier\":\"Supplier\",\"expectedArrivalDate\":\"2000-01-01\",\"lines\":["
+            + "{\"productId\":" + product + ",\"quantity\":4},{\"productId\":" + other + ",\"quantity\":2}]}";
+        JsonNode order = mapper.readTree(createRequest(body).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.expectedArrivalDate").value("2000-01-01"))
+            .andExpect(jsonPath("$.overdue").value(true)).andReturn().getResponse().getContentAsString());
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        JsonNode second = create(product, 2);
+        long secondId = second.get("id").asLong();
+        incoming(product, 0).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+            .andExpect(jsonPath("$.items[0].id").value(secondId))
+            .andExpect(jsonPath("$.items[0].overdue").value(false))
+            .andExpect(jsonPath("$.items[1].id").value(id))
+            .andExpect(jsonPath("$.items[1].remainingQuantity").value(4))
+            .andExpect(jsonPath("$.items[1].overdue").value(true));
+        mvc.perform(get("/api/admin/purchase-orders/incoming").header("Authorization", token(admin))
+                .param("productId", String.valueOf(product)).param("page", "1").param("size", "1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(id));
+        mvc.perform(get("/api/admin/purchase-orders/incoming").param("productId", String.valueOf(product))
+                .header("Authorization", token(customer))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/purchase-orders/incoming").param("productId", String.valueOf(product)))
+            .andExpect(status().isUnauthorized());
+        incoming(Long.MAX_VALUE, 0).andExpect(status().isNotFound());
+        mvc.perform(put("/api/admin/purchase-orders/{id}/expected-arrival", id)
+                .header("Authorization", token(customer)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false,\"expectedDate\":\"2000-01-01\",\"expectedArrivalDate\":null}"))
+            .andExpect(status().isForbidden());
+        String today = LocalDate.now(ZoneOffset.UTC).toString();
+        arrival(id, "{\"enabled\":true,\"expectedDate\":\"2000-01-01\",\"expectedArrivalDate\":\"" + today + "\"}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.overdue").value(false));
+        arrival(id, "{\"enabled\":false,\"expectedDate\":\"2000-01-01\",\"expectedArrivalDate\":null}")
+            .andExpect(status().isConflict());
+        arrival(id, "{\"enabled\":true,\"expectedDate\":\"" + today + "\",\"expectedArrivalDate\":\"invalid\"}")
+            .andExpect(status().isBadRequest());
+        arrival(id, "{\"enabled\":true,\"expectedDate\":\"" + today + "\",\"expectedArrivalDate\":null}")
+            .andExpect(status().isBadRequest());
+        arrival(id, "{\"enabled\":false,\"expectedDate\":\"" + today + "\",\"expectedArrivalDate\":null}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.expectedArrivalDate").doesNotExist());
+        arrival(id, "{\"enabled\":true,\"expectedDate\":null,\"expectedArrivalDate\":\"2000-01-01\"}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.overdue").value(true));
+
+        receive(id, receipt(line, UUID.randomUUID().toString(), 0, 1)).andExpect(status().isOk());
+        incoming(product, 0).andExpect(jsonPath("$.items[1].remainingQuantity").value(3))
+            .andExpect(jsonPath("$.items[1].overdue").value(true));
+        mvc.perform(get("/api/admin/inventory").header("Authorization", token(admin))
+                .param("q", productRepository.findById(product).orElseThrow().getSku()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].incomingQuantity").value("5"))
+            .andExpect(jsonPath("$.items[0].suggestedOrderQuantity").value(4));
+        receive(id, receipt(line, UUID.randomUUID().toString(), 1, 3)).andExpect(status().isOk());
+        incoming(product, 0).andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(secondId));
+        incoming(other, 0).andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].overdue").value(true));
+        mvc.perform(post("/api/admin/purchase-orders/{id}/cancel", id).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.overdue").value(false));
+        arrival(id, "{\"enabled\":false,\"expectedDate\":\"2000-01-01\",\"expectedArrivalDate\":null}")
+            .andExpect(status().isConflict());
+        incoming(other, 0).andExpect(jsonPath("$.totalElements").value(0));
+        arrival(secondId, "{\"enabled\":true,\"expectedDate\":null,\"expectedArrivalDate\":\"2000-01-01\"}")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.overdue").value(true));
+        mvc.perform(get("/api/admin/purchase-orders").header("Authorization", token(admin)).param("size", "1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(secondId))
+            .andExpect(jsonPath("$.items[0].expectedArrivalDate").value("2000-01-01"))
+            .andExpect(jsonPath("$.items[0].overdue").value(true));
+        receive(secondId, receipt(second.get("lines").get(0).get("id").asLong(),
+                UUID.randomUUID().toString(), 0, 2)).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/purchase-orders/{id}", secondId).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RECEIVED"))
+            .andExpect(jsonPath("$.overdue").value(false));
+        arrival(secondId, "{\"enabled\":false,\"expectedDate\":\"2000-01-01\",\"expectedArrivalDate\":null}")
+            .andExpect(status().isConflict());
+        createRequest(body.replace("2000-01-01", "2026-02-30")).andExpect(status().isBadRequest());
+        createRequest(body.replace("2000-01-01", "0999-01-01")).andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions incoming(long productId, int page) throws Exception {
+        return mvc.perform(get("/api/admin/purchase-orders/incoming").header("Authorization", token(admin))
+            .param("productId", String.valueOf(productId)).param("page", String.valueOf(page)).param("size", "20"));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions arrival(long id, String body) throws Exception {
+        return mvc.perform(put("/api/admin/purchase-orders/{id}/expected-arrival", id)
+            .header("Authorization", token(admin)).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private JsonNode create(long product, int quantity) throws Exception {

@@ -13,19 +13,39 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 
 public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus status, String createdBy,
-                               Instant createdAt, String cancelledBy, Instant cancelledAt, List<Line> lines) {
+                               Instant createdAt, LocalDate expectedArrivalDate, boolean overdue,
+                               String cancelledBy, Instant cancelledAt, List<Line> lines) {
     public PurchaseOrderDTO(PurchaseOrder order) {
         this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
-            order.getCancelledBy(), order.getCancelledAt(), order.getLines().stream().map(Line::new).toList());
+            order.getExpectedArrivalDate(), isOverdue(order), order.getCancelledBy(), order.getCancelledAt(),
+            order.getLines().stream().map(Line::new).toList());
     }
 
-    public record Summary(Long id, String supplier, PurchaseOrderStatus status, String createdBy, Instant createdAt) {
+    public record Summary(Long id, String supplier, PurchaseOrderStatus status, String createdBy, Instant createdAt,
+                          LocalDate expectedArrivalDate, boolean overdue) {
         public Summary(PurchaseOrder order) {
-            this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt());
+            this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
+                order.getExpectedArrivalDate(), isOverdue(order));
         }
+    }
+
+    public record Incoming(Long id, String supplier, PurchaseOrderStatus status, LocalDate expectedArrivalDate,
+                           boolean overdue, int remainingQuantity) {
+        public Incoming(PurchaseOrder order, int remainingQuantity) {
+            this(order.getId(), order.getSupplier(), order.getStatus(), order.getExpectedArrivalDate(),
+                isOverdue(order), remainingQuantity);
+        }
+    }
+
+    private static boolean isOverdue(PurchaseOrder order) {
+        return (order.getStatus() == PurchaseOrderStatus.OPEN || order.getStatus() == PurchaseOrderStatus.PARTIALLY_RECEIVED)
+            && order.getExpectedArrivalDate() != null
+            && order.getExpectedArrivalDate().isBefore(LocalDate.now(ZoneOffset.UTC));
     }
 
     public record Line(Long id, Long productId, String sku, String productName, String size, String color,
@@ -45,7 +65,9 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
     }
 
     public record CreateRequest(@NotBlank @Size(max = 200) String supplier,
-                                @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines) {}
+                                @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines,
+                                LocalDate expectedArrivalDate) {}
+    public record ArrivalUpdate(@NotNull Boolean enabled, LocalDate expectedDate, LocalDate expectedArrivalDate) {}
     public record CreateLine(@NotNull @Positive Long productId,
                              @NotNull @Positive @Max(Integer.MAX_VALUE) BigDecimal quantity) {}
     public record ReceiveRequest(@NotNull @Positive Long lineId, @NotBlank @Size(max = 36) String requestKey,

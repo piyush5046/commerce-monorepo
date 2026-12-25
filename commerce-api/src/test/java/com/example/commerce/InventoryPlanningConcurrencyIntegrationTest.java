@@ -80,7 +80,7 @@ class InventoryPlanningConcurrencyIntegrationTest {
         product.setReplenishmentTarget(10);
         product = products.saveAndFlush(product);
         var order = purchaseOrderService.create(new PurchaseOrderDTO.CreateRequest("Supplier",
-            List.of(new PurchaseOrderDTO.CreateLine(product.getId(), BigDecimal.valueOf(4)))));
+            List.of(new PurchaseOrderDTO.CreateLine(product.getId(), BigDecimal.valueOf(4))), null));
         ready = new CountDownLatch(1);
         resume = new CountDownLatch(1);
         var executor = Executors.newSingleThreadExecutor();
