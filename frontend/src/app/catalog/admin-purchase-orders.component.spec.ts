@@ -5,6 +5,7 @@ import { InventoryItem } from '../models/product.model';
 import { PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchasePage, PurchaseReceipt } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
+import { SupplierService } from '../services/supplier.service';
 import { AdminPurchaseOrdersComponent } from './admin-purchase-orders.component';
 
 describe('AdminPurchaseOrdersComponent', () => {
@@ -14,7 +15,7 @@ describe('AdminPurchaseOrdersComponent', () => {
     incomingQuantity: '2', suggestedOrderQuantity: 8,
   };
   const order: PurchaseOrder = {
-    id: 42, supplier: 'Supplier', status: 'OPEN', createdBy: 'admin@example.com',
+    id: 42, supplier: 'Supplier', supplierId: null, status: 'OPEN', createdBy: 'admin@example.com',
     createdAt: '2026-01-01T00:00:00Z', cancelledBy: null, cancelledAt: null,
     expectedArrivalDate: '2000-01-01', overdue: true, nextFollowUpDate: null, followUpDue: false,
     lines: [{ id: 13, productId: 8, sku: sku.sku, productName: 'Chair', size: 'M', color: 'Blue',
@@ -30,6 +31,10 @@ describe('AdminPurchaseOrdersComponent', () => {
   async function setup(options: { query?: Record<string, string>; failFirstReceipt?: boolean; conflict?: boolean } = {}) {
     const inventory = { getInventory: vi.fn(() => of({
       items: [sku], page: 0, size: 20, totalElements: 1, totalPages: 1,
+    })) };
+    const suppliers = { list: vi.fn(() => of({
+      items: [{ id: 7, name: 'Directory supplier', contactName: 'Alex', email: null, phone: null, active: true, revision: 0 }],
+      page: 0, size: 20, totalElements: 1, totalPages: 1,
     })) };
     const purchaseOrders = {
       list: vi.fn((page: number, _status: PurchaseOrderListFilter) =>
@@ -66,11 +71,12 @@ describe('AdminPurchaseOrdersComponent', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(options.query ?? {}) } } },
         { provide: ProductService, useValue: inventory },
         { provide: PurchaseOrderService, useValue: purchaseOrders },
+        { provide: SupplierService, useValue: suppliers },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(AdminPurchaseOrdersComponent);
     fixture.detectChanges();
-    return { fixture, inventory, purchaseOrders };
+    return { fixture, inventory, purchaseOrders, suppliers };
   }
 
   it('starts from an inventory SKU and creates a multi-step purchase order', async () => {
@@ -91,6 +97,46 @@ describe('AdminPurchaseOrdersComponent', () => {
     expect(inventory.getInventory).toHaveBeenCalledTimes(2);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('It has not been sent to the supplier');
+  });
+
+  it('selects a directory supplier and submits its ID instead of free text', async () => {
+    const { fixture, purchaseOrders, suppliers } = await setup();
+    const component = fixture.componentInstance;
+    component.addLine(sku, 2);
+    const button = (label: string) => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(element => element.textContent?.trim() === label)!;
+    button('Choose from supplier directory').click();
+    fixture.detectChanges();
+    expect(suppliers.list).toHaveBeenCalledWith('', 0, 'active');
+    button('Select supplier #7').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Directory supplier: Directory supplier');
+    component.create('', '', true);
+    expect(purchaseOrders.create).toHaveBeenCalledWith(null, [{ productId: 8, quantity: 2 }], null, 7);
+    expect(component.selectedSupplier()).toBeNull();
+  });
+
+  it('retains the selected supplier and draft if it was archived before creation', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    fixture.componentInstance.addLine(sku, 2);
+    fixture.componentInstance.selectedSupplier.set({
+      id: 7, name: 'Directory supplier', contactName: null, email: null, phone: null, active: true, revision: 0,
+    });
+    purchaseOrders.create.mockReturnValueOnce(throwError(() => ({ status: 409 })));
+    fixture.componentInstance.create('', '', true);
+    expect(fixture.componentInstance.error()).toContain('archived');
+    expect(fixture.componentInstance.draft()).toHaveLength(1);
+    expect(fixture.componentInstance.selectedSupplier()?.id).toBe(7);
+  });
+
+  it('links a historical order to its supplier record', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    purchaseOrders.get.mockReturnValueOnce(of({ ...order, supplierId: 7 }));
+    fixture.componentInstance.refreshDetail();
+    fixture.detectChanges();
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a'))
+      .find(element => element.textContent?.includes('View supplier record'))!;
+    expect(link.getAttribute('href')).toBe('/admin/suppliers?supplierId=7');
   });
 
   it('retries an uncertain receipt with the same idempotency key and payload', async () => {
