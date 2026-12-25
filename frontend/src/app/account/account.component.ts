@@ -3,6 +3,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AccountService } from '../services/account.service';
 import { AuthService } from '../auth/auth.service';
+import { RecommendationsComponent } from '../catalog/recommendations.component';
 import {
   AbandonedCartPreferences, AccountProfile, ShipmentNotificationPreferences,
 } from '../models/account.model';
@@ -10,9 +11,10 @@ import {
 @Component({
   selector: 'app-account',
   standalone: true,
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, RecommendationsComponent],
   template: `
     <h2>Account</h2>
+    <app-recommendations mode="personalized" />
     @if (error()) { <p role="alert" style="color:#b91c1c;">{{ error() }}</p> }
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (profile(); as account) {

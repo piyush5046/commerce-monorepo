@@ -12,12 +12,14 @@ import { WishlistService } from '../services/wishlist.service';
 import { ProductQuestionService } from '../services/product-question.service';
 import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
 import { ProductDetailComponent } from './product-detail.component';
+import { RecommendationService } from '../services/recommendation.service';
 
 describe('ProductDetailComponent', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        { provide: RecommendationService, useValue: { together: () => of({ source: 'POPULAR', products: [] }) } },
         { provide: ProductQuestionService, useValue: {
           getProductQuestions: () => of([]),
           submitQuestion: () => of({
@@ -92,7 +94,7 @@ describe('ProductDetailComponent', () => {
         { provide: ProductQuestionService, useValue: questionService },
         { provide: CartService, useValue: cart },
         { provide: WishlistService, useValue: wishlist },
-        { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
+        { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false, token: () => 'token' } },
         {
           provide: ProductReviewService,
           useValue: { getProductReviews: () => of({
@@ -172,7 +174,7 @@ describe('ProductDetailComponent', () => {
           updating: signal(false), errorMessage: signal(null),
         } },
         { provide: WishlistService, useValue: { errorMessage: signal(null) } },
-        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false, token: () => null } },
         { provide: ProductReviewService, useValue: { getProductReviews: getReviews } },
       ],
     }).compileComponents();
@@ -222,7 +224,7 @@ describe('ProductDetailComponent', () => {
         } },
         { provide: CartService, useValue: cart },
         { provide: WishlistService, useValue: { errorMessage: signal(null) } },
-        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false, token: () => null } },
         { provide: ProductReviewService, useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) } },
       ],
     }).compileComponents();
@@ -275,7 +277,7 @@ describe('ProductDetailComponent', () => {
           addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
         } },
         { provide: WishlistService, useValue: { errorMessage: signal(null) } },
-        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => false, token: () => null } },
         { provide: ProductReviewService, useValue: {
           getProductReviews: () => of({ reviews: [], totalReviews: 0 }),
         } },
@@ -313,7 +315,7 @@ describe('ProductDetailComponent', () => {
           addProduct: vi.fn(), loading: signal(false), syncing: signal(false), updating: signal(false),
         } },
         { provide: WishlistService, useValue: { errorMessage: signal(null) } },
-        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => true } },
+        { provide: AuthService, useValue: { isAuthenticated: () => false, isAdmin: () => true, token: () => null } },
         { provide: ProductReviewService, useValue: { getProductReviews: () => of({ reviews: [], totalReviews: 0 }) } },
       ],
     }).compileComponents();
@@ -379,7 +381,7 @@ describe('ProductDetailComponent', () => {
           getVariantPriceDropAlert,
           setVariantPriceDropAlert,
         } },
-        { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false } },
+        { provide: AuthService, useValue: { isAuthenticated: () => true, isAdmin: () => false, token: () => 'token' } },
         { provide: ProductReviewService, useValue: {
           getProductReviews: () => of({ reviews: [], totalReviews: 0 }),
         } },

@@ -57,6 +57,9 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @EntityGraph(attributePaths = "category")
     List<Product> findByParentProductIsNull();
 
+    @EntityGraph(attributePaths = "category")
+    List<Product> findByIdIn(List<Long> ids);
+
     @Query("""
         select p.parentProduct.id, count(p), sum(p.stockQuantity)
         from Product p where p.parentProduct.id in :ids group by p.parentProduct.id

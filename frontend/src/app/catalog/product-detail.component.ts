@@ -14,11 +14,12 @@ import { ProductComparisonService } from './product-comparison.service';
 import { ProductQuestion } from '../models/product-question.model';
 import { ProductQuestionService } from '../services/product-question.service';
 import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.service';
+import { RecommendationsComponent } from './recommendations.component';
 
 @Component({
   selector: 'app-product-detail',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, DecimalPipe, RouterLink],
+  imports: [MoneyPipe, DatePipe, DecimalPipe, RouterLink, RecommendationsComponent],
   template: `
     <p><a routerLink="/">Back to products</a></p>
     @if (loading()) {
@@ -181,6 +182,7 @@ import { GiftRegistryCheckoutService } from '../services/gift-registry-checkout.
         </button>
         @if (comparison.error()) { <p role="alert">{{ comparison.error() }}</p> }
       </article>
+      <app-recommendations mode="together" [productIds]="[item.id]" />
       @if (auth.isAdmin()) {
         <section aria-label="Manage product options">
           <h3>Manage options</h3>

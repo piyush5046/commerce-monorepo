@@ -6,6 +6,10 @@ import {
 import { AuthService } from '../auth/auth.service';
 import { AccountService } from '../services/account.service';
 import { AccountComponent } from './account.component';
+import { RecommendationService } from '../services/recommendation.service';
+import { StoreCurrencyService } from '../services/store-currency.service';
+import { signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 
 describe('AccountComponent shipment preferences', () => {
   const profile: AccountProfile = {
@@ -35,7 +39,10 @@ describe('AccountComponent shipment preferences', () => {
       imports: [AccountComponent],
       providers: [
         { provide: AccountService, useValue: accountService },
-        { provide: AuthService, useValue: { acceptAuthResponse: vi.fn() } },
+        { provide: AuthService, useValue: { acceptAuthResponse: vi.fn(), token: () => 'token' } },
+        { provide: RecommendationService, useValue: { personalized: () => of({ source: 'POPULAR', products: [] }) } },
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        provideRouter([]),
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(AccountComponent);
@@ -87,7 +94,10 @@ describe('AccountComponent shipment preferences', () => {
       imports: [AccountComponent],
       providers: [
         { provide: AccountService, useValue: accountService },
-        { provide: AuthService, useValue: { acceptAuthResponse: vi.fn() } },
+        { provide: AuthService, useValue: { acceptAuthResponse: vi.fn(), token: () => 'token' } },
+        { provide: RecommendationService, useValue: { personalized: () => of({ source: 'POPULAR', products: [] }) } },
+        { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
+        provideRouter([]),
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(AccountComponent);

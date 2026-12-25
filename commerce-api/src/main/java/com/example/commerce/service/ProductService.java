@@ -135,6 +135,18 @@ public class ProductService {
         return toResponseDTO(product, ratingSummaries(List.of(root)).get(root.getId()), variantStats(List.of(product)).get(product.getId()));
     }
 
+    public List<ProductResponseDTO> getProductsByIds(List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        List<Product> products = productRepository.findByIdIn(ids);
+        Map<Long, ProductReviewRepository.RatingSummary> summaries = ratingSummaries(products);
+        Map<Long, VariantStats> variants = variantStats(products);
+        Map<Long, ProductResponseDTO> byId = products.stream().collect(Collectors.toMap(
+            Product::getId,
+            product -> toResponseDTO(product, summaries.get(product.getId()), variants.get(product.getId()))
+        ));
+        return ids.stream().filter(byId::containsKey).map(byId::get).toList();
+    }
+
     public ProductPriceHistoryResponseDTO getPriceHistory(Long id) {
         return priceHistoryService.getPriceHistory(findProductOrThrow(id));
     }
