@@ -42,6 +42,14 @@ export class ProductService {
     });
   }
 
+  updatePreferredSupplier(id: number, expectedSupplierId: number | null, supplierId: number | null): Observable<InventoryItem> {
+    return this.http.put<InventoryItem>(`${this.inventoryUrl}/${id}/preferred-supplier`, {
+      expectedSupplierId,
+      enabled: supplierId !== null,
+      supplierId,
+    });
+  }
+
   getProducts(): Observable<Product[]> {
     return this.http.get<Product[]>(this.apiUrl);
   }

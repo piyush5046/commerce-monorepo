@@ -2,7 +2,7 @@ import { DatePipe } from '@angular/common';
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
-import { InventoryItem, InventoryPage } from '../models/product.model';
+import { InventoryItem, InventoryPage, PreferredSupplier } from '../models/product.model';
 import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
@@ -69,7 +69,14 @@ interface DraftLine {
     <h4>Items to order</h4>
     @for (line of draft(); track line.item.id) {
       <p>{{ line.item.sku }} — {{ line.quantity }}
-        <button type="button" (click)="removeLine(line.item.id)" [disabled]="saving()">Remove</button></p>
+        <button type="button" (click)="removeLine(line.item.id)" [disabled]="saving()">Remove</button>
+        @if (line.item.preferredSupplier; as preferred) {
+          <br />Preferred supplier for {{ line.item.sku }}: {{ preferred.name }}
+          @if (preferred.active) {
+            <button type="button" (click)="usePreferredSupplier(preferred)" [disabled]="saving() || !!pending()">Use this supplier</button>
+          } @else { (archived; unavailable for new orders) }
+        }
+      </p>
     } @empty { <p>No items selected.</p> }
     <button type="button" (click)="create(supplier.value, arrival.value, arrival.validity.valid)" [disabled]="saving() || !!pending() || draft().length === 0">Create purchase order</button>
 
@@ -258,7 +265,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   private incomingPageNumber = 0;
   readonly query = signal('');
   readonly draft = signal<DraftLine[]>([]);
-  readonly selectedSupplier = signal<Supplier | null>(null);
+  readonly selectedSupplier = signal<Pick<Supplier, 'id' | 'name'> | null>(null);
   readonly inventory = signal<InventoryPage | null>(null);
   readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
   readonly listFilter = signal<PurchaseOrderListFilter>('all');
@@ -472,6 +479,10 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   }
 
   removeLine(id: number): void { this.draft.update(lines => lines.filter(line => line.item.id !== id)); }
+
+  usePreferredSupplier(supplier: PreferredSupplier): void {
+    if (!this.saving() && !this.pending() && supplier.active) this.selectedSupplier.set(supplier);
+  }
 
   create(supplier: string, arrival: string, arrivalValid: boolean): void {
     if (this.saving() || this.pending()) return;

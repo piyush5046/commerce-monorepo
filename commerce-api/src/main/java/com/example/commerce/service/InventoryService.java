@@ -3,9 +3,11 @@ package com.example.commerce.service;
 import com.example.commerce.dto.InventoryItemDTO;
 import com.example.commerce.entity.InventoryMovementReason;
 import com.example.commerce.entity.Product;
+import com.example.commerce.entity.Supplier;
 import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.PurchaseOrderRepository;
+import com.example.commerce.repository.SupplierRepository;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Collection;
@@ -29,14 +31,17 @@ public class InventoryService {
     private final InventoryMovementService movements;
     private final LowStockAlertService lowStockAlerts;
     private final PurchaseOrderRepository purchaseOrders;
+    private final SupplierRepository suppliers;
 
     public InventoryService(ProductRepository products, StockAlertService stockAlerts, InventoryMovementService movements,
-                            LowStockAlertService lowStockAlerts, PurchaseOrderRepository purchaseOrders) {
+                            LowStockAlertService lowStockAlerts, PurchaseOrderRepository purchaseOrders,
+                            SupplierRepository suppliers) {
         this.products = products;
         this.stockAlerts = stockAlerts;
         this.movements = movements;
         this.lowStockAlerts = lowStockAlerts;
         this.purchaseOrders = purchaseOrders;
+        this.suppliers = suppliers;
     }
 
     public Page<InventoryItemDTO> list(String status, int threshold, String query, Pageable pageable) {
@@ -71,6 +76,23 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Replenishment target changed. Refresh and try again.");
         }
         product.setReplenishmentTarget(target);
+        return item(product);
+    }
+
+    @Transactional
+    public InventoryItemDTO updatePreferredSupplier(Long id, Long expected, Long supplierId) {
+        Supplier supplier = supplierId == null ? null : suppliers.findByIdForUpdate(supplierId)
+            .orElseThrow(() -> new ResourceNotFoundException("Supplier not found"));
+        if (supplier != null && !supplier.isActive()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Supplier is archived");
+        }
+        var product = products.findByIdForUpdate(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+        Long current = product.getPreferredSupplier() == null ? null : product.getPreferredSupplier().getId();
+        if (!Objects.equals(current, expected)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Preferred supplier changed. Refresh and try again.");
+        }
+        product.setPreferredSupplier(supplier);
         return item(product);
     }
 

@@ -12,7 +12,7 @@ describe('AdminPurchaseOrdersComponent', () => {
   const sku: InventoryItem = {
     id: 8, productId: 7, name: 'Chair', sku: 'CHAIR-BLUE', size: 'M', color: 'Blue',
     stockQuantity: 0, reorderPoint: 2, replenishmentTarget: 10,
-    incomingQuantity: '2', suggestedOrderQuantity: 8,
+    incomingQuantity: '2', suggestedOrderQuantity: 8, preferredSupplier: null,
   };
   const order: PurchaseOrder = {
     id: 42, supplier: 'Supplier', supplierId: null, status: 'OPEN', createdBy: 'admin@example.com',
@@ -116,11 +116,30 @@ describe('AdminPurchaseOrdersComponent', () => {
     expect(component.selectedSupplier()).toBeNull();
   });
 
+  it('offers active per-SKU suggestions without replacing an explicit supplier', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    const component = fixture.componentInstance;
+    component.addLine({ ...sku, preferredSupplier: { id: 4, name: 'Preferred', active: true } }, 2);
+    component.addLine({ ...sku, id: 9, sku: 'OTHER', preferredSupplier: { id: 5, name: 'Archived', active: false } }, 1);
+    component.selectedSupplier.set({ id: 7, name: 'Already chosen' });
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Preferred supplier for CHAIR-BLUE: Preferred');
+    expect(element.textContent?.replace(/\s+/g, ' ')).toContain('Archived (archived; unavailable for new orders)');
+    expect(component.selectedSupplier()?.id).toBe(7);
+    const buttons = Array.from(element.querySelectorAll('button')).filter(button => button.textContent?.trim() === 'Use this supplier');
+    expect(buttons).toHaveLength(1);
+    buttons[0].click();
+    expect(component.selectedSupplier()?.id).toBe(4);
+    component.create('', '', true);
+    expect(purchaseOrders.create).toHaveBeenCalledWith(null, [{ productId: 8, quantity: 2 }, { productId: 9, quantity: 1 }], null, 4);
+  });
+
   it('retains the selected supplier and draft if it was archived before creation', async () => {
     const { fixture, purchaseOrders } = await setup();
     fixture.componentInstance.addLine(sku, 2);
     fixture.componentInstance.selectedSupplier.set({
-      id: 7, name: 'Directory supplier', contactName: null, email: null, phone: null, active: true, revision: 0,
+      id: 7, name: 'Directory supplier',
     });
     purchaseOrders.create.mockReturnValueOnce(throwError(() => ({ status: 409 })));
     fixture.componentInstance.create('', '', true);

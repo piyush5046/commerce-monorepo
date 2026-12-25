@@ -105,4 +105,20 @@ describe('ProductService search', () => {
     disable.flush({});
     http.verify();
   });
+
+  it('sends guarded preferred-supplier assignments and clears', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(ProductService);
+    service.updatePreferredSupplier(12, null, 7).subscribe();
+    const assign = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12/preferred-supplier`);
+    expect(assign.request.method).toBe('PUT');
+    expect(assign.request.body).toEqual({ expectedSupplierId: null, enabled: true, supplierId: 7 });
+    assign.flush({});
+    service.updatePreferredSupplier(12, 7, null).subscribe();
+    const clear = http.expectOne(`${environment.apiBaseUrl}/admin/inventory/12/preferred-supplier`);
+    expect(clear.request.body).toEqual({ expectedSupplierId: 7, enabled: false, supplierId: null });
+    clear.flush({});
+    http.verify();
+  });
 });

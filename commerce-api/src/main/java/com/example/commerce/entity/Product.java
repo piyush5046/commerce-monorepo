@@ -37,6 +37,10 @@ public class Product {
     @Column(name = "replenishment_target")
     private Integer replenishmentTarget;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "preferred_supplier_id")
+    private Supplier preferredSupplier;
+
     @Column(name = "low_stock_alert_generation", nullable = false)
     private long lowStockAlertGeneration;
 
@@ -81,6 +85,8 @@ public class Product {
     public void setReorderPoint(Integer reorderPoint) { this.reorderPoint = reorderPoint; }
     public Integer getReplenishmentTarget() { return replenishmentTarget; }
     public void setReplenishmentTarget(Integer replenishmentTarget) { this.replenishmentTarget = replenishmentTarget; }
+    public Supplier getPreferredSupplier() { return preferredSupplier; }
+    public void setPreferredSupplier(Supplier preferredSupplier) { this.preferredSupplier = preferredSupplier; }
     public long getLowStockAlertGeneration() { return lowStockAlertGeneration; }
     public void incrementLowStockAlertGeneration() {
         lowStockAlertGeneration = Math.addExact(lowStockAlertGeneration, 1);

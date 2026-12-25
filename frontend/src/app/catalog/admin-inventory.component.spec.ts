@@ -3,13 +3,14 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { InventoryItem, InventoryPage } from '../models/product.model';
 import { ProductService } from '../services/product.service';
+import { SupplierService } from '../services/supplier.service';
 import { AdminInventoryComponent } from './admin-inventory.component';
 
 describe('AdminInventoryComponent', () => {
   const item: InventoryItem = {
     id: 2, productId: 1, name: 'Chair', sku: 'CHAIR-BLUE',
     size: 'M', color: 'Blue', stockQuantity: 3, reorderPoint: null,
-    replenishmentTarget: null, incomingQuantity: '0', suggestedOrderQuantity: null,
+    replenishmentTarget: null, incomingQuantity: '0', suggestedOrderQuantity: null, preferredSupplier: null,
   };
   const page: InventoryPage = { items: [item], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 
@@ -164,5 +165,57 @@ describe('AdminInventoryComponent', () => {
     fixture.detectChanges();
     fixture.componentInstance.saveTarget(item, 10);
     expect(fixture.componentInstance.error()).toContain('Refresh');
+  });
+
+  it('shows archived preferences and assigns or clears a supplier for a SKU', async () => {
+    const archived = { id: 9, name: 'Old supplier', active: false };
+    const current = { ...item, preferredSupplier: archived };
+    const selected = { id: 7, name: 'Active supplier', active: true, contactName: null, email: null, phone: null, revision: 0 };
+    const service = {
+      getInventory: vi.fn(() => of({ ...page, items: [current] })),
+      updatePreferredSupplier: vi.fn(() => of(current)),
+    };
+    const suppliers = { list: vi.fn(() => of({ items: [selected], page: 0, size: 20, totalElements: 1, totalPages: 1 })) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }, { provide: SupplierService, useValue: suppliers }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => Array.from(element.querySelectorAll('button'))
+      .find(candidate => candidate.textContent?.trim() === label)!;
+    expect(element.textContent?.replace(/\s+/g, ' ')).toContain('Old supplier (archived)');
+    button('Choose preferred supplier').click();
+    fixture.detectChanges();
+    button('Choose from supplier directory').click();
+    fixture.detectChanges();
+    expect(suppliers.list).toHaveBeenCalledWith('', 0, 'active');
+    button('Select supplier #7').click();
+    expect(service.updatePreferredSupplier).toHaveBeenCalledWith(2, 9, 7);
+    fixture.detectChanges();
+    button('Clear preferred supplier').click();
+    expect(service.updatePreferredSupplier).toHaveBeenLastCalledWith(2, 9, null);
+  });
+
+  it('requires a successful refresh after an uncertain preferred supplier change', async () => {
+    const service = {
+      getInventory: vi.fn(() => of(page)),
+      updatePreferredSupplier: vi.fn(() => throwError(() => ({ status: 409 }))),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const selected = { id: 7, name: 'Supplier', active: true, contactName: null, email: null, phone: null, revision: 0 };
+    fixture.componentInstance.savePreferredSupplier(item, selected);
+    expect(fixture.componentInstance.error()).toContain('Refresh');
+    fixture.componentInstance.savePreferredSupplier(item, selected);
+    expect(service.updatePreferredSupplier).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.load();
+    fixture.componentInstance.savePreferredSupplier(item, selected);
+    expect(service.updatePreferredSupplier).toHaveBeenCalledTimes(2);
   });
 });

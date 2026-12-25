@@ -38,7 +38,7 @@ import { SupplierService } from '../services/supplier.service';
   `,
 })
 export class SupplierPickerComponent implements OnDestroy {
-  @Input() selected: Supplier | null = null;
+  @Input() selected: Pick<Supplier, 'id' | 'name'> | null = null;
   @Input() disabled = false;
   @Output() selectedChange = new EventEmitter<Supplier | null>();
   private readonly directory = inject(SupplierService);
