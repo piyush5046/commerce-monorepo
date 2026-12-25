@@ -17,6 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -28,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/admin/inventory")
+@CrossOrigin(origins = "http://localhost:4200")
 public class AdminInventoryController {
     private static final Set<String> STATUSES = Set.of("all", "out_of_stock", "low_stock", "in_stock", "reorder");
     private final InventoryService inventoryService;
@@ -100,13 +102,14 @@ public class AdminInventoryController {
     ) {}
 
     public record Movement(long id, long productId, String sku, String productName, int previousStock,
-        int newStock, long change, InventoryMovementReason reason, Long orderId, String orderNumber,
+        int newStock, long change, InventoryMovementReason reason, Long orderId, String orderNumber, Long purchaseOrderId,
         String actor, Instant createdAt) {
         public Movement(InventoryMovement movement) {
             this(movement.getId(), movement.getProductId(), movement.getSku(), movement.getProductName(),
                 movement.getPreviousStock(), movement.getNewStock(),
                 (long) movement.getNewStock() - movement.getPreviousStock(), movement.getReason(),
-                movement.getOrderId(), movement.getOrderNumber(), movement.getActor(), movement.getCreatedAt());
+                movement.getOrderId(), movement.getOrderNumber(), movement.getPurchaseOrderId(),
+                movement.getActor(), movement.getCreatedAt());
         }
     }
 

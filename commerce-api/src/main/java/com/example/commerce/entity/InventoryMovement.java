@@ -34,6 +34,8 @@ public class InventoryMovement {
     private Long orderId;
     @Column(name = "order_number", length = 40)
     private String orderNumber;
+    @Column(name = "purchase_order_id")
+    private Long purchaseOrderId;
     @Column(length = 255)
     private String actor;
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -43,6 +45,11 @@ public class InventoryMovement {
 
     public InventoryMovement(Long productId, String sku, String productName, int previousStock, int newStock,
         InventoryMovementReason reason, Long orderId, String orderNumber, String actor) {
+        this(productId, sku, productName, previousStock, newStock, reason, orderId, orderNumber, actor, null);
+    }
+
+    public InventoryMovement(Long productId, String sku, String productName, int previousStock, int newStock,
+        InventoryMovementReason reason, Long orderId, String orderNumber, String actor, Long purchaseOrderId) {
         this.productId = productId;
         this.sku = sku;
         this.productName = productName;
@@ -52,6 +59,7 @@ public class InventoryMovement {
         this.orderId = orderId;
         this.orderNumber = orderNumber;
         this.actor = actor;
+        this.purchaseOrderId = purchaseOrderId;
     }
 
     @PrePersist
@@ -66,6 +74,7 @@ public class InventoryMovement {
     public InventoryMovementReason getReason() { return reason; }
     public Long getOrderId() { return orderId; }
     public String getOrderNumber() { return orderNumber; }
+    public Long getPurchaseOrderId() { return purchaseOrderId; }
     public String getActor() { return actor; }
     public Instant getCreatedAt() { return createdAt; }
 }

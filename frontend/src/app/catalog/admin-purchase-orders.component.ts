@@ -1,0 +1,370 @@
+import { DatePipe } from '@angular/common';
+import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { forkJoin, Subscription } from 'rxjs';
+import { InventoryItem, InventoryPage } from '../models/product.model';
+import { PurchaseOrder, PurchaseOrderLine, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { ProductService } from '../services/product.service';
+import { PurchaseOrderService } from '../services/purchase-order.service';
+
+interface DraftLine {
+  item: InventoryItem;
+  quantity: number;
+}
+
+@Component({
+  selector: 'app-admin-purchase-orders',
+  standalone: true,
+  imports: [DatePipe, RouterLink],
+  template: `
+    <h2>Purchase orders</h2>
+    <p><a routerLink="/admin/inventory">Back to inventory</a></p>
+    <p>Purchase orders are internal records; they are not sent to suppliers. Record each SKU received separately.</p>
+    @if (message()) { <p role="status">{{ message() }}</p> }
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+
+    <h3>Create purchase order</h3>
+    <label>Supplier <input #supplier maxlength="200" [disabled]="saving()" /></label>
+    <form (submit)="$event.preventDefault(); searchSkus(search.value)">
+      <label>Find SKU or product <input #search type="search" maxlength="100" [value]="query()" /></label>
+      <button type="submit">Search inventory</button>
+    </form>
+    @if (inventoryLoading()) {
+      <p>Loading inventory...</p>
+    } @else if (inventoryError()) {
+      <p role="alert">Could not load inventory. <button type="button" (click)="loadInventory()">Retry</button></p>
+    } @else if (inventory(); as page) {
+      <table border="1" cellpadding="6">
+        <thead><tr><th>SKU</th><th>Product / option</th><th>Stock</th><th>Order quantity</th></tr></thead>
+        <tbody>
+          @for (item of page.items; track item.id) {
+            <tr>
+              <td>{{ item.sku }}</td><td>{{ item.name }} / {{ optionLabel(item.size, item.color) }}</td>
+              <td>{{ item.stockQuantity }}</td>
+              <td><label>Quantity for {{ item.sku }}
+                <input #quantity type="number" min="1" max="2147483647" step="1" value="1" [disabled]="saving()" />
+              </label>
+              <button type="button" (click)="addLine(item, quantity.valueAsNumber)" [disabled]="saving()">Add</button></td>
+            </tr>
+          } @empty { <tr><td colspan="4">No matching SKUs.</td></tr> }
+        </tbody>
+      </table>
+      <p>Page {{ page.totalPages ? page.page + 1 : 0 }} of {{ page.totalPages }}</p>
+      <button type="button" (click)="inventoryPage(page.page - 1)" [disabled]="page.page === 0">Previous SKUs</button>
+      <button type="button" (click)="inventoryPage(page.page + 1)" [disabled]="page.page + 1 >= page.totalPages">Next SKUs</button>
+    }
+    <h4>Items to order</h4>
+    @for (line of draft(); track line.item.id) {
+      <p>{{ line.item.sku }} — {{ line.quantity }}
+        <button type="button" (click)="removeLine(line.item.id)" [disabled]="saving()">Remove</button></p>
+    } @empty { <p>No items selected.</p> }
+    <button type="button" (click)="create(supplier.value)" [disabled]="saving() || !!pending() || draft().length === 0">Create purchase order</button>
+
+    <h3>Purchase orders</h3>
+    @if (listLoading()) {
+      <p>Loading purchase orders...</p>
+    } @else if (listError()) {
+      <p role="alert">Could not load purchase orders. <button type="button" (click)="loadList()">Retry</button></p>
+    } @else if (orders(); as page) {
+      <table border="1" cellpadding="6">
+        <thead><tr><th>Order</th><th>Supplier</th><th>Status</th><th>Created (UTC)</th><th></th></tr></thead>
+        <tbody>
+          @for (order of page.items; track order.id) {
+            <tr><td>#{{ order.id }}</td><td>{{ order.supplier }}</td><td>{{ order.status }}</td>
+              <td>{{ order.createdAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td>
+              <td><button type="button" (click)="open(order.id)" [disabled]="saving() || !!pending()">View</button></td></tr>
+          } @empty { <tr><td colspan="5">No purchase orders yet.</td></tr> }
+        </tbody>
+      </table>
+      <p>Page {{ page.totalPages ? page.page + 1 : 0 }} of {{ page.totalPages }}</p>
+      <button type="button" (click)="orderPage(page.page - 1)" [disabled]="page.page === 0">Previous orders</button>
+      <button type="button" (click)="orderPage(page.page + 1)" [disabled]="page.page + 1 >= page.totalPages">Next orders</button>
+      <button type="button" (click)="loadList()">Refresh orders</button>
+    }
+
+    @if (detailLoading()) {
+      <p>Loading purchase order...</p>
+    } @else if (detailError()) {
+      <p role="alert">Could not load purchase order. <button type="button" (click)="refreshDetail()">Retry</button></p>
+    } @else if (detail(); as order) {
+      <h3>Purchase order #{{ order.id }} — {{ order.supplier }}</h3>
+      <p>Status: {{ order.status }} · Created by {{ order.createdBy }}</p>
+      @if (order.cancelledAt) { <p>Cancelled by {{ order.cancelledBy }} at {{ order.cancelledAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC.</p> }
+      <table border="1" cellpadding="6">
+        <thead><tr><th>SKU</th><th>Product / option</th><th>Ordered</th><th>Received</th><th>Receive</th></tr></thead>
+        <tbody>
+          @for (line of order.lines; track line.id) {
+            <tr><td>{{ line.sku }}</td><td>{{ line.productName }} / {{ optionLabel(line.size, line.color) }}</td>
+              <td>{{ line.orderedQuantity }}</td><td>{{ line.receivedQuantity }}</td><td>
+              @if (isOpen(order) && line.receivedQuantity < line.orderedQuantity) {
+                <label>Receive {{ line.sku }}
+                  <input #receiveQuantity type="number" min="1" [max]="line.orderedQuantity - line.receivedQuantity"
+                    step="1" [value]="line.orderedQuantity - line.receivedQuantity" [disabled]="saving() || !!pending()" />
+                </label>
+                <button type="button" (click)="receive(order, line, receiveQuantity.valueAsNumber)"
+                  [disabled]="saving() || !!pending()">Record receipt</button>
+              } @else { — }
+              </td></tr>
+          }
+        </tbody>
+      </table>
+      @if (pending()) {
+        <p>Receipt outcome is unknown. Retry the same request safely, or refresh and inspect receipt history before discarding it.</p>
+        <button type="button" (click)="retryReceipt()" [disabled]="saving()">Retry same receipt</button>
+        <button type="button" (click)="discardPending()" [disabled]="saving()">Discard pending request and refresh</button>
+      }
+      @if (isOpen(order)) {
+        @if (confirmCancel()) {
+          <p>Cancel the unreceived quantities? Existing receipts and stock remain unchanged.</p>
+          <button type="button" (click)="cancel(order.id)" [disabled]="saving() || !!pending()">Confirm cancellation</button>
+          <button type="button" (click)="confirmCancel.set(false)">Keep order open</button>
+        } @else {
+          <button type="button" (click)="confirmCancel.set(true)" [disabled]="saving() || !!pending()">Cancel purchase order</button>
+        }
+      }
+      <button type="button" (click)="refreshDetail()" [disabled]="saving()">Refresh order</button>
+      <h4>Receipt history</h4>
+      @if (receiptHistory(); as history) {
+        <table border="1" cellpadding="6">
+          <thead><tr><th>Time (UTC)</th><th>SKU</th><th>Quantity</th><th>Received by</th></tr></thead>
+          <tbody>
+            @for (receipt of history.items; track receipt.id) {
+              <tr><td>{{ receipt.receivedAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td><td>{{ receipt.sku }}</td>
+                <td>{{ receipt.quantity }}</td><td>{{ receipt.receivedBy }}</td></tr>
+            } @empty { <tr><td colspan="4">No receipts recorded.</td></tr> }
+          </tbody>
+        </table>
+        <p>Page {{ history.totalPages ? history.page + 1 : 0 }} of {{ history.totalPages }}</p>
+        <button type="button" (click)="receiptPage(history.page - 1)" [disabled]="history.page === 0 || saving()">Previous receipts</button>
+        <button type="button" (click)="receiptPage(history.page + 1)" [disabled]="history.page + 1 >= history.totalPages || saving()">Next receipts</button>
+      }
+    }
+  `,
+})
+export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
+  private readonly products = inject(ProductService);
+  private readonly purchaseOrders = inject(PurchaseOrderService);
+  private readonly route = inject(ActivatedRoute);
+  private requests = new Subscription();
+  private inventoryRequest?: Subscription;
+  private detailRequest?: Subscription;
+  private listRequest?: Subscription;
+  private selectedId: number | null = null;
+  private skuPage = 0;
+  private listPage = 0;
+  private historyPage = 0;
+  readonly query = signal('');
+  readonly draft = signal<DraftLine[]>([]);
+  readonly inventory = signal<InventoryPage | null>(null);
+  readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
+  readonly detail = signal<PurchaseOrder | null>(null);
+  readonly receiptHistory = signal<PurchasePage<PurchaseReceipt> | null>(null);
+  readonly inventoryLoading = signal(false);
+  readonly inventoryError = signal(false);
+  readonly listLoading = signal(false);
+  readonly listError = signal(false);
+  readonly detailLoading = signal(false);
+  readonly detailError = signal(false);
+  readonly saving = signal(false);
+  readonly confirmCancel = signal(false);
+  readonly pending = signal<{ orderId: number; request: PurchaseReceiptRequest } | null>(null);
+  readonly error = signal<string | null>(null);
+  readonly message = signal<string | null>(null);
+
+  ngOnInit(): void {
+    const sku = this.route.snapshot.queryParamMap.get('sku');
+    const orderId = this.route.snapshot.queryParamMap.get('orderId');
+    if (sku && sku.length <= 100) this.query.set(sku);
+    this.loadInventory();
+    this.loadList();
+    if (orderId && /^[1-9]\d*$/.test(orderId) && Number.isSafeInteger(Number(orderId))) {
+      this.open(Number(orderId));
+    } else if (orderId) {
+      this.error.set('Invalid purchase order ID.');
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.requests.unsubscribe();
+    this.inventoryRequest?.unsubscribe();
+    this.listRequest?.unsubscribe();
+    this.detailRequest?.unsubscribe();
+  }
+
+  searchSkus(query: string): void {
+    this.query.set(query.trim());
+    this.skuPage = 0;
+    this.loadInventory();
+  }
+
+  inventoryPage(page: number): void { this.skuPage = page; this.loadInventory(); }
+  orderPage(page: number): void { this.listPage = page; this.loadList(); }
+  receiptPage(page: number): void { this.historyPage = page; this.refreshDetail(); }
+
+  loadInventory(): void {
+    this.inventoryRequest?.unsubscribe();
+    this.inventoryLoading.set(true);
+    this.inventoryError.set(false);
+    this.inventoryRequest = this.products.getInventory('all', 5, this.query(), this.skuPage).subscribe({
+      next: page => { this.inventory.set(page); this.inventoryLoading.set(false); },
+      error: () => { this.inventoryError.set(true); this.inventoryLoading.set(false); },
+    });
+  }
+
+  loadList(): void {
+    this.listRequest?.unsubscribe();
+    this.listLoading.set(true);
+    this.listError.set(false);
+    this.listRequest = this.purchaseOrders.list(this.listPage).subscribe({
+      next: page => { this.orders.set(page); this.listLoading.set(false); },
+      error: () => { this.listError.set(true); this.listLoading.set(false); },
+    });
+  }
+
+  open(id: number): void {
+    if (this.pending()) return;
+    this.selectedId = id;
+    this.historyPage = 0;
+    this.confirmCancel.set(false);
+    this.refreshDetail();
+  }
+
+  refreshDetail(): void {
+    if (this.selectedId === null) return;
+    this.detailRequest?.unsubscribe();
+    this.detailLoading.set(true);
+    this.detailError.set(false);
+    this.detailRequest = forkJoin({
+      order: this.purchaseOrders.get(this.selectedId),
+      receipts: this.purchaseOrders.receipts(this.selectedId, this.historyPage),
+    }).subscribe({
+      next: result => {
+        this.detail.set(result.order);
+        this.receiptHistory.set(result.receipts);
+        this.detailLoading.set(false);
+      },
+      error: () => { this.detailError.set(true); this.detailLoading.set(false); },
+    });
+  }
+
+  addLine(item: InventoryItem, quantity: number): void {
+    this.message.set(null);
+    if (!this.validQuantity(quantity)) {
+      this.error.set('Enter a positive whole quantity up to 2147483647.');
+    } else if (this.draft().some(line => line.item.id === item.id)) {
+      this.error.set('That SKU is already selected. Remove it before changing its quantity.');
+    } else if (this.draft().length >= 50) {
+      this.error.set('A purchase order can contain at most 50 SKUs.');
+    } else {
+      this.error.set(null);
+      this.draft.update(lines => [...lines, { item, quantity }]);
+    }
+  }
+
+  removeLine(id: number): void { this.draft.update(lines => lines.filter(line => line.item.id !== id)); }
+
+  create(supplier: string): void {
+    if (this.saving() || this.pending()) return;
+    const name = supplier.trim();
+    if (!name || name.length > 200 || this.draft().length === 0) {
+      this.error.set('Enter a supplier and select at least one SKU.');
+      return;
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.requests.add(this.purchaseOrders.create(name, this.draft().map(line => ({
+      productId: line.item.id, quantity: line.quantity,
+    }))).subscribe({
+      next: order => {
+        this.saving.set(false);
+        this.draft.set([]);
+        this.message.set(`Purchase order #${order.id} created. It has not been sent to the supplier.`);
+        this.listPage = 0;
+        this.loadList();
+        this.open(order.id);
+      },
+      error: () => {
+        this.saving.set(false);
+        this.error.set('Could not confirm creation. Refresh the order list before trying again.');
+      },
+    }));
+  }
+
+  receive(order: PurchaseOrder, line: PurchaseOrderLine, quantity: number): void {
+    if (this.saving() || this.pending()) return;
+    if (!this.validQuantity(quantity) || quantity > line.orderedQuantity - line.receivedQuantity) {
+      this.error.set('Enter a whole quantity within the remaining amount.');
+      return;
+    }
+    if (!globalThis.crypto?.randomUUID) {
+      this.error.set('A secure browser context is required to record receipts.');
+      return;
+    }
+    this.pending.set({ orderId: order.id, request: {
+      lineId: line.id, quantity, expectedReceived: line.receivedQuantity, requestKey: crypto.randomUUID(),
+    } });
+    this.retryReceipt();
+  }
+
+  retryReceipt(): void {
+    const pending = this.pending();
+    if (!pending || this.saving()) return;
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.requests.add(this.purchaseOrders.receive(pending.orderId, pending.request).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.pending.set(null);
+        this.message.set('Receipt recorded.');
+        this.historyPage = 0;
+        this.refreshDetail();
+        this.loadList();
+        this.loadInventory();
+      },
+      error: error => {
+        this.saving.set(false);
+        if (error.status === 400 || error.status === 404 || error.status === 409) {
+          this.pending.set(null);
+          this.error.set('Receipt was rejected. Refresh the order and check the remaining quantity and SKU.');
+          this.refreshDetail();
+        } else {
+          this.error.set('Could not confirm the receipt. Retry the same request or inspect history before discarding it.');
+        }
+      },
+    }));
+  }
+
+  discardPending(): void {
+    this.pending.set(null);
+    this.error.set(null);
+    this.historyPage = 0;
+    this.refreshDetail();
+  }
+
+  cancel(id: number): void {
+    if (this.saving() || this.pending()) return;
+    this.saving.set(true);
+    this.error.set(null);
+    this.requests.add(this.purchaseOrders.cancel(id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.confirmCancel.set(false);
+        this.message.set('Purchase order cancelled; previous receipts remain recorded.');
+        this.refreshDetail();
+        this.loadList();
+      },
+      error: () => {
+        this.saving.set(false);
+        this.error.set('Could not cancel the purchase order. Refresh and check its status.');
+      },
+    }));
+  }
+
+  isOpen(order: PurchaseOrder): boolean { return order.status === 'OPEN' || order.status === 'PARTIALLY_RECEIVED'; }
+  optionLabel(size: string | null, color: string | null): string { return [size, color].filter(Boolean).join(' / ') || 'Default'; }
+  private validQuantity(quantity: number): boolean {
+    return Number.isInteger(quantity) && quantity > 0 && quantity <= 2147483647;
+  }
+}

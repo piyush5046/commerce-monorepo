@@ -1,0 +1,38 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { environment } from '../../environments/environment';
+import { PurchaseOrder, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+
+@Injectable({ providedIn: 'root' })
+export class PurchaseOrderService {
+  private readonly http = inject(HttpClient);
+  private readonly url = `${environment.apiBaseUrl}/admin/purchase-orders`;
+
+  list(page: number) {
+    return this.http.get<PurchasePage<PurchaseOrderSummary>>(this.url, {
+      params: new HttpParams().set('page', page).set('size', 20),
+    });
+  }
+
+  get(id: number) {
+    return this.http.get<PurchaseOrder>(`${this.url}/${id}`);
+  }
+
+  create(supplier: string, lines: { productId: number; quantity: number }[]) {
+    return this.http.post<PurchaseOrder>(this.url, { supplier, lines });
+  }
+
+  cancel(id: number) {
+    return this.http.post<PurchaseOrder>(`${this.url}/${id}/cancel`, {});
+  }
+
+  receipts(id: number, page: number) {
+    return this.http.get<PurchasePage<PurchaseReceipt>>(`${this.url}/${id}/receipts`, {
+      params: new HttpParams().set('page', page).set('size', 20),
+    });
+  }
+
+  receive(id: number, request: PurchaseReceiptRequest) {
+    return this.http.post<PurchaseReceipt>(`${this.url}/${id}/receipts`, request);
+  }
+}

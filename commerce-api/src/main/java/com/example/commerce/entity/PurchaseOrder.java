@@ -1,0 +1,76 @@
+package com.example.commerce.entity;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Table(name = "purchase_orders")
+public class PurchaseOrder {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable = false, length = 200)
+    private String supplier;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private PurchaseOrderStatus status = PurchaseOrderStatus.OPEN;
+    @Column(name = "created_by", nullable = false)
+    private String createdBy;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+    @Column(name = "cancelled_by")
+    private String cancelledBy;
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+    @OneToMany(mappedBy = "purchaseOrder", cascade = CascadeType.ALL)
+    @OrderBy("id ASC")
+    private List<PurchaseOrderLine> lines = new ArrayList<>();
+
+    protected PurchaseOrder() {}
+
+    public PurchaseOrder(String supplier, String createdBy) {
+        this.supplier = supplier;
+        this.createdBy = createdBy;
+    }
+
+    @PrePersist
+    void onCreate() { createdAt = Instant.now(); }
+
+    public void addLine(PurchaseOrderLine line) {
+        lines.add(line);
+        line.setPurchaseOrder(this);
+    }
+
+    public void refreshStatus() {
+        status = lines.stream().allMatch(line -> line.getReceivedQuantity() == line.getOrderedQuantity())
+            ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIALLY_RECEIVED;
+    }
+
+    public void cancel(String actor) {
+        status = PurchaseOrderStatus.CANCELLED;
+        cancelledBy = actor;
+        cancelledAt = Instant.now();
+    }
+
+    public Long getId() { return id; }
+    public String getSupplier() { return supplier; }
+    public PurchaseOrderStatus getStatus() { return status; }
+    public String getCreatedBy() { return createdBy; }
+    public Instant getCreatedAt() { return createdAt; }
+    public String getCancelledBy() { return cancelledBy; }
+    public Instant getCancelledAt() { return cancelledAt; }
+    public List<PurchaseOrderLine> getLines() { return lines; }
+}

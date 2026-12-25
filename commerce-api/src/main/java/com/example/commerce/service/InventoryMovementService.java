@@ -67,6 +67,14 @@ public class InventoryMovementService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void recordPurchaseReceipt(Product product, int before, Long purchaseOrderId, String actor) {
+        String name = product.getParentProduct() == null ? product.getName() : product.getParentProduct().getName();
+        movements.save(new InventoryMovement(product.getId(), product.getSku(), name, before,
+            product.getStockQuantity(), InventoryMovementReason.PURCHASE_RECEIVED, null, null, actor, purchaseOrderId));
+        lowStockAlerts.stockChanged(product, before);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void restore(Long productId, int quantity, InventoryMovementReason reason, Order order, String actor) {
         Product product = products.findByIdForUpdate(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));

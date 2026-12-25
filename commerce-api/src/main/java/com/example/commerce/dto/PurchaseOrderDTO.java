@@ -1,0 +1,54 @@
+package com.example.commerce.dto;
+
+import com.example.commerce.entity.PurchaseOrder;
+import com.example.commerce.entity.PurchaseOrderLine;
+import com.example.commerce.entity.PurchaseOrderReceipt;
+import com.example.commerce.entity.PurchaseOrderStatus;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+
+public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus status, String createdBy,
+                               Instant createdAt, String cancelledBy, Instant cancelledAt, List<Line> lines) {
+    public PurchaseOrderDTO(PurchaseOrder order) {
+        this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
+            order.getCancelledBy(), order.getCancelledAt(), order.getLines().stream().map(Line::new).toList());
+    }
+
+    public record Summary(Long id, String supplier, PurchaseOrderStatus status, String createdBy, Instant createdAt) {
+        public Summary(PurchaseOrder order) {
+            this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt());
+        }
+    }
+
+    public record Line(Long id, Long productId, String sku, String productName, String size, String color,
+                       int orderedQuantity, int receivedQuantity) {
+        public Line(PurchaseOrderLine line) {
+            this(line.getId(), line.getProductId(), line.getSku(), line.getProductName(), line.getVariantSize(),
+                line.getVariantColor(), line.getOrderedQuantity(), line.getReceivedQuantity());
+        }
+    }
+
+    public record Receipt(Long id, Long lineId, String sku, int quantity, int expectedReceived,
+                          String receivedBy, Instant receivedAt) {
+        public Receipt(PurchaseOrderReceipt receipt) {
+            this(receipt.getId(), receipt.getLine().getId(), receipt.getLine().getSku(),
+                receipt.getQuantity(), receipt.getExpectedReceived(), receipt.getReceivedBy(), receipt.getReceivedAt());
+        }
+    }
+
+    public record CreateRequest(@NotBlank @Size(max = 200) String supplier,
+                                @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines) {}
+    public record CreateLine(@NotNull @Positive Long productId,
+                             @NotNull @Positive @Max(Integer.MAX_VALUE) BigDecimal quantity) {}
+    public record ReceiveRequest(@NotNull @Positive Long lineId, @NotBlank @Size(max = 36) String requestKey,
+                                 @NotNull @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedReceived,
+                                 @NotNull @Positive @Max(Integer.MAX_VALUE) BigDecimal quantity) {}
+}

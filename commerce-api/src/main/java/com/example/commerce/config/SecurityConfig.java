@@ -70,6 +70,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/questions/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/coupons/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/inventory/**").hasRole("ADMIN")
+                .requestMatchers("/api/admin/purchase-orders/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/sales/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/orders/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/notifications/**").hasRole("ADMIN")

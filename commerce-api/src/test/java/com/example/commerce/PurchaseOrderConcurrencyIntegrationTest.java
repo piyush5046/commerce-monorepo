@@ -1,0 +1,134 @@
+package com.example.commerce;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
+
+import com.example.commerce.dto.PurchaseOrderDTO;
+import com.example.commerce.entity.Product;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.InventoryMovementRepository;
+import com.example.commerce.repository.PurchaseOrderReceiptRepository;
+import com.example.commerce.service.PurchaseOrderService;
+import com.example.commerce.service.StockAlertService;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.web.server.ResponseStatusException;
+
+@SpringBootTest(properties = {
+    "app.notifications.enabled=false",
+    "spring.datasource.url=jdbc:h2:mem:purchase_order_race;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
+class PurchaseOrderConcurrencyIntegrationTest {
+    @Autowired ProductRepository products;
+    @Autowired PurchaseOrderReceiptRepository receipts;
+    @Autowired InventoryMovementRepository movements;
+    @Autowired PurchaseOrderService service;
+    @MockitoSpyBean StockAlertService stockAlerts;
+
+    @AfterEach
+    void clearAuthentication() { SecurityContextHolder.clearContext(); }
+
+    @Test
+    void simultaneousRetriesAndStaleReceiptsNeverDoubleStock() throws Exception {
+        authenticate();
+        Product product = new Product();
+        product.setSku("PO-RACE-" + UUID.randomUUID());
+        product.setName("Race product");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(0);
+        long productId = products.saveAndFlush(product).getId();
+        var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN))));
+        long line = order.lines().getFirst().id();
+        String key = UUID.randomUUID().toString();
+        var request = new PurchaseOrderDTO.ReceiveRequest(line, key, BigDecimal.ZERO, BigDecimal.valueOf(3));
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var ready = new CountDownLatch(2);
+            var start = new CountDownLatch(1);
+            var first = executor.submit(() -> receive(order.id(), request, ready, start));
+            var second = executor.submit(() -> receive(order.id(), request, ready, start));
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(first.get(15, TimeUnit.SECONDS)).isEqualTo(second.get(15, TimeUnit.SECONDS));
+            assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(3);
+
+            var staleReady = new CountDownLatch(2);
+            var staleStart = new CountDownLatch(1);
+            var left = new PurchaseOrderDTO.ReceiveRequest(line, UUID.randomUUID().toString(),
+                BigDecimal.valueOf(3), BigDecimal.valueOf(2));
+            var right = new PurchaseOrderDTO.ReceiveRequest(line, UUID.randomUUID().toString(),
+                BigDecimal.valueOf(3), BigDecimal.valueOf(2));
+            var third = executor.submit(() -> receive(order.id(), left, staleReady, staleStart));
+            var fourth = executor.submit(() -> receive(order.id(), right, staleReady, staleStart));
+            assertThat(staleReady.await(5, TimeUnit.SECONDS)).isTrue();
+            staleStart.countDown();
+            assertThat(List.of(third.get(15, TimeUnit.SECONDS), fourth.get(15, TimeUnit.SECONDS)))
+                .filteredOn(result -> result > 0).hasSize(1);
+            assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(5);
+            assertThat(receipts.findByPurchaseOrderId(order.id(), PageRequest.of(0, 20)).getTotalElements()).isEqualTo(2);
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void rollsBackStockMovementAndReceiptIfNotificationFails() {
+        authenticate();
+        Product product = new Product();
+        product.setSku("PO-ROLLBACK-" + UUID.randomUUID());
+        product.setName("Rollback product");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(0);
+        long productId = products.saveAndFlush(product).getId();
+        var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN))));
+        doThrow(new IllegalStateException("notification failure")).when(stockAlerts).notifyBackInStock(productId);
+        var request = new PurchaseOrderDTO.ReceiveRequest(order.lines().getFirst().id(), UUID.randomUUID().toString(),
+            BigDecimal.ZERO, BigDecimal.ONE);
+
+        assertThatThrownBy(() -> service.receive(order.id(), request)).isInstanceOf(IllegalStateException.class);
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isZero();
+        assertThat(service.get(order.id()).status()).isEqualTo(com.example.commerce.entity.PurchaseOrderStatus.OPEN);
+        assertThat(movements.findByProductId(productId, PageRequest.of(0, 20)).getTotalElements()).isZero();
+        assertThat(receipts.findByPurchaseOrderId(order.id(), PageRequest.of(0, 20)).getTotalElements()).isZero();
+    }
+
+    private long receive(long id, PurchaseOrderDTO.ReceiveRequest request, CountDownLatch ready, CountDownLatch start)
+        throws InterruptedException {
+        authenticate();
+        try {
+            ready.countDown();
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race did not start");
+            try {
+                return service.receive(id, request).id();
+            } catch (ResponseStatusException error) {
+                if (error.getStatusCode().value() != 409) throw error;
+                return -1;
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void authenticate() {
+        SecurityContextHolder.getContext().setAuthentication(
+            new TestingAuthenticationToken("po-admin@example.com", null, "ROLE_ADMIN"));
+    }
+}

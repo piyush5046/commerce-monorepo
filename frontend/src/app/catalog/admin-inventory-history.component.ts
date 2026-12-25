@@ -33,7 +33,13 @@ import { ProductService } from '../services/product.service';
               <td>{{ movement.change > 0 ? '+' : '' }}{{ movement.change }}</td>
               <td>{{ movement.previousStock }} → {{ movement.newStock }}</td>
               <td>{{ reasonLabel(movement.reason) }}</td>
-              <td>{{ movement.orderNumber || '—' }}</td>
+              <td>
+                @if (movement.purchaseOrderId !== null) {
+                  <a routerLink="/admin/purchase-orders" [queryParams]="{ orderId: movement.purchaseOrderId }">
+                    Purchase order #{{ movement.purchaseOrderId }}
+                  </a>
+                } @else { {{ movement.orderNumber || '—' }} }
+              </td>
               <td>{{ movement.actor || 'System' }}</td>
             </tr>
           } @empty {
@@ -111,6 +117,7 @@ export class AdminInventoryHistoryComponent implements OnInit, OnDestroy {
       ORDER_CANCELLED: 'Order cancelled',
       RETURN_RECEIVED: 'Return received',
       RETURN_EXCHANGE: 'Exchange reserved',
+      PURCHASE_RECEIVED: 'Purchase received',
     }[reason];
   }
 }
