@@ -9,6 +9,7 @@ import { ReplenishmentSelection } from '../models/replenishment-draft.model';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
 import { SavedReplenishmentDraftsComponent } from './saved-replenishment-drafts.component';
+import { costValue, estimate, validCosts } from './purchase-order-costs';
 
 function isInventoryStatus(value: string): value is InventoryStatus {
   return ['all', 'out_of_stock', 'low_stock', 'in_stock', 'reorder'].includes(value);
@@ -62,6 +63,12 @@ function isInventoryStatus(value: string): value is InventoryStatus {
       @for (group of draftGroups(); track group.supplier.id) {
         <section>
           <h4>{{ group.supplier.name }} (supplier #{{ group.supplier.id }})</h4>
+          <label>Cost currency for {{ group.supplier.name }} (optional, e.g. USD)
+            <input #groupCurrency maxlength="3" [value]="group.lines[0].costCurrency ?? ''"
+              (input)="setDraftCurrency(group.supplier.id, groupCurrency.value)"
+              [disabled]="saving() || groupUncertain(group.supplier.id)" />
+          </label>
+          <p>Optional estimates use a two-decimal currency and do not affect stock valuation or payments.</p>
           @for (line of group.lines; track line.item.id) {
             <p>{{ line.item.sku }} — {{ line.item.name }} / {{ optionLabel(line.item) }}
               <span> · Stock: {{ line.item.stockQuantity }} · Incoming: {{ line.item.incomingQuantity }}
@@ -71,10 +78,17 @@ function isInventoryStatus(value: string): value is InventoryStatus {
                   [value]="line.quantity ?? ''" (input)="setDraftQuantity(line.item.id, draftQuantity.valueAsNumber)"
                   [disabled]="saving() || groupUncertain(group.supplier.id)" />
               </label>
+              <label>Unit cost for {{ line.item.sku }}
+                <input #groupCost type="text" inputmode="decimal" [value]="line.unitCost ?? ''"
+                  (input)="setDraftCost(line.item.id, groupCost.value)"
+                  [disabled]="saving() || groupUncertain(group.supplier.id)" />
+              </label>
+              · Line estimate: {{ estimate([line]) ?? 'Incomplete' }}
               <button type="button" (click)="removeDraftLine(line.item.id)"
                 [disabled]="saving() || groupUncertain(group.supplier.id)">Remove {{ line.item.sku }}</button>
             </p>
           }
+          <p>Estimated total: {{ estimate(group.lines) ?? 'Incomplete' }} {{ (group.lines[0].costCurrency ?? '').toUpperCase() }}</p>
           @if (uncertainSuppliers().has(group.supplier.id)) {
             <p role="alert">Could not confirm whether this order was created.
               <a routerLink="/admin/purchase-orders" target="_blank" rel="noopener">Check purchase orders</a>
@@ -212,6 +226,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   readonly showSavedDrafts = signal(false);
   readonly savedDraftsVersion = signal(0);
   readonly lastCreatedOrderId = signal<number | null>(null);
+  readonly estimate = estimate;
   readonly draftGroups = computed(() => {
     const groups = new Map<number, { supplier: ReplenishmentSelection['supplier']; lines: ReplenishmentSelection[] }>();
     for (const line of this.draft()) {
@@ -401,6 +416,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
       item, supplier: { id: supplier.id, name: supplier.name },
       quantity: item.suggestedOrderQuantity !== null && item.suggestedOrderQuantity > 0
         ? item.suggestedOrderQuantity : null,
+      unitCost: '', costCurrency: lines.find(line => line.supplier.id === supplier.id)?.costCurrency ?? '',
     }]);
   }
 
@@ -412,6 +428,16 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
     if (this.saving() || this.isDraftUncertain(id)) return;
     this.draft.update(lines => lines.map(line => line.item.id === id
       ? { ...line, quantity: Number.isNaN(quantity) ? null : quantity } : line));
+  }
+
+  setDraftCost(id: number, unitCost: string): void {
+    if (this.saving() || this.isDraftUncertain(id)) return;
+    this.draft.update(lines => lines.map(line => line.item.id === id ? { ...line, unitCost } : line));
+  }
+
+  setDraftCurrency(supplierId: number, costCurrency: string): void {
+    if (this.saving() || this.groupUncertain(supplierId)) return;
+    this.draft.update(lines => lines.map(line => line.supplier.id === supplierId ? { ...line, costCurrency } : line));
   }
 
   allowRetry(supplierId: number): void {
@@ -438,18 +464,23 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
     if (this.saving() || this.groupUncertain(supplierId)) return;
     const group = this.draftGroups().find(candidate => candidate.supplier.id === supplierId);
     if (!group) return;
-    const lines: { productId: number; quantity: number | null }[] = [];
+    const currency = group.lines[0].costCurrency ?? '';
+    if (!validCosts(currency, group.lines)) {
+      this.error.set('Enter a three-letter currency and valid nonnegative unit costs with at most two decimal places.');
+      return;
+    }
+    const lines: { productId: number; quantity: number | null; unitCost: string | null }[] = [];
     for (const line of group.lines) {
       if (line.quantity !== null && (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 2147483647)) {
         this.error.set('Enter a positive whole quantity or leave it blank for each SKU.');
         return;
       }
-      lines.push({ productId: line.item.id, quantity: line.quantity });
+      lines.push({ productId: line.item.id, quantity: line.quantity, unitCost: costValue(line.unitCost) });
     }
     this.error.set(null);
     this.message.set(null);
     this.saving.set(true);
-    this.saveRequest = this.savedDrafts.create(supplierId, lines).subscribe({
+    this.saveRequest = this.savedDrafts.create(supplierId, lines, costValue(currency)?.toUpperCase() ?? null).subscribe({
       next: saved => {
         this.saving.set(false);
         this.draft.update(current => current.filter(line => line.supplier.id !== supplierId));
@@ -460,7 +491,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
       error: error => {
         this.saving.set(false);
         if ([400, 401, 403, 404, 409, 422].includes(error.status)) {
-          this.error.set('The draft was rejected. Check the supplier and SKUs before trying again.');
+          this.error.set('The draft was rejected. Check the supplier, SKUs, currency and unit costs before trying again.');
         } else {
           this.uncertainSaves.update(current => new Set(current).add(supplierId));
           this.showSavedDrafts.set(true);
@@ -475,19 +506,24 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
     if (this.saving() || this.groupUncertain(supplierId)) return;
     const group = this.draftGroups().find(candidate => candidate.supplier.id === supplierId);
     if (!group) return;
-    const lines: { productId: number; quantity: number }[] = [];
+    const currency = group.lines[0].costCurrency ?? '';
+    if (!validCosts(currency, group.lines)) {
+      this.error.set('Enter a three-letter currency and valid nonnegative unit costs with at most two decimal places.');
+      return;
+    }
+    const lines: { productId: number; quantity: number; unitCost: string | null }[] = [];
     for (const line of group.lines) {
       const quantity = line.quantity;
       if (quantity === null || !Number.isInteger(quantity) || quantity < 1 || quantity > 2147483647) {
         this.error.set('Enter a positive whole quantity up to 2147483647 for each SKU in this group.');
         return;
       }
-      lines.push({ productId: line.item.id, quantity });
+      lines.push({ productId: line.item.id, quantity, unitCost: costValue(line.unitCost) });
     }
     this.error.set(null);
     this.message.set(null);
     this.saving.set(true);
-    this.saveRequest = this.purchaseOrders.create(null, lines, null, supplierId).subscribe({
+    this.saveRequest = this.purchaseOrders.create(null, lines, null, supplierId, costValue(currency)?.toUpperCase() ?? null).subscribe({
       next: order => {
         this.saving.set(false);
         this.draft.update(current => current.filter(line => line.supplier.id !== supplierId));
@@ -500,7 +536,7 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
         if ([400, 401, 403, 404, 409, 422].includes(error.status)) {
           this.error.set(error.status === 409
             ? 'The supplier is archived. Remove these draft items, update their preferences, and select them again.'
-            : 'The purchase order was rejected. Check the supplier and SKUs before trying again.');
+            : 'The purchase order was rejected. Check the supplier, SKUs, currency and unit costs before trying again.');
         } else {
           this.uncertainSuppliers.update(current => new Set(current).add(supplierId));
           this.error.set('Could not confirm purchase order creation. Check purchase orders before trying again.');

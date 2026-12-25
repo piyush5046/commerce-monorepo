@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "replenishment_draft_lines")
@@ -31,6 +32,8 @@ public class ReplenishmentDraftLine {
     private String variantColor;
     @Column
     private Integer quantity;
+    @Column(name = "unit_cost", precision = 12, scale = 2)
+    private BigDecimal unitCost;
 
     protected ReplenishmentDraftLine() {}
 
@@ -51,4 +54,6 @@ public class ReplenishmentDraftLine {
     public String getVariantColor() { return variantColor; }
     public Integer getQuantity() { return quantity; }
     public void setQuantity(Integer quantity) { this.quantity = quantity; }
+    public BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
 }

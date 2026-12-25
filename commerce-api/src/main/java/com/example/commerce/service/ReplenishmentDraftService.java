@@ -9,6 +9,7 @@ import com.example.commerce.exception.ResourceNotFoundException;
 import com.example.commerce.repository.ReplenishmentDraftRepository;
 import com.example.commerce.repository.SupplierRepository;
 import com.example.commerce.repository.UserRepository;
+import com.example.commerce.util.PurchaseOrderCosts;
 import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
@@ -54,7 +55,9 @@ public class ReplenishmentDraftService {
         var supplier = suppliers.findById(request.supplierId())
             .orElseThrow(() -> new ResourceNotFoundException("Supplier not found"));
         var draft = new ReplenishmentDraft(ownerId(actor), supplier);
-        replaceLines(draft, request.lines());
+        String currency = validateCosts(request.costCurrency(), request.lines());
+        draft.setCostCurrency(currency);
+        replaceLines(draft, request.lines(), true);
         return detail(drafts.saveAndFlush(draft));
     }
 
@@ -62,7 +65,13 @@ public class ReplenishmentDraftService {
     public ReplenishmentDraftDTO update(String actor, Long id, ReplenishmentDraftDTO.Update request) {
         ReplenishmentDraft draft = lock(actor, id);
         ensureEditable(draft, request.expectedRevision());
-        replaceLines(draft, request.lines());
+        boolean updateCosts = Boolean.TRUE.equals(request.updateCosts());
+        if (updateCosts) {
+            draft.setCostCurrency(validateCosts(request.costCurrency(), request.lines()));
+        } else if (request.costCurrency() != null || request.lines().stream().anyMatch(line -> line.unitCost() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Set updateCosts when changing cost estimates");
+        }
+        replaceLines(draft, request.lines(), updateCosts);
         draft.edited();
         drafts.flush();
         return detail(draft);
@@ -84,15 +93,22 @@ public class ReplenishmentDraftService {
             throw conflict("Enter a quantity for every SKU before creating an order.");
         }
         var lines = draft.getLines().stream()
-            .map(line -> new PurchaseOrderDTO.CreateLine(line.getProductId(), BigDecimal.valueOf(line.getQuantity())))
+            .map(line -> new PurchaseOrderDTO.CreateLine(line.getProductId(), BigDecimal.valueOf(line.getQuantity()), line.getUnitCost()))
             .toList();
         PurchaseOrderDTO order = purchaseOrders.create(
-            new PurchaseOrderDTO.CreateRequest(null, lines, null, draft.getSupplier().getId()));
+            new PurchaseOrderDTO.CreateRequest(null, lines, null, draft.getSupplier().getId(), draft.getCostCurrency()));
         draft.converted(order.id());
         return order;
     }
 
-    private void replaceLines(ReplenishmentDraft draft, List<ReplenishmentDraftDTO.LineInput> requested) {
+    private String validateCosts(String currency, List<ReplenishmentDraftDTO.LineInput> lines) {
+        String normalized = PurchaseOrderCosts.currency(currency);
+        PurchaseOrderCosts.requireCurrency(normalized, lines.stream()
+            .map(line -> PurchaseOrderCosts.unitCost(line.unitCost())).toList());
+        return normalized;
+    }
+
+    private void replaceLines(ReplenishmentDraft draft, List<ReplenishmentDraftDTO.LineInput> requested, boolean updateCosts) {
         var ids = new HashSet<Long>();
         for (var line : requested) {
             if (!ids.add(line.productId())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate SKU");
@@ -112,9 +128,11 @@ public class ReplenishmentDraftService {
             ReplenishmentDraftLine saved = existing.get(line.productId());
             if (saved == null) {
                 InventoryItemDTO item = items.get(line.productId());
-                draft.addLine(new ReplenishmentDraftLine(item.id(), item.sku(), item.name(), item.size(), item.color(),
-                    quantity(line.quantity())));
+                saved = new ReplenishmentDraftLine(item.id(), item.sku(), item.name(), item.size(), item.color(),
+                    quantity(line.quantity()));
+                draft.addLine(saved);
             } else saved.setQuantity(quantity(line.quantity()));
+            if (updateCosts) saved.setUnitCost(PurchaseOrderCosts.unitCost(line.unitCost()));
         }
     }
 

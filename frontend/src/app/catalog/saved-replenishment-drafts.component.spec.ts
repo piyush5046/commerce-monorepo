@@ -15,8 +15,9 @@ describe('SavedReplenishmentDraftsComponent', () => {
   const draft: ReplenishmentDraft = {
     id: 11, revision: 0, supplierId: 7, supplierName: 'Acme', supplierActive: true,
     purchaseOrderId: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+    costCurrency: null, estimatedTotal: null,
     lines: [{ productId: 2, sku: item.sku, productName: item.name, size: item.size, color: item.color,
-      quantity: 3, inventory: item }],
+      quantity: 3, inventory: item, unitCost: null, estimatedLineTotal: null }],
   };
   const page = { items: [draft], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 
@@ -54,9 +55,30 @@ describe('SavedReplenishmentDraftsComponent', () => {
     component.copySelected();
     expect(component.lines()).toHaveLength(2);
     component.save();
-    expect(service.update).toHaveBeenCalledWith(11, 0, [{ productId: 2, quantity: 5 }, { productId: 3, quantity: null }]);
+    expect(service.update).toHaveBeenCalledWith(11, 0, [{ productId: 2, quantity: 5, unitCost: null }, { productId: 3, quantity: null, unitCost: null }], null);
     expect(component.detail()?.revision).toBe(1);
     expect(component.dirty()).toBe(false);
+  });
+
+  it('prevents copying costs in another currency and saves matching costs', async () => {
+    const { fixture, service } = await setup();
+    const component = fixture.componentInstance;
+    component.open(11);
+    component.selections = [{
+      item: { ...item, id: 3 }, supplier: { id: 7, name: 'Acme' }, quantity: 2,
+      unitCost: '1.50', costCurrency: 'EUR',
+    }];
+    component.setCurrency('USD');
+    component.copySelected();
+    expect(component.lines()).toHaveLength(1);
+    expect(component.error()).toContain('match');
+    component.setCurrency('eur');
+    component.setCost(2, '0.00');
+    component.copySelected();
+    expect(component.estimate(component.lines())).toBe('3.00');
+    component.save();
+    expect(service.update).toHaveBeenCalledWith(11, 0,
+      [{ productId: 2, quantity: 3, unitCost: '0.00' }, { productId: 3, quantity: 2, unitCost: '1.50' }], 'EUR');
   });
 
   it('safely retries an uncertain conversion of the same saved revision', async () => {
@@ -123,6 +145,19 @@ describe('SavedReplenishmentDraftsComponent', () => {
     expect(component.lines()[0].quantity).toBe(5);
     expect(component.stale()).toBe(true);
     expect(component.error()).toContain('reopen');
+  });
+
+  it('keeps edits available when a cost currency is rejected', async () => {
+    const { fixture, service } = await setup();
+    const component = fixture.componentInstance;
+    component.open(11);
+    component.setCurrency('JPY');
+    component.setCost(2, '1.00');
+    service.update.mockReturnValueOnce(throwError(() => ({ status: 400 })));
+    component.save();
+    expect(component.stale()).toBe(false);
+    expect(component.costCurrency()).toBe('JPY');
+    expect(component.error()).toContain('currency');
   });
 
   it('requires missing quantities and deleted SKUs to be fixed before conversion', async () => {

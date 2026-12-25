@@ -18,8 +18,9 @@ describe('AdminPurchaseOrdersComponent', () => {
     id: 42, supplier: 'Supplier', supplierId: null, status: 'OPEN', createdBy: 'admin@example.com',
     createdAt: '2026-01-01T00:00:00Z', cancelledBy: null, cancelledAt: null,
     expectedArrivalDate: '2000-01-01', overdue: true, nextFollowUpDate: null, followUpDue: false,
+    costCurrency: null, estimatedTotal: null,
     lines: [{ id: 13, productId: 8, sku: sku.sku, productName: 'Chair', size: 'M', color: 'Blue',
-      orderedQuantity: 5, receivedQuantity: 0 }],
+      orderedQuantity: 5, receivedQuantity: 0, unitCost: null, estimatedLineTotal: null }],
   };
   const emptyHistory: PurchasePage<PurchaseReceipt> = {
     items: [], page: 0, size: 20, totalElements: 0, totalPages: 0,
@@ -91,12 +92,26 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.componentInstance.addLine(sku, 2);
     expect(fixture.componentInstance.error()).toContain('already selected');
     fixture.componentInstance.create('  Supplier  ', '2099-01-01', true);
-    expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier', [{ productId: 8, quantity: 4 }], '2099-01-01');
+    expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier', [{ productId: 8, quantity: 4, unitCost: null }], '2099-01-01', undefined, null);
     expect(fixture.componentInstance.detail()?.id).toBe(42);
     expect(fixture.componentInstance.draft()).toEqual([]);
     expect(inventory.getInventory).toHaveBeenCalledTimes(2);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('It has not been sent to the supplier');
+  });
+
+  it('validates and submits an exact cost estimate', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    const component = fixture.componentInstance;
+    component.addLine(sku, 3);
+    component.setUnitCost(sku.id, '12.50');
+    component.create('Supplier', '', true);
+    expect(purchaseOrders.create).not.toHaveBeenCalled();
+    component.costCurrency.set('usd');
+    expect(component.estimate(component.draft())).toBe('37.50');
+    component.create('Supplier', '', true);
+    expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier',
+      [{ productId: sku.id, quantity: 3, unitCost: '12.50' }], null, undefined, 'USD');
   });
 
   it('selects a directory supplier and submits its ID instead of free text', async () => {
@@ -112,7 +127,7 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Directory supplier: Directory supplier');
     component.create('', '', true);
-    expect(purchaseOrders.create).toHaveBeenCalledWith(null, [{ productId: 8, quantity: 2 }], null, 7);
+    expect(purchaseOrders.create).toHaveBeenCalledWith(null, [{ productId: 8, quantity: 2, unitCost: null }], null, 7, null);
     expect(component.selectedSupplier()).toBeNull();
   });
 
@@ -132,7 +147,7 @@ describe('AdminPurchaseOrdersComponent', () => {
     buttons[0].click();
     expect(component.selectedSupplier()?.id).toBe(4);
     component.create('', '', true);
-    expect(purchaseOrders.create).toHaveBeenCalledWith(null, [{ productId: 8, quantity: 2 }, { productId: 9, quantity: 1 }], null, 4);
+    expect(purchaseOrders.create).toHaveBeenCalledWith(null, [{ productId: 8, quantity: 2, unitCost: null }, { productId: 9, quantity: 1, unitCost: null }], null, 4, null);
   });
 
   it('retains the selected supplier and draft if it was archived before creation', async () => {

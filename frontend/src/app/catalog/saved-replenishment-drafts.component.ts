@@ -5,6 +5,7 @@ import {
   ReplenishmentDraft, ReplenishmentDraftLine, ReplenishmentDraftLineInput, ReplenishmentDraftPage, ReplenishmentSelection,
 } from '../models/replenishment-draft.model';
 import { ReplenishmentDraftService } from '../services/replenishment-draft.service';
+import { costValue, estimate, validCosts } from './purchase-order-costs';
 
 @Component({
   selector: 'app-saved-replenishment-drafts',
@@ -46,6 +47,13 @@ import { ReplenishmentDraftService } from '../services/replenishment-draft.servi
           <button type="button" (click)="copySelected()" [disabled]="busy() || detailLoading() || stale()">Copy selected queue SKUs for this supplier</button>
           <p>Copied SKUs remain in the unsaved queue group until removed there.</p>
         }
+        @if (!draft.purchaseOrderId) {
+          <label>Cost currency for saved draft (optional, e.g. USD)
+            <input #currency maxlength="3" [value]="costCurrency()" (input)="setCurrency(currency.value)"
+              [disabled]="busy() || detailLoading() || stale()" />
+          </label>
+          <p>Optional estimates use a two-decimal currency and do not affect stock valuation or payments.</p>
+        } @else { <p>Cost currency: {{ costCurrency() || 'Not set' }}</p> }
         @for (line of lines(); track line.productId) {
           <p>{{ line.sku }} — {{ line.productName }} / {{ optionLabel(line.size, line.color) }}
             @if (line.inventory; as item) {
@@ -57,10 +65,16 @@ import { ReplenishmentDraftService } from '../services/replenishment-draft.servi
                 <input #quantity type="number" min="1" max="2147483647" step="1" [value]="line.quantity ?? ''"
                   (input)="setQuantity(line.productId, quantity.valueAsNumber)" [disabled]="busy() || detailLoading() || stale()" />
               </label>
+              <label>Unit cost for saved {{ line.sku }}
+                <input #unitCost type="text" inputmode="decimal" [value]="line.unitCost ?? ''"
+                  (input)="setCost(line.productId, unitCost.value)" [disabled]="busy() || detailLoading() || stale()" />
+              </label>
               <button type="button" (click)="removeLine(line.productId)" [disabled]="busy() || detailLoading() || stale()">Remove saved {{ line.sku }}</button>
-            } @else { · Quantity: {{ line.quantity }} }
+            } @else { · Quantity: {{ line.quantity }} · Unit cost: {{ line.unitCost ?? 'Not set' }} }
+            · Line estimate: {{ estimate([line]) ?? 'Incomplete' }}
           </p>
         } @empty { <p>No SKUs selected. Add at least one before saving.</p> }
+        <p>Estimated total: {{ estimate(lines()) ?? 'Incomplete' }} {{ costCurrency().toUpperCase() }}</p>
         @if (!draft.purchaseOrderId) {
           @if (stale()) { <p>Changes remain visible. Close and reopen the draft to load the latest saved version.</p> }
           <button type="button" (click)="save()" [disabled]="busy() || detailLoading() || stale() || !dirty()">Save changes</button>
@@ -91,6 +105,8 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
   readonly page = signal<ReplenishmentDraftPage | null>(null);
   readonly detail = signal<ReplenishmentDraft | null>(null);
   readonly lines = signal<ReplenishmentDraftLine[]>([]);
+  readonly costCurrency = signal('');
+  readonly estimate = estimate;
   readonly dirty = signal(false);
   readonly stale = signal(false);
   readonly busy = signal(false);
@@ -145,6 +161,7 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
       next: draft => {
         this.detail.set(draft);
         this.lines.set(draft.lines);
+        this.costCurrency.set(draft.costCurrency ?? '');
         this.stale.set(false);
         this.confirmDelete.set(false);
         this.detailLoading.set(false);
@@ -159,6 +176,7 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
     this.detailLoading.set(false);
     this.detail.set(null);
     this.lines.set([]);
+    this.costCurrency.set('');
     this.dirty.set(false);
     this.stale.set(false);
     this.confirmDelete.set(false);
@@ -199,6 +217,18 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
     this.dirty.set(true);
   }
 
+  setCost(productId: number, unitCost: string): void {
+    if (this.busy() || this.detailLoading() || this.stale()) return;
+    this.lines.update(lines => lines.map(line => line.productId === productId ? { ...line, unitCost } : line));
+    this.dirty.set(true);
+  }
+
+  setCurrency(currency: string): void {
+    if (this.busy() || this.detailLoading() || this.stale()) return;
+    this.costCurrency.set(currency);
+    this.dirty.set(true);
+  }
+
   removeLine(productId: number): void {
     if (this.busy() || this.detailLoading() || this.stale()) return;
     this.lines.update(lines => lines.filter(line => line.productId !== productId));
@@ -218,9 +248,15 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
       this.error.set('A saved draft can contain at most 50 SKUs.');
       return;
     }
+    if (selected.some(line => costValue(line.unitCost) &&
+        (costValue(line.costCurrency)?.toUpperCase() ?? null) !== (costValue(this.costCurrency())?.toUpperCase() ?? null))) {
+      this.error.set('Set the saved draft currency to match the queue group before copying costed SKUs.');
+      return;
+    }
     this.lines.update(lines => [...lines, ...selected.map(line => ({
       productId: line.item.id, sku: line.item.sku, productName: line.item.name,
       size: line.item.size, color: line.item.color, quantity: line.quantity, inventory: line.item,
+      unitCost: costValue(line.unitCost), estimatedLineTotal: null,
     }))]);
     this.dirty.set(true);
     this.error.set(null);
@@ -235,30 +271,39 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
       this.error.set('A draft must contain between 1 and 50 SKUs.');
       return;
     }
+    if (!validCosts(this.costCurrency(), this.lines())) {
+      this.error.set('Enter a three-letter currency and valid nonnegative unit costs with at most two decimal places.');
+      return;
+    }
     for (const line of this.lines()) {
       const quantity = line.quantity;
       if (quantity !== null && (!Number.isInteger(quantity) || quantity < 1 || quantity > 2147483647)) {
         this.error.set('Enter a positive whole quantity or leave it blank for each SKU.');
         return;
       }
-      lines.push({ productId: line.productId, quantity });
+      lines.push({ productId: line.productId, quantity, unitCost: costValue(line.unitCost) });
     }
     this.error.set(null);
     this.message.set(null);
     this.busy.set(true);
-    this.actionRequest = this.drafts.update(draft.id, draft.revision, lines).subscribe({
+    this.actionRequest = this.drafts.update(draft.id, draft.revision, lines, costValue(this.costCurrency())?.toUpperCase() ?? null).subscribe({
       next: saved => {
         this.busy.set(false);
         this.detail.set(saved);
         this.lines.set(saved.lines);
+        this.costCurrency.set(saved.costCurrency ?? '');
         this.dirty.set(false);
         this.message.set('Draft changes saved.');
         this.loadList();
       },
-      error: () => {
+      error: error => {
         this.busy.set(false);
-        this.stale.set(true);
-        this.error.set('Could not confirm the update, or this draft changed. Close and reopen it before trying again.');
+        if (error.status === 400) {
+          this.error.set('The update was rejected. Check the currency and unit costs.');
+        } else {
+          this.stale.set(true);
+          this.error.set('Could not confirm the update, or this draft changed. Close and reopen it before trying again.');
+        }
       },
     });
   }

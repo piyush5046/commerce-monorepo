@@ -29,6 +29,8 @@ public class PurchaseOrder {
     private String supplier;
     @Column(name = "supplier_id", updatable = false)
     private Long supplierId;
+    @Column(name = "cost_currency", length = 3, updatable = false)
+    private String costCurrency;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private PurchaseOrderStatus status = PurchaseOrderStatus.OPEN;
@@ -98,6 +100,8 @@ public class PurchaseOrder {
     public Long getId() { return id; }
     public String getSupplier() { return supplier; }
     public Long getSupplierId() { return supplierId; }
+    public String getCostCurrency() { return costCurrency; }
+    public void setCostCurrency(String costCurrency) { this.costCurrency = costCurrency; }
     public PurchaseOrderStatus getStatus() { return status; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }

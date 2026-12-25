@@ -12,6 +12,7 @@ import com.example.commerce.repository.PurchaseOrderFollowUpRepository;
 import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.repository.PurchaseOrderRepository;
 import com.example.commerce.repository.SupplierRepository;
+import com.example.commerce.util.PurchaseOrderCosts;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -102,6 +103,9 @@ public class PurchaseOrderService {
 
     @Transactional
     public PurchaseOrderDTO create(PurchaseOrderDTO.CreateRequest request) {
+        String costCurrency = PurchaseOrderCosts.currency(request.costCurrency());
+        var costs = request.lines().stream().map(line -> PurchaseOrderCosts.unitCost(line.unitCost())).toList();
+        PurchaseOrderCosts.requireCurrency(costCurrency, costs);
         boolean hasName = request.supplier() != null && !request.supplier().isBlank();
         if (hasName == (request.supplierId() != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a supplier name or supplier ID");
@@ -116,6 +120,7 @@ public class PurchaseOrderService {
             supplierName = request.supplier().strip();
         }
         PurchaseOrder order = new PurchaseOrder(supplierName, request.supplierId(), InventoryMovementService.currentActor());
+        order.setCostCurrency(costCurrency);
         validateDate(request.expectedArrivalDate(), "Arrival");
         order.setExpectedArrivalDate(request.expectedArrivalDate());
         var productIds = new HashSet<Long>();
@@ -126,7 +131,7 @@ public class PurchaseOrderService {
             int quantity = whole(requested.quantity());
             var product = products.findById(requested.productId())
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + requested.productId()));
-            order.addLine(new PurchaseOrderLine(product, quantity));
+            order.addLine(new PurchaseOrderLine(product, quantity, PurchaseOrderCosts.unitCost(requested.unitCost())));
         }
         return new PurchaseOrderDTO(orders.saveAndFlush(order));
     }

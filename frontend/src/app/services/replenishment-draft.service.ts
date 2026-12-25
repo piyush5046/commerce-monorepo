@@ -17,12 +17,14 @@ export class ReplenishmentDraftService {
 
   get(id: number) { return this.http.get<ReplenishmentDraft>(`${this.url}/${id}`); }
 
-  create(supplierId: number, lines: ReplenishmentDraftLineInput[]) {
-    return this.http.post<ReplenishmentDraft>(this.url, { supplierId, lines });
+  create(supplierId: number, lines: ReplenishmentDraftLineInput[], costCurrency?: string | null) {
+    return this.http.post<ReplenishmentDraft>(this.url, { supplierId, lines, ...(costCurrency === undefined ? {} : { costCurrency }) });
   }
 
-  update(id: number, expectedRevision: number, lines: ReplenishmentDraftLineInput[]) {
-    return this.http.put<ReplenishmentDraft>(`${this.url}/${id}`, { expectedRevision, lines });
+  update(id: number, expectedRevision: number, lines: ReplenishmentDraftLineInput[], costCurrency?: string | null) {
+    return this.http.put<ReplenishmentDraft>(`${this.url}/${id}`, {
+      expectedRevision, lines, ...(costCurrency === undefined ? {} : { updateCosts: true, costCurrency }),
+    });
   }
 
   delete(id: number, expectedRevision: number) {

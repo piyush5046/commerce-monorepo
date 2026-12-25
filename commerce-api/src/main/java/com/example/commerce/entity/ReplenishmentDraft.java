@@ -28,6 +28,8 @@ public class ReplenishmentDraft {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "supplier_id", nullable = false, updatable = false)
     private Supplier supplier;
+    @Column(name = "cost_currency", length = 3)
+    private String costCurrency;
     @Column(nullable = false)
     private long revision;
     @Column(name = "purchase_order_id")
@@ -67,6 +69,8 @@ public class ReplenishmentDraft {
 
     public Long getId() { return id; }
     public Supplier getSupplier() { return supplier; }
+    public String getCostCurrency() { return costCurrency; }
+    public void setCostCurrency(String costCurrency) { this.costCurrency = costCurrency; }
     public long getRevision() { return revision; }
     public Long getPurchaseOrderId() { return purchaseOrderId; }
     public Instant getCreatedAt() { return createdAt; }

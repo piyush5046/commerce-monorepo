@@ -4,6 +4,8 @@ export interface ReplenishmentSelection {
   item: InventoryItem;
   supplier: { id: number; name: string };
   quantity: number | null;
+  unitCost?: string | null;
+  costCurrency?: string | null;
 }
 
 export interface ReplenishmentDraftLine {
@@ -14,6 +16,8 @@ export interface ReplenishmentDraftLine {
   color: string | null;
   quantity: number | null;
   inventory: InventoryItem | null;
+  unitCost: string | null;
+  estimatedLineTotal: string | null;
 }
 
 export interface ReplenishmentDraftSummary {
@@ -29,6 +33,8 @@ export interface ReplenishmentDraftSummary {
 export interface ReplenishmentDraft extends ReplenishmentDraftSummary {
   createdAt: string;
   lines: ReplenishmentDraftLine[];
+  costCurrency: string | null;
+  estimatedTotal: string | null;
 }
 
 export interface ReplenishmentDraftPage {
@@ -42,4 +48,5 @@ export interface ReplenishmentDraftPage {
 export interface ReplenishmentDraftLineInput {
   productId: number;
   quantity: number | null;
+  unitCost?: string | null;
 }
