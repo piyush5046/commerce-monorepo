@@ -63,7 +63,7 @@ public class PurchaseOrderOverdueAlertService {
 
     @Transactional(readOnly = true)
     public boolean isCurrentAlert(NotificationOutboxEntry entry, LocalDate today) {
-        AlertKey key = parseKey(entry.getEventKey());
+        PurchaseOrderAlertKey key = PurchaseOrderAlertKey.parse(entry.getEventKey(), PREFIX);
         if (key == null) return false;
         PurchaseOrder order = orders.findById(key.orderId()).orElse(null);
         if (order == null || order.getArrivalDateGeneration() != key.generation() || !order.isOverdue(today)) return false;
@@ -75,20 +75,4 @@ public class PurchaseOrderOverdueAlertService {
     public static boolean isOverdueAlert(String eventKey) {
         return eventKey != null && eventKey.startsWith(PREFIX);
     }
-
-    private AlertKey parseKey(String eventKey) {
-        if (!isOverdueAlert(eventKey)) return null;
-        String[] parts = eventKey.split(":", -1);
-        if (parts.length != 4) return null;
-        try {
-            long orderId = Long.parseLong(parts[1]);
-            long generation = Long.parseLong(parts[2]);
-            long adminId = Long.parseLong(parts[3]);
-            return orderId > 0 && generation >= 0 && adminId > 0 ? new AlertKey(orderId, generation, adminId) : null;
-        } catch (NumberFormatException ex) {
-            return null;
-        }
-    }
-
-    private record AlertKey(long orderId, long generation, long adminId) {}
 }

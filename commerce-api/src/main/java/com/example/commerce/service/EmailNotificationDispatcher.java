@@ -25,6 +25,7 @@ public class EmailNotificationDispatcher {
     private final AbandonedCartReminderService cartReminders;
     private final GiftRegistryEventReminderService giftRegistryReminders;
     private final PurchaseOrderOverdueAlertService purchaseOrderAlerts;
+    private final PurchaseOrderFollowUpAlertService purchaseOrderFollowUpAlerts;
     private final JavaMailSender mailSender;
     private final String fromAddress;
 
@@ -33,6 +34,7 @@ public class EmailNotificationDispatcher {
         AbandonedCartReminderService cartReminders,
         GiftRegistryEventReminderService giftRegistryReminders,
         PurchaseOrderOverdueAlertService purchaseOrderAlerts,
+        PurchaseOrderFollowUpAlertService purchaseOrderFollowUpAlerts,
         JavaMailSender mailSender,
         @Value("${app.notifications.from:no-reply@example.com}") String fromAddress
     ) {
@@ -40,6 +42,7 @@ public class EmailNotificationDispatcher {
         this.cartReminders = cartReminders;
         this.giftRegistryReminders = giftRegistryReminders;
         this.purchaseOrderAlerts = purchaseOrderAlerts;
+        this.purchaseOrderFollowUpAlerts = purchaseOrderFollowUpAlerts;
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
     }
@@ -62,8 +65,10 @@ public class EmailNotificationDispatcher {
                 outboxService.cancelClaimedEventReminder(entry);
                 continue;
             }
-            if (PurchaseOrderOverdueAlertService.isOverdueAlert(entry.getEventKey())
-                && !purchaseOrderAlerts.isCurrentAlert(entry, LocalDate.now(ZoneOffset.UTC))) {
+            if ((PurchaseOrderOverdueAlertService.isOverdueAlert(entry.getEventKey())
+                    && !purchaseOrderAlerts.isCurrentAlert(entry, LocalDate.now(ZoneOffset.UTC)))
+                || (PurchaseOrderFollowUpAlertService.isFollowUpAlert(entry.getEventKey())
+                    && !purchaseOrderFollowUpAlerts.isCurrentAlert(entry, LocalDate.now(ZoneOffset.UTC)))) {
                 if (!outboxService.cancelClaimedPurchaseOrderAlert(entry)) {
                     logger.warn("Stale purchase order notification {} lost its outbox claim", entry.getId());
                 }

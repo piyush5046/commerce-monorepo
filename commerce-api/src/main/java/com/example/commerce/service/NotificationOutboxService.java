@@ -359,6 +359,16 @@ public class NotificationOutboxService {
         return enqueue(key, admin.getEmail(), "Overdue purchase order #" + order.getId(), body);
     }
 
+    public boolean enqueuePurchaseOrderFollowUpAlert(PurchaseOrder order, User admin, String frontendBaseUrl) {
+        String key = "purchase-follow-up:" + order.getId() + ":" + order.getFollowUpDateGeneration() + ":" + admin.getId();
+        String body = "A supplier follow-up for purchase order #" + order.getId() + " from " + order.getSupplier()
+            + " is due on " + order.getNextFollowUpDate() + " (UTC).\n"
+            + "Review the order: " + frontendBaseUrl.replaceAll("/+$", "")
+            + "/admin/purchase-orders?orderId=" + order.getId()
+            + "\nThis internal reminder does not contact the supplier.";
+        return enqueue(key, admin.getEmail(), "Purchase order follow-up due #" + order.getId(), body);
+    }
+
     public void enqueuePriceDropAlert(
         PriceDropAlertSubscription subscription,
         BigDecimal previousPrice,
@@ -424,6 +434,11 @@ public class NotificationOutboxService {
 
     public int cancelPendingPurchaseOrderAlerts(Long orderId) {
         return repository.cancelPendingPurchaseOrderAlerts("purchase-overdue:" + orderId + ":",
+            NotificationOutboxStatus.PENDING, NotificationOutboxStatus.FAILED, NotificationOutboxStatus.CANCELLED);
+    }
+
+    public int cancelPendingPurchaseOrderFollowUpAlerts(Long orderId) {
+        return repository.cancelPendingPurchaseOrderAlerts("purchase-follow-up:" + orderId + ":",
             NotificationOutboxStatus.PENDING, NotificationOutboxStatus.FAILED, NotificationOutboxStatus.CANCELLED);
     }
 
