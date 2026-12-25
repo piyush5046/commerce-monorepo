@@ -10,7 +10,7 @@ describe('AdminInventoryHistoryComponent', () => {
     page: 0, size: 20, totalElements: 1, totalPages: 1,
     items: [{
       id: 1, productId: 7, sku: 'CHAIR-BLUE', productName: 'Chair', previousStock: 5, newStock: 3,
-      change: -2, reason: 'ORDER_PLACED', orderId: 4, orderNumber: 'ORD-123',
+      change: -2, reason: 'ORDER_PLACED', orderId: 4, orderNumber: 'ORD-123', purchaseOrderId: null,
       actor: 'buyer@example.com', createdAt: '2026-01-02T00:00:00Z',
     }],
   };

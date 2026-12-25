@@ -14,7 +14,8 @@ function isInventoryStatus(value: string): value is InventoryStatus {
   imports: [RouterLink],
   template: `
     <h2>Inventory management</h2>
-    <p><a routerLink="/admin/inventory/history">View all movement history</a></p>
+    <p><a routerLink="/admin/inventory/history">View all movement history</a> ·
+      <a routerLink="/admin/purchase-orders">Purchase orders</a></p>
     <p>Low stock means 1 to {{ threshold() }} units per SKU. Out-of-stock SKUs are listed separately.</p>
     <p>Reorder points are optional per SKU. Alerts are queued when stock reaches the point or below; email delivery must be enabled.</p>
     <button type="button" (click)="showReplenishment()" [disabled]="saving()">View replenishment queue</button>
@@ -59,6 +60,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
               </td>
               <td>
                 <a routerLink="/admin/inventory/history" [queryParams]="{ productId: item.id }">History</a>
+                · <a routerLink="/admin/purchase-orders" [queryParams]="{ sku: item.sku }">Order this SKU</a>
                 <label>New quantity for {{ item.sku }}
                   <input #quantity type="number" min="0" max="2147483647" step="1" [value]="item.stockQuantity" [disabled]="saving()" />
                 </label>

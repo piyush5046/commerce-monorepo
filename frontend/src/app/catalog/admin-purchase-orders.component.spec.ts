@@ -1,0 +1,100 @@
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { InventoryItem } from '../models/product.model';
+import { PurchaseOrder, PurchasePage, PurchaseReceipt } from '../models/purchase-order.model';
+import { ProductService } from '../services/product.service';
+import { PurchaseOrderService } from '../services/purchase-order.service';
+import { AdminPurchaseOrdersComponent } from './admin-purchase-orders.component';
+
+describe('AdminPurchaseOrdersComponent', () => {
+  const sku: InventoryItem = {
+    id: 8, productId: 7, name: 'Chair', sku: 'CHAIR-BLUE', size: 'M', color: 'Blue',
+    stockQuantity: 0, reorderPoint: 2,
+  };
+  const order: PurchaseOrder = {
+    id: 42, supplier: 'Supplier', status: 'OPEN', createdBy: 'admin@example.com',
+    createdAt: '2026-01-01T00:00:00Z', cancelledBy: null, cancelledAt: null,
+    lines: [{ id: 13, productId: 8, sku: sku.sku, productName: 'Chair', size: 'M', color: 'Blue',
+      orderedQuantity: 5, receivedQuantity: 0 }],
+  };
+  const emptyHistory: PurchasePage<PurchaseReceipt> = {
+    items: [], page: 0, size: 20, totalElements: 0, totalPages: 0,
+  };
+
+  async function setup(options: { query?: Record<string, string>; failFirstReceipt?: boolean; conflict?: boolean } = {}) {
+    const inventory = { getInventory: vi.fn(() => of({
+      items: [sku], page: 0, size: 20, totalElements: 1, totalPages: 1,
+    })) };
+    const purchaseOrders = {
+      list: vi.fn(() => of({ items: [order], page: 0, size: 20, totalElements: 1, totalPages: 1 })),
+      get: vi.fn(() => of(order)),
+      receipts: vi.fn(() => of(emptyHistory)),
+      create: vi.fn(() => of(order)),
+      cancel: vi.fn(() => of({ ...order, status: 'CANCELLED' })),
+      receive: vi.fn(),
+    };
+    const receipt: PurchaseReceipt = {
+      id: 1, lineId: 13, sku: sku.sku, quantity: 2, expectedReceived: 0,
+      receivedBy: 'admin@example.com', receivedAt: '2026-01-01T00:00:00Z',
+    };
+    if (options.conflict) purchaseOrders.receive.mockReturnValue(throwError(() => ({ status: 409 })));
+    else if (options.failFirstReceipt) purchaseOrders.receive
+      .mockReturnValueOnce(throwError(() => ({ status: 408 }))).mockReturnValue(of(receipt));
+    else purchaseOrders.receive.mockReturnValue(of(receipt));
+    await TestBed.configureTestingModule({
+      imports: [AdminPurchaseOrdersComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(options.query ?? {}) } } },
+        { provide: ProductService, useValue: inventory },
+        { provide: PurchaseOrderService, useValue: purchaseOrders },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPurchaseOrdersComponent);
+    fixture.detectChanges();
+    return { fixture, inventory, purchaseOrders };
+  }
+
+  it('starts from an inventory SKU and creates a multi-step purchase order', async () => {
+    const { fixture, inventory, purchaseOrders } = await setup({ query: { sku: 'CHAIR-BLUE' } });
+    expect(inventory.getInventory).toHaveBeenCalledWith('all', 5, 'CHAIR-BLUE', 0);
+    fixture.componentInstance.addLine(sku, 1.5);
+    expect(fixture.componentInstance.error()).toContain('whole quantity');
+    fixture.componentInstance.addLine(sku, 4);
+    fixture.componentInstance.addLine(sku, 2);
+    expect(fixture.componentInstance.error()).toContain('already selected');
+    fixture.componentInstance.create('  Supplier  ');
+    expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier', [{ productId: 8, quantity: 4 }]);
+    expect(fixture.componentInstance.detail()?.id).toBe(42);
+    expect(fixture.componentInstance.draft()).toEqual([]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('It has not been sent to the supplier');
+  });
+
+  it('retries an uncertain receipt with the same idempotency key and payload', async () => {
+    const { fixture, inventory, purchaseOrders } = await setup({ query: { orderId: '42' }, failFirstReceipt: true });
+    fixture.componentInstance.receive(order, order.lines[0], 2);
+    expect(fixture.componentInstance.pending()).not.toBeNull();
+    expect(fixture.componentInstance.error()).toContain('Could not confirm');
+    fixture.componentInstance.retryReceipt();
+    expect(purchaseOrders.receive).toHaveBeenCalledTimes(2);
+    expect(purchaseOrders.receive.mock.calls[0]).toEqual(purchaseOrders.receive.mock.calls[1]);
+    expect(fixture.componentInstance.pending()).toBeNull();
+    expect(fixture.componentInstance.message()).toContain('Receipt recorded');
+    expect(purchaseOrders.get).toHaveBeenCalledTimes(2);
+    expect(inventory.getInventory).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects invalid quantities and reloads after a stale receipt conflict', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' }, conflict: true });
+    fixture.componentInstance.receive(order, order.lines[0], 6);
+    expect(purchaseOrders.receive).not.toHaveBeenCalled();
+    fixture.componentInstance.receive(order, order.lines[0], 1);
+    expect(fixture.componentInstance.pending()).toBeNull();
+    expect(fixture.componentInstance.error()).toContain('rejected');
+    expect(purchaseOrders.get).toHaveBeenCalledTimes(2);
+    fixture.componentInstance.cancel(42);
+    expect(purchaseOrders.cancel).toHaveBeenCalledWith(42);
+  });
+});

@@ -1,0 +1,158 @@
+package com.example.commerce.service;
+
+import com.example.commerce.dto.PurchaseOrderDTO;
+import com.example.commerce.entity.PurchaseOrder;
+import com.example.commerce.entity.PurchaseOrderLine;
+import com.example.commerce.entity.PurchaseOrderReceipt;
+import com.example.commerce.entity.PurchaseOrderStatus;
+import com.example.commerce.exception.ResourceNotFoundException;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.PurchaseOrderReceiptRepository;
+import com.example.commerce.repository.PurchaseOrderRepository;
+import java.math.BigDecimal;
+import java.util.HashSet;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@Transactional(readOnly = true)
+public class PurchaseOrderService {
+    private final PurchaseOrderRepository orders;
+    private final PurchaseOrderReceiptRepository receipts;
+    private final ProductRepository products;
+    private final InventoryMovementService movements;
+    private final StockAlertService stockAlerts;
+
+    public PurchaseOrderService(PurchaseOrderRepository orders, PurchaseOrderReceiptRepository receipts,
+                                ProductRepository products, InventoryMovementService movements,
+                                StockAlertService stockAlerts) {
+        this.orders = orders;
+        this.receipts = receipts;
+        this.products = products;
+        this.movements = movements;
+        this.stockAlerts = stockAlerts;
+    }
+
+    public Page<PurchaseOrderDTO.Summary> list(Pageable pageable) {
+        return orders.findAll(pageable).map(PurchaseOrderDTO.Summary::new);
+    }
+
+    public PurchaseOrderDTO get(Long id) {
+        return new PurchaseOrderDTO(find(id));
+    }
+
+    public Page<PurchaseOrderDTO.Receipt> receipts(Long id, Pageable pageable) {
+        find(id);
+        return receipts.findByPurchaseOrderId(id, pageable).map(PurchaseOrderDTO.Receipt::new);
+    }
+
+    @Transactional
+    public PurchaseOrderDTO create(PurchaseOrderDTO.CreateRequest request) {
+        PurchaseOrder order = new PurchaseOrder(request.supplier().trim(), InventoryMovementService.currentActor());
+        var productIds = new HashSet<Long>();
+        for (var requested : request.lines()) {
+            if (!productIds.add(requested.productId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A SKU can appear only once");
+            }
+            int quantity = whole(requested.quantity());
+            var product = products.findById(requested.productId())
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + requested.productId()));
+            order.addLine(new PurchaseOrderLine(product, quantity));
+        }
+        return new PurchaseOrderDTO(orders.saveAndFlush(order));
+    }
+
+    @Transactional
+    public PurchaseOrderDTO cancel(Long id) {
+        PurchaseOrder order = lock(id);
+        if (order.getStatus() == PurchaseOrderStatus.RECEIVED) {
+            throw conflict("A fully received purchase order cannot be cancelled");
+        }
+        if (order.getStatus() != PurchaseOrderStatus.CANCELLED) {
+            order.cancel(InventoryMovementService.currentActor());
+        }
+        return new PurchaseOrderDTO(order);
+    }
+
+    @Transactional
+    public PurchaseOrderDTO.Receipt receive(Long id, PurchaseOrderDTO.ReceiveRequest request) {
+        String key = canonicalKey(request.requestKey());
+        int quantity = whole(request.quantity());
+        int expected = whole(request.expectedReceived());
+        PurchaseOrder order = lock(id);
+        var existing = receipts.findByPurchaseOrderIdAndRequestKey(id, key);
+        if (existing.isPresent()) {
+            var receipt = existing.get();
+            if (!receipt.getLine().getId().equals(request.lineId()) || receipt.getQuantity() != quantity
+                || receipt.getExpectedReceived() != expected) {
+                throw conflict("Receipt request key was already used for different details");
+            }
+            return new PurchaseOrderDTO.Receipt(receipt);
+        }
+        if (order.getStatus() == PurchaseOrderStatus.RECEIVED || order.getStatus() == PurchaseOrderStatus.CANCELLED) {
+            throw conflict("Purchase order is closed");
+        }
+        PurchaseOrderLine line = order.getLines().stream().filter(item -> item.getId().equals(request.lineId()))
+            .findFirst().orElseThrow(() -> new ResourceNotFoundException("Purchase order line not found"));
+        if (line.getReceivedQuantity() != expected) {
+            throw conflict("Received quantity changed. Refresh and try again.");
+        }
+        if (quantity > line.getOrderedQuantity() - line.getReceivedQuantity()) {
+            throw conflict("Quantity exceeds the remaining amount");
+        }
+        Long productId = line.getProductId();
+        Long rootId = products.findRootId(productId).orElseThrow(() -> conflict("SKU no longer exists"));
+        var root = products.findByIdForUpdate(rootId).orElseThrow(() -> conflict("SKU no longer exists"));
+        var product = rootId.equals(productId) ? root
+            : products.findByIdForUpdate(productId).orElseThrow(() -> conflict("SKU no longer exists"));
+        int before = product.getStockQuantity();
+        if ((long) before + quantity > Integer.MAX_VALUE) {
+            throw conflict("Receiving this quantity would exceed the maximum stock");
+        }
+        product.setStockQuantity(before + quantity);
+        line.receive(quantity);
+        order.refreshStatus();
+        movements.recordPurchaseReceipt(product, before, order.getId(), InventoryMovementService.currentActor());
+        if (before == 0) {
+            products.flush();
+            stockAlerts.notifyBackInStock(productId);
+        }
+        return new PurchaseOrderDTO.Receipt(receipts.saveAndFlush(new PurchaseOrderReceipt(
+            order, line, key, expected, quantity, InventoryMovementService.currentActor())));
+    }
+
+    private PurchaseOrder find(Long id) {
+        return orders.findById(id).orElseThrow(() -> new ResourceNotFoundException("Purchase order not found"));
+    }
+
+    private PurchaseOrder lock(Long id) {
+        return orders.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Purchase order not found"));
+    }
+
+    private int whole(BigDecimal value) {
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantities must be whole numbers", error);
+        }
+    }
+
+    private String canonicalKey(String value) {
+        try {
+            UUID key = UUID.fromString(value);
+            if (!key.toString().equalsIgnoreCase(value)) throw new IllegalArgumentException("Invalid UUID");
+            return key.toString();
+        } catch (IllegalArgumentException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Receipt request key must be a UUID");
+        }
+    }
+
+    private ResponseStatusException conflict(String message) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, message);
+    }
+}

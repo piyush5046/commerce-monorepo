@@ -1,0 +1,81 @@
+package com.example.commerce.controller;
+
+import com.example.commerce.dto.PurchaseOrderDTO;
+import com.example.commerce.service.PurchaseOrderService;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/admin/purchase-orders")
+@CrossOrigin(origins = "http://localhost:4200")
+public class AdminPurchaseOrderController {
+    private final PurchaseOrderService purchaseOrders;
+
+    public AdminPurchaseOrderController(PurchaseOrderService purchaseOrders) {
+        this.purchaseOrders = purchaseOrders;
+    }
+
+    @GetMapping
+    public ResultPage<PurchaseOrderDTO.Summary> list(@RequestParam(defaultValue = "0") int page,
+                                                     @RequestParam(defaultValue = "20") int size) {
+        return new ResultPage<>(purchaseOrders.list(pageable(page, size)));
+    }
+
+    @GetMapping("/{id}")
+    public PurchaseOrderDTO get(@PathVariable Long id) {
+        return purchaseOrders.get(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public PurchaseOrderDTO create(@Valid @RequestBody PurchaseOrderDTO.CreateRequest request) {
+        return purchaseOrders.create(request);
+    }
+
+    @PostMapping("/{id}/cancel")
+    public PurchaseOrderDTO cancel(@PathVariable Long id) {
+        return purchaseOrders.cancel(id);
+    }
+
+    @GetMapping("/{id}/receipts")
+    public ResultPage<PurchaseOrderDTO.Receipt> receipts(@PathVariable Long id,
+                                                         @RequestParam(defaultValue = "0") int page,
+                                                         @RequestParam(defaultValue = "20") int size) {
+        return new ResultPage<>(purchaseOrders.receipts(id, pageable(page, size)));
+    }
+
+    @PostMapping("/{id}/receipts")
+    public PurchaseOrderDTO.Receipt receive(@PathVariable Long id,
+                                            @Valid @RequestBody PurchaseOrderDTO.ReceiveRequest request) {
+        return purchaseOrders.receive(id, request);
+    }
+
+    private Pageable pageable(int page, int size) {
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page");
+        }
+        return PageRequest.of(page, size, Sort.by("id").descending());
+    }
+
+    public record ResultPage<T>(List<T> items, int page, int size, long totalElements, int totalPages) {
+        public ResultPage(Page<T> result) {
+            this(result.getContent(), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+        }
+    }
+}

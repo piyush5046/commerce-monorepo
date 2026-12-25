@@ -99,7 +99,7 @@ export interface InventoryPage {
 }
 export type InventoryMovementReason =
   'INITIAL_STOCK' | 'ADMIN_ADJUSTMENT' | 'ORDER_PLACED' | 'ORDER_CANCELLED'
-  | 'RETURN_RECEIVED' | 'RETURN_EXCHANGE';
+  | 'RETURN_RECEIVED' | 'RETURN_EXCHANGE' | 'PURCHASE_RECEIVED';
 
 export interface InventoryMovement {
   id: number;
@@ -112,6 +112,7 @@ export interface InventoryMovement {
   reason: InventoryMovementReason;
   orderId: number | null;
   orderNumber: string | null;
+  purchaseOrderId: number | null;
   actor: string | null;
   createdAt: string;
 }

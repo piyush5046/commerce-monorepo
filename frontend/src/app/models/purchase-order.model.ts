@@ -1,0 +1,51 @@
+export type PurchaseOrderStatus = 'OPEN' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
+
+export interface PurchaseOrderSummary {
+  id: number;
+  supplier: string;
+  status: PurchaseOrderStatus;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface PurchaseOrderLine {
+  id: number;
+  productId: number;
+  sku: string;
+  productName: string;
+  size: string | null;
+  color: string | null;
+  orderedQuantity: number;
+  receivedQuantity: number;
+}
+
+export interface PurchaseOrder extends PurchaseOrderSummary {
+  cancelledBy: string | null;
+  cancelledAt: string | null;
+  lines: PurchaseOrderLine[];
+}
+
+export interface PurchaseReceipt {
+  id: number;
+  lineId: number;
+  sku: string;
+  quantity: number;
+  expectedReceived: number;
+  receivedBy: string;
+  receivedAt: string;
+}
+
+export interface PurchaseReceiptRequest {
+  lineId: number;
+  requestKey: string;
+  expectedReceived: number;
+  quantity: number;
+}
+
+export interface PurchasePage<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
