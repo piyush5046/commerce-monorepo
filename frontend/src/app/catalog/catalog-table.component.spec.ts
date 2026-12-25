@@ -13,6 +13,7 @@ import { CategoryService } from '../services/category.service';
 import { Category } from '../models/category.model';
 import { CatalogTableComponent } from './catalog-table.component';
 import { ProductComparisonService } from './product-comparison.service';
+import { RecommendationService } from '../services/recommendation.service';
 
 describe('CatalogTableComponent role controls', () => {
   const product: Product = {
@@ -41,8 +42,9 @@ describe('CatalogTableComponent role controls', () => {
         { provide: StoreCurrencyService, useValue: { currency: signal('USD') } },
         {
           provide: AuthService,
-          useValue: { isAdmin: () => isAdmin, isAuthenticated: () => false },
+          useValue: { isAdmin: () => isAdmin, isAuthenticated: () => false, token: () => null },
         },
+        { provide: RecommendationService, useValue: { personalized: () => of({ source: 'POPULAR', products: [] }) } },
         {
           provide: CartService,
           useValue: {

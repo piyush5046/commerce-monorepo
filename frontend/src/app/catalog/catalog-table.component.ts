@@ -14,13 +14,15 @@ import { ProductFormComponent } from './product-form.component';
 import { Category } from '../models/category.model';
 import { CategoryService } from '../services/category.service';
 import { ProductComparisonService } from './product-comparison.service';
+import { RecommendationsComponent } from './recommendations.component';
 
 @Component({
   selector: 'app-catalog-table',
   standalone: true,
-  imports: [MoneyPipe, DatePipe, DecimalPipe, ProductFormComponent, RouterLink],
+  imports: [MoneyPipe, DatePipe, DecimalPipe, ProductFormComponent, RouterLink, RecommendationsComponent],
   template: `
     <h2>Products</h2>
+    <app-recommendations mode="personalized" />
 
     @if (auth.isAdmin()) {
       <form (submit)="$event.preventDefault(); createCategory(categoryName)">
