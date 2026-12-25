@@ -68,6 +68,10 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
         countQuery = "select count(p) from Product p left join p.parentProduct parent " + REPLENISHMENT_FILTER)
     Page<Object[]> findReplenishment(@Param("pattern") String pattern, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"parentProduct", "preferredSupplier"})
+    @Query("select p, " + INCOMING_QUANTITY + " from Product p where p.id in :ids")
+    List<Object[]> findInventoryByIds(@Param("ids") List<Long> ids);
+
     @Query("select coalesce(p.parentProduct.id, p.id) from Product p where p.id = :id")
     Optional<Long> findRootId(@Param("id") Long id);
 

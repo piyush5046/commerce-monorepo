@@ -4,12 +4,16 @@ import { of, Subject, throwError } from 'rxjs';
 import { InventoryItem, InventoryPage } from '../models/product.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
+import { ReplenishmentDraftService } from '../services/replenishment-draft.service';
 import { SupplierService } from '../services/supplier.service';
 import { AdminInventoryComponent } from './admin-inventory.component';
 
 describe('AdminInventoryComponent', () => {
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [{ provide: PurchaseOrderService, useValue: { create: vi.fn() } }] });
+    TestBed.configureTestingModule({ providers: [
+      { provide: PurchaseOrderService, useValue: { create: vi.fn() } },
+      { provide: ReplenishmentDraftService, useValue: { create: vi.fn() } },
+    ] });
   });
 
   const item: InventoryItem = {
@@ -355,5 +359,65 @@ describe('AdminInventoryComponent', () => {
     expect(component.draft()).toHaveLength(1);
     expect(component.uncertainSuppliers().size).toBe(0);
     expect(component.error()).toContain('archived');
+  });
+
+  it('saves one supplier group and leaves other unsaved groups in place', async () => {
+    const first = { ...item, suggestedOrderQuantity: null, preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const second = { ...first, id: 3, sku: 'DESK', preferredSupplier: { id: 8, name: 'Other', active: true } };
+    const inventory = { getInventory: vi.fn(() => of({ ...page, items: [first, second] })) };
+    const saved = {
+      create: vi.fn(() => of({ id: 11 })),
+      list: vi.fn(() => of({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })),
+    };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: inventory },
+        { provide: ReplenishmentDraftService, useValue: saved }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.toggleDraft(first, true);
+    component.toggleDraft(second, true);
+    fixture.detectChanges();
+    const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(candidate => candidate.textContent?.trim() === 'Save draft for Acme')!;
+    button.click();
+    expect(saved.create).toHaveBeenCalledWith(7, [{ productId: 2, quantity: null }]);
+    expect(component.draftGroups().map(group => group.supplier.id)).toEqual([8]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('My saved replenishment drafts');
+    expect(fixture.nativeElement.textContent).toContain('Draft #11 saved');
+  });
+
+  it('blocks another save and order creation after an uncertain draft save until checked', async () => {
+    const configured = { ...item, suggestedOrderQuantity: 2, preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const inventory = { getInventory: vi.fn(() => of(page)) };
+    const saved = {
+      create: vi.fn(() => throwError(() => ({ status: 0 }))),
+      list: vi.fn(() => of({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })),
+    };
+    const orders = { create: vi.fn() };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: inventory },
+        { provide: ReplenishmentDraftService, useValue: saved }, { provide: PurchaseOrderService, useValue: orders }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.toggleDraft(configured, true);
+    component.saveDraft(7);
+    component.saveDraft(7);
+    component.createSupplierOrder(7);
+    component.removeDraftLine(configured.id);
+    expect(saved.create).toHaveBeenCalledTimes(1);
+    expect(orders.create).not.toHaveBeenCalled();
+    expect(component.draft()).toHaveLength(1);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Check your saved drafts');
+    component.allowSaveRetry(7);
+    component.saveDraft(7);
+    expect(saved.create).toHaveBeenCalledTimes(2);
   });
 });

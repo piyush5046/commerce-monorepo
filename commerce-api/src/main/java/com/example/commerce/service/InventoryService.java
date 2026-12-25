@@ -11,6 +11,7 @@ import com.example.commerce.repository.SupplierRepository;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -51,6 +52,13 @@ public class InventoryService {
             ? products.findReplenishment(pattern, Pageable.ofSize(pageable.getPageSize()).withPage(pageable.getPageNumber()))
             : products.findInventory(status, threshold, pattern, pageable);
         return result.map(row -> new InventoryItemDTO((Product) row[0], ((BigDecimal) row[1]).toBigIntegerExact()));
+    }
+
+    public Map<Long, InventoryItemDTO> itemsByIds(List<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return products.findInventoryByIds(ids).stream().map(row ->
+            new InventoryItemDTO((Product) row[0], ((BigDecimal) row[1]).toBigIntegerExact()))
+            .collect(Collectors.toMap(InventoryItemDTO::id, item -> item));
     }
 
     @Transactional

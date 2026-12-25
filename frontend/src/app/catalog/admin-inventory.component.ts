@@ -4,23 +4,20 @@ import { Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage, InventoryStatus } from '../models/product.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
+import { ReplenishmentDraftService } from '../services/replenishment-draft.service';
+import { ReplenishmentSelection } from '../models/replenishment-draft.model';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
+import { SavedReplenishmentDraftsComponent } from './saved-replenishment-drafts.component';
 
 function isInventoryStatus(value: string): value is InventoryStatus {
   return ['all', 'out_of_stock', 'low_stock', 'in_stock', 'reorder'].includes(value);
 }
 
-interface ReplenishmentLine {
-  item: InventoryItem;
-  supplier: { id: number; name: string };
-  quantity: number | null;
-}
-
 @Component({
   selector: 'app-admin-inventory',
   standalone: true,
-  imports: [RouterLink, SupplierPickerComponent],
+  imports: [RouterLink, SupplierPickerComponent, SavedReplenishmentDraftsComponent],
   template: `
     <h2>Inventory management</h2>
     <p><a routerLink="/admin/inventory/history">View all movement history</a> ·
@@ -53,9 +50,14 @@ interface ReplenishmentLine {
     @if (lastCreatedOrderId(); as orderId) {
       <p><a routerLink="/admin/purchase-orders" [queryParams]="{ orderId }">View purchase order #{{ orderId }}</a></p>
     }
+    @if (showSavedDrafts()) {
+      <app-saved-replenishment-drafts [reloadToken]="savedDraftsVersion()" [selections]="draft()" (orderCreated)="load()" />
+    } @else {
+      <button type="button" (click)="showSavedDrafts.set(true)">Show my saved drafts</button>
+    }
     @if (draftGroups().length) {
       <h3>Review replenishment drafts</h3>
-      <p>Drafts are kept only on this page. Stock, incoming quantities, and supplier preferences may have changed.
+      <p>Unsaved drafts are kept only on this page. Stock, incoming quantities, and supplier preferences may have changed.
         Review each group before creating an order; orders are not sent to suppliers.</p>
       @for (group of draftGroups(); track group.supplier.id) {
         <section>
@@ -67,10 +69,10 @@ interface ReplenishmentLine {
               <label>Order quantity for {{ line.item.sku }}
                 <input #draftQuantity type="number" min="1" max="2147483647" step="1"
                   [value]="line.quantity ?? ''" (input)="setDraftQuantity(line.item.id, draftQuantity.valueAsNumber)"
-                  [disabled]="saving() || uncertainSuppliers().has(group.supplier.id)" />
+                  [disabled]="saving() || groupUncertain(group.supplier.id)" />
               </label>
               <button type="button" (click)="removeDraftLine(line.item.id)"
-                [disabled]="saving() || uncertainSuppliers().has(group.supplier.id)">Remove {{ line.item.sku }}</button>
+                [disabled]="saving() || groupUncertain(group.supplier.id)">Remove {{ line.item.sku }}</button>
             </p>
           }
           @if (uncertainSuppliers().has(group.supplier.id)) {
@@ -79,8 +81,14 @@ interface ReplenishmentLine {
               before allowing another attempt.</p>
             <button type="button" (click)="allowRetry(group.supplier.id)" [disabled]="saving()">I checked orders; allow another attempt</button>
           }
+          @if (uncertainSaves().has(group.supplier.id)) {
+            <p role="alert">Could not confirm whether this draft was saved. Check your saved drafts before another attempt.</p>
+            <button type="button" (click)="allowSaveRetry(group.supplier.id)" [disabled]="saving()">I checked saved drafts; allow another save</button>
+          }
+          <button type="button" (click)="saveDraft(group.supplier.id)"
+            [disabled]="saving() || groupUncertain(group.supplier.id)">Save draft for {{ group.supplier.name }}</button>
           <button type="button" (click)="createSupplierOrder(group.supplier.id)"
-            [disabled]="saving() || uncertainSuppliers().has(group.supplier.id)">Create order for {{ group.supplier.name }}</button>
+            [disabled]="saving() || groupUncertain(group.supplier.id)">Create order for {{ group.supplier.name }}</button>
         </section>
       }
     }
@@ -183,6 +191,7 @@ interface ReplenishmentLine {
 export class AdminInventoryComponent implements OnInit, OnDestroy {
   private readonly products = inject(ProductService);
   private readonly purchaseOrders = inject(PurchaseOrderService);
+  private readonly savedDrafts = inject(ReplenishmentDraftService);
   private request?: Subscription;
   private saveRequest?: Subscription;
   readonly selectedStatus = signal<InventoryStatus>('all');
@@ -197,11 +206,14 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   readonly message = signal<string | null>(null);
   readonly editingSupplierId = signal<number | null>(null);
   readonly supplierRefreshRequired = signal(false);
-  readonly draft = signal<ReplenishmentLine[]>([]);
+  readonly draft = signal<ReplenishmentSelection[]>([]);
   readonly uncertainSuppliers = signal<Set<number>>(new Set());
+  readonly uncertainSaves = signal<Set<number>>(new Set());
+  readonly showSavedDrafts = signal(false);
+  readonly savedDraftsVersion = signal(0);
   readonly lastCreatedOrderId = signal<number | null>(null);
   readonly draftGroups = computed(() => {
-    const groups = new Map<number, { supplier: ReplenishmentLine['supplier']; lines: ReplenishmentLine[] }>();
+    const groups = new Map<number, { supplier: ReplenishmentSelection['supplier']; lines: ReplenishmentSelection[] }>();
     for (const line of this.draft()) {
       const group = groups.get(line.supplier.id);
       if (group) group.lines.push(line);
@@ -365,7 +377,11 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   }
 
   isDraftUncertain(id: number): boolean {
-    return this.draft().some(line => line.item.id === id && this.uncertainSuppliers().has(line.supplier.id));
+    return this.draft().some(line => line.item.id === id && this.groupUncertain(line.supplier.id));
+  }
+
+  groupUncertain(supplierId: number): boolean {
+    return this.uncertainSuppliers().has(supplierId) || this.uncertainSaves().has(supplierId);
   }
 
   toggleDraft(item: InventoryItem, selected: boolean): void {
@@ -408,8 +424,55 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
     this.error.set(null);
   }
 
+  allowSaveRetry(supplierId: number): void {
+    if (this.saving()) return;
+    this.uncertainSaves.update(current => {
+      const next = new Set(current);
+      next.delete(supplierId);
+      return next;
+    });
+    this.error.set(null);
+  }
+
+  saveDraft(supplierId: number): void {
+    if (this.saving() || this.groupUncertain(supplierId)) return;
+    const group = this.draftGroups().find(candidate => candidate.supplier.id === supplierId);
+    if (!group) return;
+    const lines: { productId: number; quantity: number | null }[] = [];
+    for (const line of group.lines) {
+      if (line.quantity !== null && (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 2147483647)) {
+        this.error.set('Enter a positive whole quantity or leave it blank for each SKU.');
+        return;
+      }
+      lines.push({ productId: line.item.id, quantity: line.quantity });
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.saveRequest = this.savedDrafts.create(supplierId, lines).subscribe({
+      next: saved => {
+        this.saving.set(false);
+        this.draft.update(current => current.filter(line => line.supplier.id !== supplierId));
+        this.showSavedDrafts.set(true);
+        this.savedDraftsVersion.update(value => value + 1);
+        this.message.set(`Draft #${saved.id} saved.`);
+      },
+      error: error => {
+        this.saving.set(false);
+        if ([400, 401, 403, 404, 409, 422].includes(error.status)) {
+          this.error.set('The draft was rejected. Check the supplier and SKUs before trying again.');
+        } else {
+          this.uncertainSaves.update(current => new Set(current).add(supplierId));
+          this.showSavedDrafts.set(true);
+          this.savedDraftsVersion.update(value => value + 1);
+          this.error.set('Could not confirm the draft was saved. Check your saved drafts before trying again.');
+        }
+      },
+    });
+  }
+
   createSupplierOrder(supplierId: number): void {
-    if (this.saving() || this.uncertainSuppliers().has(supplierId)) return;
+    if (this.saving() || this.groupUncertain(supplierId)) return;
     const group = this.draftGroups().find(candidate => candidate.supplier.id === supplierId);
     if (!group) return;
     const lines: { productId: number; quantity: number }[] = [];
