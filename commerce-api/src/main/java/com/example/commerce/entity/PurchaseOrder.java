@@ -16,6 +16,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import org.hibernate.annotations.JdbcType;
+import org.hibernate.type.descriptor.jdbc.LocalDateJdbcType;
 
 @Entity
 @Table(name = "purchase_orders")
@@ -34,6 +36,10 @@ public class PurchaseOrder {
     private Instant createdAt;
     @Column(name = "expected_arrival_date")
     private LocalDate expectedArrivalDate;
+    @Column(name = "next_follow_up_date")
+    // Preserve calendar dates across historical timezone offsets.
+    @JdbcType(LocalDateJdbcType.class)
+    private LocalDate nextFollowUpDate;
     @Column(name = "arrival_date_generation", nullable = false)
     private long arrivalDateGeneration;
     @Column(name = "cancelled_by")
@@ -75,6 +81,11 @@ public class PurchaseOrder {
             && expectedArrivalDate != null && expectedArrivalDate.isBefore(today);
     }
 
+    public boolean isFollowUpDue(LocalDate today) {
+        return (status == PurchaseOrderStatus.OPEN || status == PurchaseOrderStatus.PARTIALLY_RECEIVED)
+            && nextFollowUpDate != null && !nextFollowUpDate.isAfter(today);
+    }
+
     public Long getId() { return id; }
     public String getSupplier() { return supplier; }
     public PurchaseOrderStatus getStatus() { return status; }
@@ -82,6 +93,8 @@ public class PurchaseOrder {
     public Instant getCreatedAt() { return createdAt; }
     public LocalDate getExpectedArrivalDate() { return expectedArrivalDate; }
     public void setExpectedArrivalDate(LocalDate expectedArrivalDate) { this.expectedArrivalDate = expectedArrivalDate; }
+    public LocalDate getNextFollowUpDate() { return nextFollowUpDate; }
+    public void setNextFollowUpDate(LocalDate nextFollowUpDate) { this.nextFollowUpDate = nextFollowUpDate; }
     public long getArrivalDateGeneration() { return arrivalDateGeneration; }
     public void incrementArrivalDateGeneration() { arrivalDateGeneration = Math.addExact(arrivalDateGeneration, 1); }
     public String getCancelledBy() { return cancelledBy; }

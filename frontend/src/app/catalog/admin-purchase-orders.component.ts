@@ -94,21 +94,24 @@ interface DraftLine {
     <h3>Purchase orders</h3>
     <button type="button" (click)="selectListFilter('all')" [attr.aria-pressed]="listFilter() === 'all'">All orders</button>
     <button type="button" (click)="selectListFilter('overdue')" [attr.aria-pressed]="listFilter() === 'overdue'">Overdue queue</button>
+    <button type="button" (click)="selectListFilter('follow-up-due')" [attr.aria-pressed]="listFilter() === 'follow-up-due'">Follow-up queue</button>
     @if (listFilter() === 'overdue') { <p>Open overdue orders, oldest expected arrival first (UTC).</p> }
+    @if (listFilter() === 'follow-up-due') { <p>Open orders with follow-ups due today or earlier, oldest date first (UTC).</p> }
     @if (listLoading()) {
       <p>Loading purchase orders...</p>
     } @else if (listError()) {
       <p role="alert">Could not load purchase orders. <button type="button" (click)="loadList()">Retry</button></p>
     } @else if (orders(); as page) {
       <table border="1" cellpadding="6">
-        <thead><tr><th>Order</th><th>Supplier</th><th>Status</th><th>Expected arrival (UTC)</th><th>Created (UTC)</th><th></th></tr></thead>
+        <thead><tr><th>Order</th><th>Supplier</th><th>Status</th><th>Expected arrival (UTC)</th><th>Next follow-up (UTC)</th><th>Created (UTC)</th><th></th></tr></thead>
         <tbody>
           @for (order of page.items; track order.id) {
             <tr><td>#{{ order.id }}</td><td>{{ order.supplier }}</td><td>{{ order.status }}</td>
               <td>{{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</td>
+              <td>{{ order.nextFollowUpDate ?? 'Not set' }} @if (order.followUpDue) { <strong>Due</strong> }</td>
               <td>{{ order.createdAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td>
               <td><button type="button" (click)="open(order.id)" [disabled]="saving() || !!pending()">View</button></td></tr>
-          } @empty { <tr><td colspan="6">{{ listFilter() === 'overdue' ? 'No overdue purchase orders.' : 'No purchase orders yet.' }}</td></tr> }
+          } @empty { <tr><td colspan="7">{{ listFilter() === 'overdue' ? 'No overdue purchase orders.' : listFilter() === 'follow-up-due' ? 'No follow-ups due.' : 'No purchase orders yet.' }}</td></tr> }
         </tbody>
       </table>
       <p>Page {{ page.totalPages ? page.page + 1 : 0 }} of {{ page.totalPages }}</p>
@@ -186,6 +189,19 @@ interface DraftLine {
       }
       <h4>Supplier follow-up history</h4>
       <p>Internal notes only; recording a follow-up does not contact the supplier.</p>
+      <p>Next follow-up (UTC): {{ order.nextFollowUpDate ?? 'Not set' }} @if (order.followUpDue) { <strong>Due</strong> }</p>
+      @if (isOpen(order)) {
+        <label>Next follow-up date for order #{{ order.id }}
+          <input #followUpDate type="date" min="1000-01-01" max="9999-12-31"
+            [value]="order.nextFollowUpDate ?? ''" [disabled]="saving() || !!pending()" />
+        </label>
+        <button type="button" (click)="updateFollowUpReminder(order, followUpDate.value, followUpDate.validity.valid)"
+          [disabled]="saving() || !!pending()">Save follow-up date</button>
+        @if (order.nextFollowUpDate) {
+          <button type="button" (click)="updateFollowUpReminder(order, null, true)" [disabled]="saving() || !!pending()">Clear follow-up date</button>
+        }
+        <p>Recording a note does not change the follow-up date; clear or reschedule it separately.</p>
+      }
       <form (submit)="$event.preventDefault(); addFollowUp(order)">
         <label>Follow-up note for order #{{ order.id }}
           <textarea #followUpText maxlength="2000" required [value]="followUpDraft()"
@@ -504,6 +520,31 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.error.set(error.status === 409
           ? 'The order or arrival date changed. Refresh the order before updating it.'
           : 'Could not update the expected arrival.');
+      },
+    }));
+  }
+
+  updateFollowUpReminder(order: PurchaseOrder, date: string | null, valid: boolean): void {
+    if (this.saving() || this.pending() || this.selectedId !== order.id) return;
+    if (!valid || date === '' || (date !== null && !this.validDate(date))) {
+      this.error.set('Enter a follow-up date between years 1000 and 9999.');
+      return;
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.requests.add(this.purchaseOrders.updateFollowUpReminder(order.id, order.nextFollowUpDate, date).subscribe({
+      next: updated => {
+        this.saving.set(false);
+        this.detail.set(updated);
+        this.message.set('Follow-up date updated.');
+        this.loadList();
+      },
+      error: error => {
+        this.saving.set(false);
+        this.error.set(error.status === 409
+          ? 'The order or follow-up date changed. Refresh the order before updating it.'
+          : 'Could not confirm the follow-up date update. Refresh the order before trying again.');
       },
     }));
   }

@@ -1,5 +1,5 @@
 export type PurchaseOrderStatus = 'OPEN' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
-export type PurchaseOrderListFilter = 'all' | 'overdue';
+export type PurchaseOrderListFilter = 'all' | 'overdue' | 'follow-up-due';
 
 export interface PurchaseOrderSummary {
   id: number;
@@ -9,6 +9,8 @@ export interface PurchaseOrderSummary {
   createdAt: string;
   expectedArrivalDate: string | null;
   overdue: boolean;
+  nextFollowUpDate: string | null;
+  followUpDue: boolean;
 }
 
 export interface IncomingPurchaseOrder {

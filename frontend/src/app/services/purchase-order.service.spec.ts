@@ -72,4 +72,21 @@ describe('PurchaseOrderService', () => {
     history.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
     http.verify();
   });
+
+  it('updates reminders with the expected date and requests the due queue', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(PurchaseOrderService);
+    service.updateFollowUpReminder(7, '2026-01-01', null).subscribe();
+    const update = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders/7/follow-up-reminder`);
+    expect(update.request.method).toBe('PUT');
+    expect(update.request.body).toEqual({ expectedDate: '2026-01-01', enabled: false, nextFollowUpDate: null });
+    update.flush({});
+    service.list(1, 'follow-up-due').subscribe();
+    const queue = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/purchase-orders`);
+    expect(queue.request.params.get('status')).toBe('follow-up-due');
+    expect(queue.request.params.get('page')).toBe('1');
+    queue.flush({ items: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
 });

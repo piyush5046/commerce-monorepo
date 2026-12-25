@@ -16,7 +16,7 @@ describe('AdminPurchaseOrdersComponent', () => {
   const order: PurchaseOrder = {
     id: 42, supplier: 'Supplier', status: 'OPEN', createdBy: 'admin@example.com',
     createdAt: '2026-01-01T00:00:00Z', cancelledBy: null, cancelledAt: null,
-    expectedArrivalDate: '2000-01-01', overdue: true,
+    expectedArrivalDate: '2000-01-01', overdue: true, nextFollowUpDate: null, followUpDue: false,
     lines: [{ id: 13, productId: 8, sku: sku.sku, productName: 'Chair', size: 'M', color: 'Blue',
       orderedQuantity: 5, receivedQuantity: 0 }],
   };
@@ -42,6 +42,7 @@ describe('AdminPurchaseOrdersComponent', () => {
       addFollowUp: vi.fn(() => of(followUp)),
       create: vi.fn(() => of(order)),
       updateArrival: vi.fn(() => of({ ...order, expectedArrivalDate: '2099-01-01', overdue: false })),
+      updateFollowUpReminder: vi.fn(() => of<PurchaseOrder>({ ...order, nextFollowUpDate: '2099-01-01' })),
       incoming: vi.fn(() => of({
         items: [{ id: 42, supplier: 'Supplier', status: 'OPEN', expectedArrivalDate: '2000-01-01',
           overdue: true, remainingQuantity: 2 }],
@@ -199,6 +200,58 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.componentInstance.selectListFilter('overdue');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('No overdue purchase orders.');
+  });
+
+  it('shows the follow-up queue and saves or clears a reminder without recording a note', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    buttons.find(button => button.textContent?.trim() === 'Follow-up queue')!.click();
+    fixture.detectChanges();
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'follow-up-due');
+    expect(fixture.nativeElement.textContent).toContain('due today or earlier');
+    const date = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input[type=date]'))
+      .find(input => input.parentElement?.textContent?.includes('Next follow-up date'))!;
+    date.value = '2099-01-01';
+    const save = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'Save follow-up date')!;
+    save.click();
+    expect(purchaseOrders.updateFollowUpReminder).toHaveBeenCalledWith(42, null, '2099-01-01');
+    expect(purchaseOrders.list).toHaveBeenLastCalledWith(0, 'follow-up-due');
+    expect(purchaseOrders.addFollowUp).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    const clear = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === 'Clear follow-up date')!;
+    purchaseOrders.updateFollowUpReminder.mockReturnValueOnce(of(order));
+    clear.click();
+    expect(purchaseOrders.updateFollowUpReminder).toHaveBeenLastCalledWith(42, '2099-01-01', null);
+  });
+
+  it('rejects invalid reminder dates and reports stale or uncertain saves', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    fixture.componentInstance.updateFollowUpReminder(order, '', true);
+    fixture.componentInstance.updateFollowUpReminder(order, '2099-01-01', false);
+    expect(purchaseOrders.updateFollowUpReminder).not.toHaveBeenCalled();
+    purchaseOrders.updateFollowUpReminder.mockReturnValueOnce(throwError(() => ({ status: 409 })));
+    fixture.componentInstance.updateFollowUpReminder(order, '2099-01-01', true);
+    expect(fixture.componentInstance.error()).toContain('changed. Refresh');
+    purchaseOrders.updateFollowUpReminder.mockReturnValueOnce(throwError(() => ({ status: 0 })));
+    fixture.componentInstance.updateFollowUpReminder(order, '2099-01-01', true);
+    expect(fixture.componentInstance.error()).toContain('Could not confirm');
+  });
+
+  it('shows an empty due queue and hides reminder controls for closed orders', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    purchaseOrders.list.mockReturnValueOnce(of({
+      items: [], page: 0, size: 20, totalElements: 0, totalPages: 0,
+    }));
+    fixture.componentInstance.selectListFilter('follow-up-due');
+    purchaseOrders.get.mockReturnValueOnce(of({ ...order, status: 'CANCELLED', nextFollowUpDate: '2000-01-01' }));
+    fixture.componentInstance.refreshDetail();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No follow-ups due.');
+    expect(fixture.nativeElement.textContent).toContain('2000-01-01');
+    expect(fixture.nativeElement.textContent).not.toContain('Save follow-up date');
+    expect(fixture.nativeElement.textContent).not.toContain('Clear follow-up date');
   });
 
   it('records an internal follow-up and reloads the history', async () => {

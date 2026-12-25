@@ -336,6 +336,120 @@ class PurchaseOrderIntegrationTest {
     }
 
     @Test
+    void followUpReminderQueueTracksDatesAndOrderLifecycle() throws Exception {
+        String path = "/api/admin/purchase-orders/{id}/follow-up-reminder";
+        long product = product(0);
+        JsonNode first = create(product, 2);
+        JsonNode tied = create(product, 2);
+        JsonNode todayOrder = create(product, 2);
+        JsonNode future = create(product, 2);
+        long firstId = first.get("id").asLong();
+        long tiedId = tied.get("id").asLong();
+        long todayId = todayOrder.get("id").asLong();
+        long futureId = future.get("id").asLong();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        String past = "1900-01-01";
+        String update = reminderBody(null, past);
+        mvc.perform(put(path, firstId).contentType(MediaType.APPLICATION_JSON).content(update))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(put(path, firstId).header("Authorization", token(customer))
+                .contentType(MediaType.APPLICATION_JSON).content(update)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/purchase-orders").param("status", "follow-up-due"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/purchase-orders").param("status", "follow-up-due")
+                .header("Authorization", token(customer))).andExpect(status().isForbidden());
+        reminder(firstId, "{}").andExpect(status().isBadRequest());
+        reminder(firstId, "{\"enabled\":true,\"nextFollowUpDate\":null}").andExpect(status().isBadRequest());
+        reminder(firstId, reminderBody(null, "0999-01-01")).andExpect(status().isBadRequest());
+        reminder(firstId, reminderBody(null, "2026-02-30")).andExpect(status().isBadRequest());
+        reminder(Long.MAX_VALUE, update).andExpect(status().isNotFound());
+
+        long baseline = mapper.readTree(dueQueue(0, 1).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).get("totalElements").asLong();
+        long notificationsBefore = outbox.count();
+        reminder(firstId, update).andExpect(status().isOk())
+            .andExpect(jsonPath("$.nextFollowUpDate").value(past))
+            .andExpect(jsonPath("$.followUpDue").value(true));
+        reminder(tiedId, reminderBody(null, past)).andExpect(status().isOk());
+        reminder(todayId, reminderBody(null, today.toString())).andExpect(status().isOk());
+        reminder(futureId, reminderBody(null, today.plusDays(1).toString()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.followUpDue").value(false));
+        reminder(firstId, reminderBody(null, today.toString())).andExpect(status().isConflict());
+        receive(todayId, receipt(todayOrder.get("lines").get(0).get("id").asLong(),
+                UUID.randomUUID().toString(), 0, 1)).andExpect(status().isOk());
+        dueQueue(0, 2).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(baseline + 3));
+        List<Long> ids = dueQueueIds();
+        assertThat(ids).contains(firstId, tiedId, todayId).doesNotContain(futureId);
+        assertThat(ids.indexOf(firstId)).isLessThan(ids.indexOf(tiedId));
+        assertThat(ids.indexOf(tiedId)).isLessThan(ids.indexOf(todayId));
+        mvc.perform(get("/api/admin/purchase-orders").header("Authorization", token(admin))
+                .param("status", "follow-up-due").param("size", "101")).andExpect(status().isBadRequest());
+        followUp(firstId, admin, "{\"note\":\"Called supplier\"}").andExpect(status().isCreated());
+        assertThat(dueQueueIds()).contains(firstId);
+        reminder(firstId, reminderBody(past, today.plusDays(1).toString())).andExpect(status().isOk());
+        reminder(tiedId, reminderBody(past, null)).andExpect(status().isOk());
+        assertThat(dueQueueIds()).contains(todayId).doesNotContain(firstId, tiedId);
+        reminder(firstId, reminderBody(today.plusDays(1).toString(), past)).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/purchase-orders/{id}/cancel", firstId).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.followUpDue").value(false))
+            .andExpect(jsonPath("$.nextFollowUpDate").value(past));
+        receive(todayId, receipt(todayOrder.get("lines").get(0).get("id").asLong(),
+                UUID.randomUUID().toString(), 1, 1)).andExpect(status().isOk());
+        assertThat(dueQueueIds()).doesNotContain(firstId, todayId);
+        reminder(firstId, reminderBody(past, null)).andExpect(status().isConflict());
+        reminder(todayId, reminderBody(today.toString(), null)).andExpect(status().isConflict());
+        reminder(futureId, reminderBody(today.plusDays(1).toString(), "1000-01-01")).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/purchase-orders/{id}", futureId).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.nextFollowUpDate").value("1000-01-01"));
+        reminder(futureId, reminderBody("1000-01-01", "9999-12-31")).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/purchase-orders/{id}", futureId).header("Authorization", token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.nextFollowUpDate").value("9999-12-31"));
+        assertThat(outbox.count()).isEqualTo(notificationsBefore);
+        assertThat(productRepository.findById(product).orElseThrow().getStockQuantity()).isEqualTo(2);
+    }
+
+    private String reminderBody(String expectedDate, String nextDate) throws Exception {
+        var body = new java.util.HashMap<String, Object>();
+        body.put("enabled", nextDate != null);
+        body.put("expectedDate", expectedDate);
+        body.put("nextFollowUpDate", nextDate);
+        return mapper.writeValueAsString(body);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions reminder(long id, String body) throws Exception {
+        return mvc.perform(put("/api/admin/purchase-orders/{id}/follow-up-reminder", id)
+            .header("Authorization", token(admin)).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions dueQueue(int page, int size) throws Exception {
+        return mvc.perform(get("/api/admin/purchase-orders").header("Authorization", token(admin))
+            .param("status", "follow-up-due").param("page", String.valueOf(page)).param("size", String.valueOf(size)));
+    }
+
+    private List<Long> dueQueueIds() throws Exception {
+        List<Long> ids = new ArrayList<>();
+        String previousDate = null;
+        long previousId = 0;
+        for (int page = 0; ; page++) {
+            JsonNode result = mapper.readTree(dueQueue(page, 2).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+            for (JsonNode item : result.get("items")) {
+                String date = item.get("nextFollowUpDate").asString();
+                long id = item.get("id").asLong();
+                assertThat(item.get("followUpDue").asBoolean()).isTrue();
+                if (previousDate != null) {
+                    assertThat(date.compareTo(previousDate)).isGreaterThanOrEqualTo(0);
+                    if (date.equals(previousDate)) assertThat(id).isGreaterThan(previousId);
+                }
+                previousDate = date;
+                previousId = id;
+                ids.add(id);
+            }
+            if (page + 1 >= result.get("totalPages").asInt()) return ids;
+        }
+    }
+
+    @Test
     void followUpsAreAdminOnlyPaginatedAndPreservePurchaseOrderAndStock() throws Exception {
         long product = product(0);
         JsonNode order = create(product, 2);

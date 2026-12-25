@@ -20,22 +20,28 @@ import java.util.List;
 
 public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus status, String createdBy,
                                Instant createdAt, LocalDate expectedArrivalDate, boolean overdue,
+                               LocalDate nextFollowUpDate, boolean followUpDue,
                                String cancelledBy, Instant cancelledAt, List<Line> lines) {
     public PurchaseOrderDTO(PurchaseOrder order) {
+        this(order, LocalDate.now(ZoneOffset.UTC));
+    }
+
+    public PurchaseOrderDTO(PurchaseOrder order, LocalDate today) {
         this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
-            order.getExpectedArrivalDate(), order.isOverdue(LocalDate.now(ZoneOffset.UTC)), order.getCancelledBy(), order.getCancelledAt(),
+            order.getExpectedArrivalDate(), order.isOverdue(today), order.getNextFollowUpDate(), order.isFollowUpDue(today),
+            order.getCancelledBy(), order.getCancelledAt(),
             order.getLines().stream().map(Line::new).toList());
     }
 
     public record Summary(Long id, String supplier, PurchaseOrderStatus status, String createdBy, Instant createdAt,
-                          LocalDate expectedArrivalDate, boolean overdue) {
+                          LocalDate expectedArrivalDate, boolean overdue, LocalDate nextFollowUpDate, boolean followUpDue) {
         public Summary(PurchaseOrder order) {
             this(order, LocalDate.now(ZoneOffset.UTC));
         }
 
         public Summary(PurchaseOrder order, LocalDate today) {
             this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
-                order.getExpectedArrivalDate(), order.isOverdue(today));
+                order.getExpectedArrivalDate(), order.isOverdue(today), order.getNextFollowUpDate(), order.isFollowUpDue(today));
         }
     }
 
@@ -73,6 +79,7 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
                                 @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines,
                                 LocalDate expectedArrivalDate) {}
     public record ArrivalUpdate(@NotNull Boolean enabled, LocalDate expectedDate, LocalDate expectedArrivalDate) {}
+    public record FollowUpReminderUpdate(@NotNull Boolean enabled, LocalDate expectedDate, LocalDate nextFollowUpDate) {}
     public record FollowUpRequest(@NotBlank @Size(max = 2000) String note) {}
     public record CreateLine(@NotNull @Positive Long productId,
                              @NotNull @Positive @Max(Integer.MAX_VALUE) BigDecimal quantity) {}
