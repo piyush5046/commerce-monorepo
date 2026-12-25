@@ -13,6 +13,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,6 +32,8 @@ public class PurchaseOrder {
     private String createdBy;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(name = "expected_arrival_date")
+    private LocalDate expectedArrivalDate;
     @Column(name = "cancelled_by")
     private String cancelledBy;
     @Column(name = "cancelled_at")
@@ -70,6 +73,8 @@ public class PurchaseOrder {
     public PurchaseOrderStatus getStatus() { return status; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
+    public LocalDate getExpectedArrivalDate() { return expectedArrivalDate; }
+    public void setExpectedArrivalDate(LocalDate expectedArrivalDate) { this.expectedArrivalDate = expectedArrivalDate; }
     public String getCancelledBy() { return cancelledBy; }
     public Instant getCancelledAt() { return cancelledAt; }
     public List<PurchaseOrderLine> getLines() { return lines; }

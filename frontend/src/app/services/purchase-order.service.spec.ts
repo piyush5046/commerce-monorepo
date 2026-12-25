@@ -21,4 +21,25 @@ describe('PurchaseOrderService', () => {
     history.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
     http.verify();
   });
+
+  it('sends expected dates and pages incoming SKU orders', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(PurchaseOrderService);
+    service.create('Supplier', [{ productId: 3, quantity: 2 }], '2099-01-01').subscribe();
+    const create = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders`);
+    expect(create.request.body.expectedArrivalDate).toBe('2099-01-01');
+    create.flush({});
+    service.updateArrival(7, '2099-01-01', null).subscribe();
+    const update = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders/7/expected-arrival`);
+    expect(update.request.method).toBe('PUT');
+    expect(update.request.body).toEqual({ expectedDate: '2099-01-01', enabled: false, expectedArrivalDate: null });
+    update.flush({});
+    service.incoming(3, 1).subscribe();
+    const incoming = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/purchase-orders/incoming`);
+    expect(incoming.request.params.get('productId')).toBe('3');
+    expect(incoming.request.params.get('page')).toBe('1');
+    incoming.flush({ items: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
 });

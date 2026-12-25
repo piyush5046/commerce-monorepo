@@ -6,6 +6,17 @@ export interface PurchaseOrderSummary {
   status: PurchaseOrderStatus;
   createdBy: string;
   createdAt: string;
+  expectedArrivalDate: string | null;
+  overdue: boolean;
+}
+
+export interface IncomingPurchaseOrder {
+  id: number;
+  supplier: string;
+  status: PurchaseOrderStatus;
+  expectedArrivalDate: string | null;
+  overdue: boolean;
+  remainingQuantity: number;
 }
 
 export interface PurchaseOrderLine {

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -41,10 +42,24 @@ public class AdminPurchaseOrderController {
         return purchaseOrders.get(id);
     }
 
+    @GetMapping("/incoming")
+    public ResultPage<PurchaseOrderDTO.Incoming> incoming(@RequestParam Long productId,
+                                                           @RequestParam(defaultValue = "0") int page,
+                                                           @RequestParam(defaultValue = "20") int size) {
+        if (productId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid product ID");
+        return new ResultPage<>(purchaseOrders.incoming(productId, pageable(page, size)));
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PurchaseOrderDTO create(@Valid @RequestBody PurchaseOrderDTO.CreateRequest request) {
         return purchaseOrders.create(request);
+    }
+
+    @PutMapping("/{id}/expected-arrival")
+    public PurchaseOrderDTO updateArrival(@PathVariable Long id,
+                                         @Valid @RequestBody PurchaseOrderDTO.ArrivalUpdate request) {
+        return purchaseOrders.updateArrival(id, request);
     }
 
     @PostMapping("/{id}/cancel")

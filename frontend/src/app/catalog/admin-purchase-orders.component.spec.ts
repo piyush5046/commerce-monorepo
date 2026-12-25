@@ -16,6 +16,7 @@ describe('AdminPurchaseOrdersComponent', () => {
   const order: PurchaseOrder = {
     id: 42, supplier: 'Supplier', status: 'OPEN', createdBy: 'admin@example.com',
     createdAt: '2026-01-01T00:00:00Z', cancelledBy: null, cancelledAt: null,
+    expectedArrivalDate: '2000-01-01', overdue: true,
     lines: [{ id: 13, productId: 8, sku: sku.sku, productName: 'Chair', size: 'M', color: 'Blue',
       orderedQuantity: 5, receivedQuantity: 0 }],
   };
@@ -32,6 +33,12 @@ describe('AdminPurchaseOrdersComponent', () => {
       get: vi.fn(() => of(order)),
       receipts: vi.fn(() => of(emptyHistory)),
       create: vi.fn(() => of(order)),
+      updateArrival: vi.fn(() => of({ ...order, expectedArrivalDate: '2099-01-01', overdue: false })),
+      incoming: vi.fn(() => of({
+        items: [{ id: 42, supplier: 'Supplier', status: 'OPEN', expectedArrivalDate: '2000-01-01',
+          overdue: true, remainingQuantity: 2 }],
+        page: 0, size: 20, totalElements: 1, totalPages: 1,
+      })),
       cancel: vi.fn(() => of({ ...order, status: 'CANCELLED' })),
       receive: vi.fn(),
     };
@@ -68,8 +75,8 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.componentInstance.addLine(sku, 4);
     fixture.componentInstance.addLine(sku, 2);
     expect(fixture.componentInstance.error()).toContain('already selected');
-    fixture.componentInstance.create('  Supplier  ');
-    expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier', [{ productId: 8, quantity: 4 }]);
+    fixture.componentInstance.create('  Supplier  ', '2099-01-01', true);
+    expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier', [{ productId: 8, quantity: 4 }], '2099-01-01');
     expect(fixture.componentInstance.detail()?.id).toBe(42);
     expect(fixture.componentInstance.draft()).toEqual([]);
     expect(inventory.getInventory).toHaveBeenCalledTimes(2);
@@ -115,5 +122,33 @@ describe('AdminPurchaseOrdersComponent', () => {
     expect(input.value).toBe('');
     fixture.componentInstance.addLine(sku, input.valueAsNumber);
     expect(fixture.componentInstance.draft()).toEqual([]);
+  });
+
+  it('shows incoming dates for a selected SKU and updates an arrival using its expected value', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { sku: 'CHAIR-BLUE', incomingProductId: '8', orderId: '42' } });
+    expect(purchaseOrders.incoming).toHaveBeenCalledWith(8, 0);
+    expect(fixture.nativeElement.textContent).toContain('Incoming orders for CHAIR-BLUE');
+    expect(fixture.nativeElement.textContent).toContain('2000-01-01');
+    expect(fixture.nativeElement.textContent).toContain('Overdue');
+    fixture.componentInstance.updateArrival(order, '2099-01-01', true);
+    expect(purchaseOrders.updateArrival).toHaveBeenCalledWith(42, '2000-01-01', '2099-01-01');
+    expect(purchaseOrders.incoming).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.detail()?.expectedArrivalDate).toBe('2099-01-01');
+  });
+
+  it('reports a stale arrival date without overwriting it', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    purchaseOrders.updateArrival.mockReturnValue(throwError(() => ({ status: 409 })));
+    fixture.componentInstance.updateArrival(order, null, true);
+    expect(purchaseOrders.updateArrival).toHaveBeenCalledWith(42, '2000-01-01', null);
+    expect(fixture.componentInstance.error()).toContain('Refresh');
+  });
+
+  it('does not clear an arrival date when the save input is empty or invalid', async () => {
+    const { fixture, purchaseOrders } = await setup({ query: { orderId: '42' } });
+    fixture.componentInstance.updateArrival(order, '', true);
+    fixture.componentInstance.updateArrival(order, '2099-01-01', false);
+    expect(purchaseOrders.updateArrival).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.error()).toContain('arrival date');
   });
 });

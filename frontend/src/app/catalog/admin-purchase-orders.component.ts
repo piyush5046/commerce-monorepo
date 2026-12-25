@@ -3,7 +3,7 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage } from '../models/product.model';
-import { PurchaseOrder, PurchaseOrderLine, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderLine, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 
@@ -21,11 +21,13 @@ interface DraftLine {
     <p><a routerLink="/admin/inventory">Back to inventory</a></p>
     <p>Purchase orders are internal records; they are not sent to suppliers. Record each SKU received separately.</p>
     <p>Incoming amounts and suggestions are snapshots, not reservations. Check them before creating an order.</p>
+    <p>Expected dates are estimates. Orders are overdue after their expected date in UTC.</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
 
     <h3>Create purchase order</h3>
     <label>Supplier <input #supplier maxlength="200" [disabled]="saving()" /></label>
+    <label>Expected arrival (optional) <input #arrival type="date" min="1000-01-01" max="9999-12-31" [disabled]="saving()" /></label>
     <form (submit)="$event.preventDefault(); searchSkus(search.value)">
       <label>Find SKU or product <input #search type="search" maxlength="100" [value]="query()" /></label>
       <button type="submit">Search inventory</button>
@@ -43,6 +45,7 @@ interface DraftLine {
               <td>{{ item.sku }}</td><td>{{ item.name }} / {{ optionLabel(item.size, item.color) }}</td>
               <td>{{ item.stockQuantity }} in stock · {{ item.incomingQuantity }} incoming
                 @if (item.suggestedOrderQuantity !== null) { <br />Suggested: {{ item.suggestedOrderQuantity }} }
+                <br /><button type="button" (click)="showIncoming(item.id, item.sku)" [disabled]="saving()">View incoming orders and dates</button>
               </td>
               <td><label>Quantity for {{ item.sku }}
                 <input #quantity type="number" min="1" max="2147483647" step="1"
@@ -63,7 +66,30 @@ interface DraftLine {
       <p>{{ line.item.sku }} — {{ line.quantity }}
         <button type="button" (click)="removeLine(line.item.id)" [disabled]="saving()">Remove</button></p>
     } @empty { <p>No items selected.</p> }
-    <button type="button" (click)="create(supplier.value)" [disabled]="saving() || !!pending() || draft().length === 0">Create purchase order</button>
+    <button type="button" (click)="create(supplier.value, arrival.value, arrival.validity.valid)" [disabled]="saving() || !!pending() || draft().length === 0">Create purchase order</button>
+
+    @if (incomingSku(); as sku) {
+      <h3>Incoming orders for {{ sku }}</h3>
+      @if (incomingLoading()) {
+        <p>Loading incoming orders...</p>
+      } @else if (incomingError()) {
+        <p role="alert">Could not load incoming orders. <button type="button" (click)="loadIncoming()">Retry</button></p>
+      } @else if (incoming(); as page) {
+        <table border="1" cellpadding="6">
+          <thead><tr><th>Order</th><th>Supplier</th><th>Remaining</th><th>Expected arrival (UTC)</th><th></th></tr></thead>
+          <tbody>
+            @for (order of page.items; track order.id) {
+              <tr><td>#{{ order.id }}</td><td>{{ order.supplier }}</td><td>{{ order.remainingQuantity }}</td>
+                <td>{{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</td>
+                <td><button type="button" (click)="open(order.id)" [disabled]="saving() || !!pending()">View</button></td></tr>
+            } @empty { <tr><td colspan="5">No incoming orders for this SKU.</td></tr> }
+          </tbody>
+        </table>
+        <p>Page {{ page.totalPages ? page.page + 1 : 0 }} of {{ page.totalPages }}</p>
+        <button type="button" (click)="incomingPage(page.page - 1)" [disabled]="page.page === 0">Previous incoming orders</button>
+        <button type="button" (click)="incomingPage(page.page + 1)" [disabled]="page.page + 1 >= page.totalPages">Next incoming orders</button>
+      }
+    }
 
     <h3>Purchase orders</h3>
     @if (listLoading()) {
@@ -72,13 +98,14 @@ interface DraftLine {
       <p role="alert">Could not load purchase orders. <button type="button" (click)="loadList()">Retry</button></p>
     } @else if (orders(); as page) {
       <table border="1" cellpadding="6">
-        <thead><tr><th>Order</th><th>Supplier</th><th>Status</th><th>Created (UTC)</th><th></th></tr></thead>
+        <thead><tr><th>Order</th><th>Supplier</th><th>Status</th><th>Expected arrival (UTC)</th><th>Created (UTC)</th><th></th></tr></thead>
         <tbody>
           @for (order of page.items; track order.id) {
             <tr><td>#{{ order.id }}</td><td>{{ order.supplier }}</td><td>{{ order.status }}</td>
+              <td>{{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</td>
               <td>{{ order.createdAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td>
               <td><button type="button" (click)="open(order.id)" [disabled]="saving() || !!pending()">View</button></td></tr>
-          } @empty { <tr><td colspan="5">No purchase orders yet.</td></tr> }
+          } @empty { <tr><td colspan="6">No purchase orders yet.</td></tr> }
         </tbody>
       </table>
       <p>Page {{ page.totalPages ? page.page + 1 : 0 }} of {{ page.totalPages }}</p>
@@ -94,6 +121,17 @@ interface DraftLine {
     } @else if (detail(); as order) {
       <h3>Purchase order #{{ order.id }} — {{ order.supplier }}</h3>
       <p>Status: {{ order.status }} · Created by {{ order.createdBy }}</p>
+      <p>Expected arrival: {{ order.expectedArrivalDate ?? 'Not set' }} @if (order.overdue) { <strong>Overdue</strong> }</p>
+      @if (isOpen(order)) {
+        <label>Expected arrival for order #{{ order.id }}
+          <input #editArrival type="date" min="1000-01-01" max="9999-12-31"
+            [value]="order.expectedArrivalDate ?? ''" [disabled]="saving() || !!pending()" />
+        </label>
+        <button type="button" (click)="updateArrival(order, editArrival.value, editArrival.validity.valid)" [disabled]="saving() || !!pending()">Save arrival date</button>
+        @if (order.expectedArrivalDate) {
+          <button type="button" (click)="updateArrival(order, null, true)" [disabled]="saving() || !!pending()">Clear arrival date</button>
+        }
+      }
       @if (order.cancelledAt) { <p>Cancelled by {{ order.cancelledBy }} at {{ order.cancelledAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC.</p> }
       <table border="1" cellpadding="6">
         <thead><tr><th>SKU</th><th>Product / option</th><th>Ordered</th><th>Received</th><th>Receive</th></tr></thead>
@@ -154,16 +192,23 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   private inventoryRequest?: Subscription;
   private detailRequest?: Subscription;
   private listRequest?: Subscription;
+  private incomingRequest?: Subscription;
   private selectedId: number | null = null;
   private skuPage = 0;
   private listPage = 0;
   private historyPage = 0;
+  private incomingProductId: number | null = null;
+  private incomingPageNumber = 0;
   readonly query = signal('');
   readonly draft = signal<DraftLine[]>([]);
   readonly inventory = signal<InventoryPage | null>(null);
   readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
   readonly detail = signal<PurchaseOrder | null>(null);
   readonly receiptHistory = signal<PurchasePage<PurchaseReceipt> | null>(null);
+  readonly incoming = signal<PurchasePage<IncomingPurchaseOrder> | null>(null);
+  readonly incomingSku = signal<string | null>(null);
+  readonly incomingLoading = signal(false);
+  readonly incomingError = signal(false);
   readonly inventoryLoading = signal(false);
   readonly inventoryError = signal(false);
   readonly listLoading = signal(false);
@@ -179,7 +224,13 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     const sku = this.route.snapshot.queryParamMap.get('sku');
     const orderId = this.route.snapshot.queryParamMap.get('orderId');
+    const incomingId = this.route.snapshot.queryParamMap.get('incomingProductId');
     if (sku && sku.length <= 100) this.query.set(sku);
+    if (incomingId && /^[1-9]\d*$/.test(incomingId) && Number.isSafeInteger(Number(incomingId))) {
+      this.showIncoming(Number(incomingId), sku && sku.length <= 100 ? sku : `SKU #${incomingId}`);
+    } else if (incomingId) {
+      this.error.set('Invalid incoming SKU ID.');
+    }
     this.loadInventory();
     this.loadList();
     if (orderId && /^[1-9]\d*$/.test(orderId) && Number.isSafeInteger(Number(orderId))) {
@@ -194,6 +245,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.inventoryRequest?.unsubscribe();
     this.listRequest?.unsubscribe();
     this.detailRequest?.unsubscribe();
+    this.incomingRequest?.unsubscribe();
   }
 
   searchSkus(query: string): void {
@@ -205,6 +257,33 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   inventoryPage(page: number): void { this.skuPage = page; this.loadInventory(); }
   orderPage(page: number): void { this.listPage = page; this.loadList(); }
   receiptPage(page: number): void { this.historyPage = page; this.refreshDetail(); }
+  incomingPage(page: number): void { this.incomingPageNumber = page; this.loadIncoming(); }
+
+  showIncoming(productId: number, sku: string): void {
+    this.incomingProductId = productId;
+    this.incomingSku.set(sku);
+    this.incomingPageNumber = 0;
+    this.loadIncoming();
+  }
+
+  loadIncoming(): void {
+    if (this.incomingProductId === null) return;
+    this.incomingRequest?.unsubscribe();
+    this.incomingLoading.set(true);
+    this.incomingError.set(false);
+    this.incomingRequest = this.purchaseOrders.incoming(this.incomingProductId, this.incomingPageNumber).subscribe({
+      next: page => {
+        if (page.items.length === 0 && page.page > 0) {
+          this.incomingPageNumber = Math.max(0, page.totalPages - 1);
+          this.loadIncoming();
+          return;
+        }
+        this.incoming.set(page);
+        this.incomingLoading.set(false);
+      },
+      error: () => { this.incomingError.set(true); this.incomingLoading.set(false); },
+    });
+  }
 
   loadInventory(): void {
     this.inventoryRequest?.unsubscribe();
@@ -268,11 +347,15 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
 
   removeLine(id: number): void { this.draft.update(lines => lines.filter(line => line.item.id !== id)); }
 
-  create(supplier: string): void {
+  create(supplier: string, arrival: string, arrivalValid: boolean): void {
     if (this.saving() || this.pending()) return;
     const name = supplier.trim();
     if (!name || name.length > 200 || this.draft().length === 0) {
       this.error.set('Enter a supplier and select at least one SKU.');
+      return;
+    }
+    if (!arrivalValid || !this.validDate(arrival)) {
+      this.error.set('Enter an arrival date between years 1000 and 9999.');
       return;
     }
     this.error.set(null);
@@ -280,7 +363,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.saving.set(true);
     this.requests.add(this.purchaseOrders.create(name, this.draft().map(line => ({
       productId: line.item.id, quantity: line.quantity,
-    }))).subscribe({
+    })), arrival || null).subscribe({
       next: order => {
         this.saving.set(false);
         this.draft.set([]);
@@ -288,11 +371,38 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.listPage = 0;
         this.loadList();
         this.loadInventory();
+        this.loadIncoming();
         this.open(order.id);
       },
       error: () => {
         this.saving.set(false);
         this.error.set('Could not confirm creation. Refresh the order list before trying again.');
+      },
+    }));
+  }
+
+  updateArrival(order: PurchaseOrder, arrival: string | null, arrivalValid: boolean): void {
+    if (this.saving() || this.pending()) return;
+    if (!arrivalValid || arrival === '' || (arrival !== null && !this.validDate(arrival))) {
+      this.error.set('Enter an arrival date between years 1000 and 9999.');
+      return;
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.requests.add(this.purchaseOrders.updateArrival(order.id, order.expectedArrivalDate, arrival).subscribe({
+      next: updated => {
+        this.saving.set(false);
+        this.detail.set(updated);
+        this.message.set('Expected arrival updated.');
+        this.loadList();
+        this.loadIncoming();
+      },
+      error: error => {
+        this.saving.set(false);
+        this.error.set(error.status === 409
+          ? 'The order or arrival date changed. Refresh the order before updating it.'
+          : 'Could not update the expected arrival.');
       },
     }));
   }
@@ -328,6 +438,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.refreshDetail();
         this.loadList();
         this.loadInventory();
+        this.loadIncoming();
       },
       error: error => {
         this.saving.set(false);
@@ -361,6 +472,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.refreshDetail();
         this.loadList();
         this.loadInventory();
+        this.loadIncoming();
       },
       error: () => {
         this.saving.set(false);
@@ -373,5 +485,8 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   optionLabel(size: string | null, color: string | null): string { return [size, color].filter(Boolean).join(' / ') || 'Default'; }
   private validQuantity(quantity: number): boolean {
     return Number.isInteger(quantity) && quantity > 0 && quantity <= 2147483647;
+  }
+  private validDate(value: string): boolean {
+    return value === '' || /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value);
   }
 }

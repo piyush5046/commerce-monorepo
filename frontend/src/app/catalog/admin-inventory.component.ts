@@ -83,6 +83,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
               </td>
               <td>
                 <p>Incoming: {{ item.incomingQuantity }}</p>
+                <a routerLink="/admin/purchase-orders" [queryParams]="{ sku: item.sku, incomingProductId: item.id }">View incoming orders and dates</a>
                 @if (item.suggestedOrderQuantity !== null) {
                   <p>Suggested order: {{ item.suggestedOrderQuantity }}</p>
                   @if (item.suggestedOrderQuantity === 0) { <p>Target covered by stock and incoming orders.</p> }

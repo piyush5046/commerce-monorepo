@@ -6,6 +6,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,6 +16,15 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PurchaseOrder p where p.id = :id")
     Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+        select po, (line.orderedQuantity - line.receivedQuantity)
+        from PurchaseOrder po join po.lines line
+        where line.productId = :productId and line.receivedQuantity < line.orderedQuantity
+          and po.status in (com.example.commerce.entity.PurchaseOrderStatus.OPEN,
+                            com.example.commerce.entity.PurchaseOrderStatus.PARTIALLY_RECEIVED)
+        """)
+    Page<Object[]> findIncoming(@Param("productId") Long productId, Pageable pageable);
 
     @Query(value = """
         select line.product_id, sum(cast(line.ordered_quantity as decimal(38, 0)) - line.received_quantity)

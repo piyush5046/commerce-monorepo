@@ -53,7 +53,7 @@ class PurchaseOrderConcurrencyIntegrationTest {
         product.setStockQuantity(0);
         long productId = products.saveAndFlush(product).getId();
         var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
-            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN))));
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN)), null));
         long line = order.lines().getFirst().id();
         String key = UUID.randomUUID().toString();
         var request = new PurchaseOrderDTO.ReceiveRequest(line, key, BigDecimal.ZERO, BigDecimal.valueOf(3));
@@ -98,7 +98,7 @@ class PurchaseOrderConcurrencyIntegrationTest {
         product.setStockQuantity(0);
         long productId = products.saveAndFlush(product).getId();
         var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
-            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN))));
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN)), null));
         doThrow(new IllegalStateException("notification failure")).when(stockAlerts).notifyBackInStock(productId);
         var request = new PurchaseOrderDTO.ReceiveRequest(order.lines().getFirst().id(), UUID.randomUUID().toString(),
             BigDecimal.ZERO, BigDecimal.ONE);

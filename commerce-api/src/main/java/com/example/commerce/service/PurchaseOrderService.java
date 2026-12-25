@@ -10,7 +10,9 @@ import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.repository.PurchaseOrderRepository;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -46,6 +48,14 @@ public class PurchaseOrderService {
         return new PurchaseOrderDTO(find(id));
     }
 
+    public Page<PurchaseOrderDTO.Incoming> incoming(Long productId, Pageable pageable) {
+        if (!products.existsById(productId)) {
+            throw new ResourceNotFoundException("Product not found with id: " + productId);
+        }
+        return orders.findIncoming(productId, pageable)
+            .map(row -> new PurchaseOrderDTO.Incoming((PurchaseOrder) row[0], ((Number) row[1]).intValue()));
+    }
+
     public Page<PurchaseOrderDTO.Receipt> receipts(Long id, Pageable pageable) {
         find(id);
         return receipts.findByPurchaseOrderId(id, pageable).map(PurchaseOrderDTO.Receipt::new);
@@ -54,6 +64,8 @@ public class PurchaseOrderService {
     @Transactional
     public PurchaseOrderDTO create(PurchaseOrderDTO.CreateRequest request) {
         PurchaseOrder order = new PurchaseOrder(request.supplier().trim(), InventoryMovementService.currentActor());
+        validateDate(request.expectedArrivalDate());
+        order.setExpectedArrivalDate(request.expectedArrivalDate());
         var productIds = new HashSet<Long>();
         for (var requested : request.lines()) {
             if (!productIds.add(requested.productId())) {
@@ -65,6 +77,30 @@ public class PurchaseOrderService {
             order.addLine(new PurchaseOrderLine(product, quantity));
         }
         return new PurchaseOrderDTO(orders.saveAndFlush(order));
+    }
+
+    @Transactional
+    public PurchaseOrderDTO updateArrival(Long id, PurchaseOrderDTO.ArrivalUpdate request) {
+        if (request.enabled() != (request.expectedArrivalDate() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide an arrival date only when enabled");
+        }
+        validateDate(request.expectedDate());
+        validateDate(request.expectedArrivalDate());
+        PurchaseOrder order = lock(id);
+        if (order.getStatus() == PurchaseOrderStatus.RECEIVED || order.getStatus() == PurchaseOrderStatus.CANCELLED) {
+            throw conflict("Purchase order is closed");
+        }
+        if (!Objects.equals(order.getExpectedArrivalDate(), request.expectedDate())) {
+            throw conflict("Expected arrival date changed. Refresh and try again.");
+        }
+        order.setExpectedArrivalDate(request.expectedArrivalDate());
+        return new PurchaseOrderDTO(order);
+    }
+
+    private void validateDate(LocalDate date) {
+        if (date != null && (date.getYear() < 1000 || date.getYear() > 9999)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Arrival date must be between years 1000 and 9999");
+        }
     }
 
     @Transactional

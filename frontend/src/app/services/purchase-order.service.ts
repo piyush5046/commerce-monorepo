@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { PurchaseOrder, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 
 @Injectable({ providedIn: 'root' })
 export class PurchaseOrderService {
@@ -18,8 +18,20 @@ export class PurchaseOrderService {
     return this.http.get<PurchaseOrder>(`${this.url}/${id}`);
   }
 
-  create(supplier: string, lines: { productId: number; quantity: number }[]) {
-    return this.http.post<PurchaseOrder>(this.url, { supplier, lines });
+  create(supplier: string, lines: { productId: number; quantity: number }[], expectedArrivalDate: string | null) {
+    return this.http.post<PurchaseOrder>(this.url, { supplier, lines, expectedArrivalDate });
+  }
+
+  updateArrival(id: number, expectedDate: string | null, expectedArrivalDate: string | null) {
+    return this.http.put<PurchaseOrder>(`${this.url}/${id}/expected-arrival`, {
+      expectedDate, enabled: expectedArrivalDate !== null, expectedArrivalDate,
+    });
+  }
+
+  incoming(productId: number, page: number) {
+    return this.http.get<PurchasePage<IncomingPurchaseOrder>>(`${this.url}/incoming`, {
+      params: new HttpParams().set('productId', productId).set('page', page).set('size', 20),
+    });
   }
 
   cancel(id: number) {
