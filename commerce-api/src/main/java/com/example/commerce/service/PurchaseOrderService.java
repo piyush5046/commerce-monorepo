@@ -29,15 +29,17 @@ public class PurchaseOrderService {
     private final ProductRepository products;
     private final InventoryMovementService movements;
     private final StockAlertService stockAlerts;
+    private final NotificationOutboxService notifications;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, PurchaseOrderReceiptRepository receipts,
                                 ProductRepository products, InventoryMovementService movements,
-                                StockAlertService stockAlerts) {
+                                StockAlertService stockAlerts, NotificationOutboxService notifications) {
         this.orders = orders;
         this.receipts = receipts;
         this.products = products;
         this.movements = movements;
         this.stockAlerts = stockAlerts;
+        this.notifications = notifications;
     }
 
     public Page<PurchaseOrderDTO.Summary> list(Pageable pageable) {
@@ -93,7 +95,11 @@ public class PurchaseOrderService {
         if (!Objects.equals(order.getExpectedArrivalDate(), request.expectedDate())) {
             throw conflict("Expected arrival date changed. Refresh and try again.");
         }
-        order.setExpectedArrivalDate(request.expectedArrivalDate());
+        if (!Objects.equals(order.getExpectedArrivalDate(), request.expectedArrivalDate())) {
+            order.incrementArrivalDateGeneration();
+            order.setExpectedArrivalDate(request.expectedArrivalDate());
+            notifications.cancelPendingPurchaseOrderAlerts(id);
+        }
         return new PurchaseOrderDTO(order);
     }
 
@@ -111,6 +117,7 @@ public class PurchaseOrderService {
         }
         if (order.getStatus() != PurchaseOrderStatus.CANCELLED) {
             order.cancel(InventoryMovementService.currentActor());
+            notifications.cancelPendingPurchaseOrderAlerts(id);
         }
         return new PurchaseOrderDTO(order);
     }
@@ -153,6 +160,9 @@ public class PurchaseOrderService {
         product.setStockQuantity(before + quantity);
         line.receive(quantity);
         order.refreshStatus();
+        if (order.getStatus() == PurchaseOrderStatus.RECEIVED) {
+            notifications.cancelPendingPurchaseOrderAlerts(id);
+        }
         movements.recordPurchaseReceipt(product, before, order.getId(), InventoryMovementService.currentActor());
         if (before == 0) {
             products.flush();

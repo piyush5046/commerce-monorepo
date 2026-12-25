@@ -22,7 +22,7 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
                                String cancelledBy, Instant cancelledAt, List<Line> lines) {
     public PurchaseOrderDTO(PurchaseOrder order) {
         this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
-            order.getExpectedArrivalDate(), isOverdue(order), order.getCancelledBy(), order.getCancelledAt(),
+            order.getExpectedArrivalDate(), order.isOverdue(LocalDate.now(ZoneOffset.UTC)), order.getCancelledBy(), order.getCancelledAt(),
             order.getLines().stream().map(Line::new).toList());
     }
 
@@ -30,7 +30,7 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
                           LocalDate expectedArrivalDate, boolean overdue) {
         public Summary(PurchaseOrder order) {
             this(order.getId(), order.getSupplier(), order.getStatus(), order.getCreatedBy(), order.getCreatedAt(),
-                order.getExpectedArrivalDate(), isOverdue(order));
+                order.getExpectedArrivalDate(), order.isOverdue(LocalDate.now(ZoneOffset.UTC)));
         }
     }
 
@@ -38,14 +38,8 @@ public record PurchaseOrderDTO(Long id, String supplier, PurchaseOrderStatus sta
                            boolean overdue, int remainingQuantity) {
         public Incoming(PurchaseOrder order, int remainingQuantity) {
             this(order.getId(), order.getSupplier(), order.getStatus(), order.getExpectedArrivalDate(),
-                isOverdue(order), remainingQuantity);
+                order.isOverdue(LocalDate.now(ZoneOffset.UTC)), remainingQuantity);
         }
-    }
-
-    private static boolean isOverdue(PurchaseOrder order) {
-        return (order.getStatus() == PurchaseOrderStatus.OPEN || order.getStatus() == PurchaseOrderStatus.PARTIALLY_RECEIVED)
-            && order.getExpectedArrivalDate() != null
-            && order.getExpectedArrivalDate().isBefore(LocalDate.now(ZoneOffset.UTC));
     }
 
     public record Line(Long id, Long productId, String sku, String productName, String size, String color,

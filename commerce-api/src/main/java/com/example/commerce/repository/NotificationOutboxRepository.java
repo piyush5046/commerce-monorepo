@@ -160,4 +160,34 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
         @Param("leaseExpiresAt") Instant leaseExpiresAt,
         @Param("generation") int generation
     );
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :cancelled, entry.lastError = 'Purchase order alert is no longer current',
+            entry.leaseExpiresAt = null
+        where entry.status in (:pending, :failed) and entry.eventKey like concat(:eventPrefix, '%')
+        """)
+    int cancelPendingPurchaseOrderAlerts(
+        @Param("eventPrefix") String eventPrefix,
+        @Param("pending") NotificationOutboxStatus pending,
+        @Param("failed") NotificationOutboxStatus failed,
+        @Param("cancelled") NotificationOutboxStatus cancelled
+    );
+
+    @Modifying
+    @Query("""
+        update NotificationOutboxEntry entry
+        set entry.status = :cancelled, entry.lastError = 'Purchase order alert is no longer current',
+            entry.leaseExpiresAt = null
+        where entry.id = :id and entry.status = :processing
+          and entry.leaseExpiresAt = :leaseExpiresAt and entry.retryGeneration = :generation
+        """)
+    int cancelClaimedPurchaseOrderAlert(
+        @Param("id") Long id,
+        @Param("processing") NotificationOutboxStatus processing,
+        @Param("cancelled") NotificationOutboxStatus cancelled,
+        @Param("leaseExpiresAt") Instant leaseExpiresAt,
+        @Param("generation") int generation
+    );
 }
