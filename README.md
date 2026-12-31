@@ -1,8 +1,6 @@
 # Commerce Monorepo
 
-A full-stack online store: customers browse, buy, track and return products, and administrators run inventory, purchasing, orders and sales from one dashboard. Built with Spring Boot and Angular, paid through Stripe, and deployed automatically after tests pass.
-
-**Live demo:** _add your Render link here_
+A full-stack online store: customers browse, buy, track and return products, and administrators run inventory, purchasing, orders and sales from one dashboard. Built with Spring Boot and Angular, paid through Stripe, and deployed to Render after the backend tests and frontend build pass.
 
 ![CI](https://github.com/piyush5046/commerce-monorepo/actions/workflows/ci.yml/badge.svg)
 
@@ -94,9 +92,12 @@ Log out and back in, and you can add products from the catalog.
 ## Run the tests
 
 ```bash
-cd commerce-api && ./mvnw test
-cd frontend && npm test
+export DB_PASSWORD=your-mysql-password
+(cd commerce-api && ./mvnw -Dmysql.integration=true test)
+(cd frontend && npm install && npm test)
 ```
+
+The `mysql.integration` flag includes the tests that use a real MySQL database. Run them against a development database only.
 
 ## Project structure
 
@@ -110,7 +111,7 @@ commerce-monorepo/
 │   └── src/app/         catalog, checkout, orders, wishlist, admin screens
 ├── Dockerfile           builds frontend and backend into one image
 ├── render.yaml          Render deployment blueprint
-└── .github/workflows/   tests, build and deploy
+└── .github/workflows/   backend tests, frontend build and deploy
 ```
 
 ## More detail
