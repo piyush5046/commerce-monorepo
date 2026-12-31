@@ -80,8 +80,23 @@ public class PurchaseOrderService {
         if (!products.existsById(productId)) {
             throw new ResourceNotFoundException("Product not found with id: " + productId);
         }
+
         return orders.findIncoming(productId, pageable)
             .map(row -> new PurchaseOrderDTO.Incoming((PurchaseOrder) row[0], ((Number) row[1]).intValue()));
+    }
+
+    public PurchaseOrderDTO.CostSuggestionResponse costSuggestion(Long supplierId, Long productId) {
+        if (!suppliers.existsById(supplierId)) {
+            throw new ResourceNotFoundException("Supplier not found with id: " + supplierId);
+        }
+        if (!products.existsById(productId)) {
+            throw new ResourceNotFoundException("Product not found with id: " + productId);
+        }
+        var matches = orders.findLatestCost(supplierId, productId, PageRequest.of(0, 1));
+        if (matches.isEmpty()) return new PurchaseOrderDTO.CostSuggestionResponse(null);
+        var match = matches.get(0);
+        return new PurchaseOrderDTO.CostSuggestionResponse(new PurchaseOrderDTO.CostSuggestion(
+            match.getOrderId(), match.getCreatedAt(), match.getCurrency(), match.getUnitCost().toPlainString(), match.getStatus()));
     }
 
     public Page<PurchaseOrderDTO.Receipt> receipts(Long id, Pageable pageable) {

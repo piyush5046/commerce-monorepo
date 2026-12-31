@@ -158,6 +158,47 @@ class PurchaseOrderCostIntegrationTest {
             .andExpect(jsonPath("$.estimatedTotal").doesNotExist());
     }
 
+    @Test
+    void suggestsLatestKnownCostOnlyForTheExactSupplierAndSku() throws Exception {
+        long supplier = suppliers.saveAndFlush(new Supplier("Suggestion " + UUID.randomUUID(), null, null, null)).getId();
+        long otherSupplier = suppliers.saveAndFlush(new Supplier("Other " + UUID.randomUUID(), null, null, null)).getId();
+        long product = product();
+        long otherProduct = product();
+        String lookup = ORDERS + "/cost-suggestion?supplierId=" + supplier + "&productId=" + product;
+        mvc.perform(get(lookup).header("Authorization", token())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.suggestion").doesNotExist())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "no-store"));
+        createOrder("{\"supplierId\":" + supplier + ",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"1.23\"}]}").andExpect(status().isCreated());
+        createOrder("{\"supplierId\":" + otherSupplier + ",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"9.99\"}]}").andExpect(status().isCreated());
+        createOrder("{\"supplierId\":" + supplier + ",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + otherProduct + ",\"quantity\":1,\"unitCost\":\"8.88\"}]}").andExpect(status().isCreated());
+        long latest = json(createOrder("{\"supplierId\":" + supplier + ",\"costCurrency\":\"EUR\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"0.00\"}]}").andExpect(status().isCreated())).get("id").asLong();
+        mvc.perform(post(ORDERS + "/{id}/cancel", latest).header("Authorization", token())).andExpect(status().isOk());
+        createOrder("{\"supplierId\":" + supplier + ",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1}]}").andExpect(status().isCreated());
+        createOrder("{\"supplier\":\"Suggestion\",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"5.00\"}]}").andExpect(status().isCreated());
+        mvc.perform(get(lookup).header("Authorization", token())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.suggestion.orderId").value(latest))
+            .andExpect(jsonPath("$.suggestion.unitCost").value("0.00"))
+            .andExpect(jsonPath("$.suggestion.currency").value("EUR"))
+            .andExpect(jsonPath("$.suggestion.status").value("CANCELLED"))
+            .andExpect(jsonPath("$.suggestion.createdAt").isNotEmpty());
+        mvc.perform(get(ORDERS + "/cost-suggestion?supplierId=0&productId=" + product).header("Authorization", token()))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(lookup)).andExpect(status().isUnauthorized());
+        User customer = new User();
+        customer.setEmail("cost-customer-" + UUID.randomUUID() + "@example.com");
+        customer.setPasswordHash("unused");
+        customer.setRole(Role.CUSTOMER);
+        customer = users.saveAndFlush(customer);
+        mvc.perform(get(lookup).header("Authorization", "Bearer " + jwt.generateToken(customer)))
+            .andExpect(status().isForbidden());
+    }
+
     private long product() {
         Product product = new Product();
         product.setSku("COST-" + UUID.randomUUID());

@@ -3,6 +3,8 @@ package com.example.commerce.repository;
 import com.example.commerce.entity.PurchaseOrder;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -59,4 +61,23 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
         group by line.product_id
         """, nativeQuery = true)
     List<Object[]> outstandingByProduct(@Param("productIds") Collection<Long> productIds);
+
+    interface CostSuggestion {
+        Long getOrderId();
+        Instant getCreatedAt();
+        String getCurrency();
+        BigDecimal getUnitCost();
+        com.example.commerce.entity.PurchaseOrderStatus getStatus();
+    }
+
+    @Query("""
+        select po.id as orderId, po.createdAt as createdAt, po.costCurrency as currency,
+               line.unitCost as unitCost, po.status as status
+        from PurchaseOrder po join po.lines line
+        where po.supplierId = :supplierId and line.productId = :productId
+          and line.unitCost is not null and po.costCurrency is not null
+        order by po.createdAt desc, po.id desc, line.id desc
+        """)
+    List<CostSuggestion> findLatestCost(@Param("supplierId") Long supplierId,
+                                        @Param("productId") Long productId, Pageable pageable);
 }

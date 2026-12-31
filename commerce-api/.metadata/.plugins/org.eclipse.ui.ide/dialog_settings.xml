@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<section name="Workbench">
+	<list key="installedFeatures">
+		<item value="com.microsoft.copilot.eclipse.feature:0.21.0.202611041610_nightly"/>
+		<item value="org.eclipse.buildship:3.1.11.v20250904-1000"/>
+		<item value="org.eclipse.egit.gitflow.feature:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.egit:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.epp.mpc:1.13.1.v20260819-1736"/>
+		<item value="org.eclipse.help:2.3.2700.v20260828-1142"/>
+		<item value="org.eclipse.jdt:3.20.700.v20260828-1142"/>
+		<item value="org.eclipse.jgit.gpg.bc:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.jgit.http.apache:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.jgit.lfs:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.jgit.ssh.apache:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.jgit:7.8.0.202609011348-r"/>
+		<item value="org.eclipse.jst.common.fproj.enablement.jdt:3.41.0.v202601060332"/>
+		<item value="org.eclipse.justj.openjdk.hotspot.jre.full:25.0.4.v20260826-0822"/>
+		<item value="org.eclipse.m2e.feature:2.11.0.20260815-0704"/>
+		<item value="org.eclipse.m2e.logback.feature:2.7.300.20260831-2044"/>
+		<item value="org.eclipse.m2e.wtp.feature:1.6.2.20260816-0923"/>
+		<item value="org.eclipse.mylyn.wikitext.feature:4.12.0.v20260819-1641"/>
+		<item value="org.eclipse.pde:3.16.800.v20260828-1142"/>
+		<item value="org.eclipse.platform:4.41.0.v20260828-1142"/>
+		<item value="org.eclipse.rcp:4.41.0.v20260828-1142"/>
+		<item value="org.eclipse.wst.common.fproj:3.41.0.v202601060332"/>
+		<item value="org.jboss.tools.m2e.wro4j.feature:1.2.1.202301111328"/>
+		<item value="org.sonatype.m2e.egit.feature:0.17.0.202209271423"/>
+	</list>
+	<section name="ChooseWorkspaceDialogSettings">
+		<item key="DIALOG_X_ORIGIN" value="410"/>
+		<item key="DIALOG_Y_ORIGIN" value="163"/>
+	</section>
+	<section name="WORKBENCH_SETTINGS">
+		<list key="ENABLED_TRANSFERS">
+		</list>
+	</section>
+</section>
