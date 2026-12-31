@@ -80,7 +80,12 @@ public record PurchaseOrderDTO(Long id, String supplier, Long supplierId, Purcha
         public FollowUp(PurchaseOrderFollowUp followUp) {
             this(followUp.getId(), followUp.getNote(), followUp.getRecordedBy(), followUp.getRecordedAt());
         }
+
     }
+
+    public record CostSuggestion(Long orderId, Instant createdAt, String currency, String unitCost,
+                                 PurchaseOrderStatus status) {}
+    public record CostSuggestionResponse(CostSuggestion suggestion) {}
 
     public record CreateRequest(@Size(max = 200) String supplier,
                                 @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid CreateLine> lines,

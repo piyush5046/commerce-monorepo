@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseCostSuggestion, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 
 @Injectable({ providedIn: 'root' })
 export class PurchaseOrderService {
@@ -16,6 +16,12 @@ export class PurchaseOrderService {
 
   get(id: number) {
     return this.http.get<PurchaseOrder>(`${this.url}/${id}`);
+  }
+
+  costSuggestion(supplierId: number, productId: number) {
+    return this.http.get<{ suggestion: PurchaseCostSuggestion | null }>(`${this.url}/cost-suggestion`, {
+      params: new HttpParams().set('supplierId', supplierId).set('productId', productId),
+    });
   }
 
   create(supplier: string | null, lines: { productId: number; quantity: number; unitCost?: string | null }[],

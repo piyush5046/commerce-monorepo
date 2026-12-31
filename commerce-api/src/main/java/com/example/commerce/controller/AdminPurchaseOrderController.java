@@ -9,6 +9,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -55,6 +57,16 @@ public class AdminPurchaseOrderController {
                                                            @RequestParam(defaultValue = "20") int size) {
         if (productId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid product ID");
         return new ResultPage<>(purchaseOrders.incoming(productId, pageable(page, size)));
+    }
+
+    @GetMapping("/cost-suggestion")
+    public ResponseEntity<PurchaseOrderDTO.CostSuggestionResponse> costSuggestion(@RequestParam Long supplierId,
+                                                                                 @RequestParam Long productId) {
+        if (supplierId <= 0 || productId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid supplier or product ID");
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(purchaseOrders.costSuggestion(supplierId, productId));
     }
 
     @PostMapping
