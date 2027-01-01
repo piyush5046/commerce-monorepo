@@ -3,7 +3,9 @@ import { MoneyPipe } from '../services/money.pipe';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { OrderService } from '../services/order.service';
 import { ProductReviewService } from '../services/product-review.service';
-import { OrderResponse, ReturnRequestResponse } from '../models/order.model';
+import {
+  OrderResponse, ReturnRequestResponse, availableReturnQuantity, canRequestReturn, returnRequestsFor,
+} from '../models/order.model';
 import { Product } from '../models/product.model';
 import { ProductService } from '../services/product.service';
 import { RouterLink } from '@angular/router';
@@ -423,25 +425,15 @@ export class OrdersHistoryComponent implements OnInit {
   }
 
   returnRequestsFor(order: OrderResponse): ReturnRequestResponse[] {
-    return order.returnRequests ?? (order.returnRequest ? [order.returnRequest] : []);
+    return returnRequestsFor(order);
   }
 
   availableReturnQuantity(order: OrderResponse, orderItemId: number): number {
-    const item = order.items.find(candidate => candidate.id === orderItemId);
-    if (!item) return 0;
-    const reserved = this.returnRequestsFor(order)
-      .filter(request => request.status !== 'REJECTED')
-      .flatMap(request => request.items)
-      .filter(returnItem => returnItem.orderItemId === orderItemId)
-      .reduce((total, returnItem) => total + returnItem.quantity, 0);
-    return Math.max(0, item.quantity - reserved);
+    return availableReturnQuantity(order, orderItemId);
   }
 
   canRequestReturn(order: OrderResponse): boolean {
-    return order.status === 'DELIVERED'
-      && ['SUCCEEDED', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED']
-        .includes(order.paymentStatus ?? '')
-      && order.items.some(item => this.availableReturnQuantity(order, item.id) > 0);
+    return canRequestReturn(order);
   }
 
   requestReturn(orderId: number, reason: string): void {

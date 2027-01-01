@@ -150,6 +150,28 @@ export interface OrderResponse {
   returnRequests?: ReturnRequestResponse[];
 }
 
+export function returnRequestsFor(order: OrderResponse): ReturnRequestResponse[] {
+  return order.returnRequests ?? (order.returnRequest ? [order.returnRequest] : []);
+}
+
+export function availableReturnQuantity(order: OrderResponse, orderItemId: number): number {
+  const item = order.items.find(candidate => candidate.id === orderItemId);
+  if (!item) return 0;
+  const reserved = returnRequestsFor(order)
+    .filter(request => request.status !== 'REJECTED')
+    .flatMap(request => request.items)
+    .filter(returnItem => returnItem.orderItemId === orderItemId)
+    .reduce((total, returnItem) => total + returnItem.quantity, 0);
+  return Math.max(0, item.quantity - reserved);
+}
+
+export function canRequestReturn(order: OrderResponse): boolean {
+  return order.status === 'DELIVERED'
+    && ['SUCCEEDED', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED']
+      .includes(order.paymentStatus ?? '')
+    && order.items.some(item => availableReturnQuantity(order, item.id) > 0);
+}
+
 export interface OrderSearchFilters {
   q: string;
   status: '' | OrderResponse['status'];

@@ -105,6 +105,16 @@ public class ReturnRequestService {
         if (order.getUser() == null || !order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You do not have access to this order");
         }
+        return requestReturn(order, request, InventoryMovementService.actor(auth));
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO requestGuestReturn(String token, CreateReturnRequestDTO request) {
+        return requestReturn(guestOrderForUpdate(token), request, "Guest");
+    }
+
+    private ReturnRequestResponseDTO requestReturn(Order order, CreateReturnRequestDTO request, String actor) {
+        Long orderId = order.getId();
         if (order.getStatus() != OrderStatus.DELIVERED || order.getDeliveredAt() == null) {
             throw new InvalidOrderStatusException("Only delivered orders are eligible for return.");
         }
@@ -164,7 +174,7 @@ public class ReturnRequestService {
             orderReturn.addItem(returnItem);
         }
         OrderReturn savedReturn = returnRepository.save(orderReturn);
-        activity.record(order, "RETURN", "REQUESTED", InventoryMovementService.actor(auth));
+        activity.record(order, "RETURN", "REQUESTED", actor);
         notificationOutboxService.enqueueReturnStatus(savedReturn);
         return toResponse(savedReturn);
     }
@@ -452,11 +462,41 @@ public class ReturnRequestService {
         if (order.getUser() == null || !order.getUser().getId().equals(user.getId())) {
             throw new AccessDeniedException("You do not have access to this order");
         }
+        return submitCustomerTracking(order, returnId, request, InventoryMovementService.actor(auth));
+    }
+
+    @Transactional
+    public ReturnRequestResponseDTO submitGuestTracking(
+        String token,
+        Long returnId,
+        UpdateReturnTrackingRequestDTO request
+    ) {
+        return submitCustomerTracking(guestOrderForUpdate(token), returnId, request, "Guest");
+    }
+
+    private Order guestOrderForUpdate(String token) {
+        if (token == null || !token.matches("[0-9a-fA-F-]{36}")) {
+            throw new ResourceNotFoundException("Guest order not found.");
+        }
+        Order order = orderRepository.findGuestOrderForClaim(GuestOrderService.hash(token))
+            .orElseThrow(() -> new ResourceNotFoundException("Guest order not found."));
+        if (order.getUser() != null || order.getGuestAccessTokenHash() == null) {
+            throw new ResourceNotFoundException("Guest order not found.");
+        }
+        return order;
+    }
+
+    private ReturnRequestResponseDTO submitCustomerTracking(
+        Order order,
+        Long returnId,
+        UpdateReturnTrackingRequestDTO request,
+        String actor
+    ) {
         if (order.getStatus() != OrderStatus.DELIVERED) {
             throw new InvalidOrderStatusException("Return tracking can only be submitted for delivered orders.");
         }
 
-        OrderReturn orderReturn = findReturn(orderId, returnId);
+        OrderReturn orderReturn = findReturn(order.getId(), returnId);
         ReturnStatus previousStatus = orderReturn.getStatus();
         if (previousStatus != ReturnStatus.APPROVED && previousStatus != ReturnStatus.IN_TRANSIT) {
             throw new InvalidOrderStatusException("Return tracking can only be submitted for approved returns.");
@@ -478,8 +518,7 @@ public class ReturnRequestService {
             orderReturn.setInTransitAt(Instant.now());
         }
         OrderReturn savedReturn = returnRepository.save(orderReturn);
-        activity.record(order, "RETURN", firstSubmission ? "IN_TRANSIT" : "TRACKING_UPDATED",
-            InventoryMovementService.actor(auth));
+        activity.record(order, "RETURN", firstSubmission ? "IN_TRANSIT" : "TRACKING_UPDATED", actor);
         if (firstSubmission) {
             notificationOutboxService.enqueueReturnStatus(savedReturn);
         } else {

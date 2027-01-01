@@ -82,6 +82,137 @@ class ReturnRequestIntegrationTest {
     @Autowired ReturnSlaEscalationService returnSlaEscalationService;
 
     @Test
+    void guestCanRequestAndTrackPartialReturnUsingOnlyTheirOrderToken() throws Exception {
+        Product product = createProduct();
+        String token = UUID.randomUUID().toString();
+        long orderId = createGuestOrder(product, token);
+        long itemId = orderRepository.findById(orderId).orElseThrow().getItems().getFirst().getId();
+        String request = """
+            {"reason":"Damaged","items":[{"orderItemId":%d,"quantity":1}]}
+            """.formatted(itemId);
+
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Damaged\",\"items\":[{\"orderItemId\":" + itemId + ",\"quantity\":2}]}"))
+            .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("X-Guest-Order-Token", token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"paymentMethod\":\"STRIPE\"}"))
+            .andExpect(status().isOk());
+        String admin = bearer(createAdminToken());
+        mockMvc.perform(patch("/api/orders/{id}/status", orderId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SHIPPED\",\"carrier\":\"UPS\",\"trackingNumber\":\"123\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/orders/{id}/status", orderId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DELIVERED\"}"))
+            .andExpect(status().isOk());
+
+        MvcResult submitted = mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status").value("REQUESTED"))
+            .andExpect(jsonPath("$.items[0].quantity").value(1))
+            .andReturn();
+        long returnId = objectMapper.readTree(submitted.getResponse().getContentAsString()).get("id").asLong();
+        assertThat(notificationOutboxRepository.findByEventKey("return:" + returnId + ":REQUESTED")
+            .orElseThrow().getRecipientEmail()).isEqualTo("guest-return@example.com");
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Damaged\",\"items\":[{\"orderItemId\":" + itemId + ",\"quantity\":2}]}"))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/guest-orders").param("token", token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.order.returnRequests[0].status").value("REQUESTED"));
+
+        String tracking = "{\"carrier\":\"UPS\",\"trackingNumber\":\"1ZRETURN123\"}";
+        mockMvc.perform(post("/api/guest-orders/returns/{id}/tracking", returnId)
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON).content(tracking))
+            .andExpect(status().isConflict());
+        mockMvc.perform(patch("/api/orders/{id}/returns/{returnId}", orderId, returnId)
+                .header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVE\"}"))
+            .andExpect(status().isOk());
+
+        String otherToken = UUID.randomUUID().toString();
+        long otherId = createGuestOrder(createProduct(), otherToken);
+        Order otherOrder = orderRepository.findById(otherId).orElseThrow();
+        otherOrder.setStatus(com.example.commerce.entity.OrderStatus.DELIVERED);
+        orderRepository.saveAndFlush(otherOrder);
+        mockMvc.perform(post("/api/guest-orders/returns/{id}/tracking", returnId)
+                .header("X-Guest-Order-Token", otherToken)
+                .contentType(MediaType.APPLICATION_JSON).content(tracking))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/guest-orders/returns/{id}/tracking", returnId)
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON).content(tracking))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("IN_TRANSIT"));
+        mockMvc.perform(post("/api/orders/{id}/returns/{returnId}/confirm-receipt", orderId, returnId)
+                .header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("RECEIVED"));
+        mockMvc.perform(post("/api/orders/{id}/returns/{returnId}/receive", orderId, returnId)
+                .header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("REFUNDED"))
+            .andExpect(jsonPath("$.refundAmount").value(25.00));
+    }
+
+    @Test
+    void guestReturnsEnforceTheReturnWindowAndRejectOtherOrdersItems() throws Exception {
+        String token = UUID.randomUUID().toString();
+        long orderId = createGuestOrder(createProduct(), token);
+        String otherToken = UUID.randomUUID().toString();
+        long otherId = createGuestOrder(createProduct(), otherToken);
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        order.setStatus(com.example.commerce.entity.OrderStatus.DELIVERED);
+        order.setDeliveredAt(Instant.now().minus(9, ChronoUnit.DAYS));
+        orderRepository.saveAndFlush(order);
+        String request = "{\"reason\":\"Damaged\"}";
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isConflict());
+        order.setDeliveredAt(Instant.now());
+        orderRepository.saveAndFlush(order);
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isConflict());
+        order.setStatus(com.example.commerce.entity.OrderStatus.CONFIRMED);
+        orderRepository.saveAndFlush(order);
+        mockMvc.perform(post("/api/orders/{id}/payments", orderId)
+                .header("X-Guest-Order-Token", token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"paymentMethod\":\"STRIPE\"}"))
+            .andExpect(status().isOk());
+        order.setStatus(com.example.commerce.entity.OrderStatus.DELIVERED);
+        order.setDeliveredAt(Instant.now());
+        orderRepository.saveAndFlush(order);
+        long otherItem = orderRepository.findById(otherId).orElseThrow().getItems().getFirst().getId();
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Damaged\",\"items\":[{\"orderItemId\":" + otherItem + ",\"quantity\":1}]}"))
+            .andExpect(status().isConflict());
+        assertThat(returnRepository.findByOrderIdOrderByRequestedAtDesc(orderId)).isEmpty();
+    }
+
+    @Test
     void shouldRestockAndRefundOnlyAfterInspectionAndKeepInspectionIdempotent() throws Exception {
         AuthResponseDTO customer = registerUser();
         Product product = createProduct();
@@ -1005,6 +1136,22 @@ class ReturnRequestIntegrationTest {
         product.setPrice(new BigDecimal("25.00"));
         product.setStockQuantity(2);
         return productRepository.saveAndFlush(product);
+    }
+
+    private long createGuestOrder(Product product, String token) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/guest-orders")
+                .header("Idempotency-Key", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"email":"guest-return@example.com",
+                     "shippingAddress":{"label":"Delivery","recipientName":"Taylor Customer","phone":"555-0100",
+                       "addressLine1":"123 Main Street","city":"Springfield","region":"CA",
+                       "postalCode":"90210","country":"US","defaultAddress":false},
+                     "items":[{"productId":%d,"quantity":2}],"shippingOptionCode":"STANDARD"}
+                    """.formatted(product.getId())))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("order").path("id").asLong();
     }
 
     private Product createVariant(
