@@ -19,7 +19,7 @@ A full-stack online store: customers browse, buy, track and return products, and
 **For administrators**
 
 - Inventory by SKU with cycle counts, low-stock alerts, reorder points and movement history
-- Suppliers, purchase orders, partial receipts, invoice reconciliation and discrepancy queue, and replenishment drafts
+- Suppliers, purchase orders, partial receipts and audited reversals, invoice reconciliation and discrepancy queue, and replenishment drafts
 - Picking and packing queue, order fulfilment, returns queue, delivery-exception handling and CSV export
 - Sales dashboard by currency, review and question moderation, coupon management
 - Email notification monitor with retries
@@ -30,7 +30,7 @@ A full-stack online store: customers browse, buy, track and return products, and
 | --- | --- |
 | Frontend | Angular 22, TypeScript, RxJS |
 | Backend | Java 21, Spring Boot 4, Spring Security, Spring Data JPA |
-| Database | MySQL 8, versioned with 73 Flyway migrations |
+| Database | MySQL 8, versioned with 74 Flyway migrations |
 | Authentication | JSON Web Tokens |
 | Payments | Stripe Checkout with verified webhooks |
 | Email | SMTP through a transactional outbox |

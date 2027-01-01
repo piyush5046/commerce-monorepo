@@ -138,6 +138,12 @@ public class AdminPurchaseOrderController {
         return purchaseOrders.receive(id, request);
     }
 
+    @PostMapping("/{id}/receipts/{receiptId}/reverse")
+    public PurchaseOrderDTO.Receipt reverseReceipt(@PathVariable Long id, @PathVariable Long receiptId,
+                                                  @Valid @RequestBody PurchaseOrderDTO.ReverseReceiptRequest request) {
+        return purchaseOrders.reverseReceipt(id, receiptId, request);
+    }
+
     @GetMapping("/{id}/follow-ups")
     public ResultPage<PurchaseOrderDTO.FollowUp> followUps(@PathVariable Long id,
                                                            @RequestParam(defaultValue = "0") int page,

@@ -8,5 +8,6 @@ public enum InventoryMovementReason {
     RETURN_RECEIVED,
     RETURN_EXCHANGE,
     PURCHASE_RECEIVED,
+    PURCHASE_RECEIPT_REVERSED,
     CYCLE_COUNT
 }

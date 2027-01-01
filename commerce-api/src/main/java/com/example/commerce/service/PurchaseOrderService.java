@@ -280,6 +280,48 @@ public class PurchaseOrderService {
             order, line, key, expected, quantity, InventoryMovementService.currentActor())));
     }
 
+    @Transactional
+    public PurchaseOrderDTO.Receipt reverseReceipt(Long id, Long receiptId, PurchaseOrderDTO.ReverseReceiptRequest request) {
+        PurchaseOrder order = lock(id);
+        PurchaseOrderReceipt receipt = receipts.findByPurchaseOrderIdAndId(id, receiptId)
+            .orElseThrow(() -> new ResourceNotFoundException("Purchase receipt not found"));
+        String reason = request.reason().strip();
+        if (receipt.getReversedAt() != null) {
+            if (!reason.equals(receipt.getReversalReason())) {
+                throw conflict("Receipt was already reversed with a different reason");
+            }
+            return new PurchaseOrderDTO.Receipt(receipt);
+        }
+        PurchaseOrderLine line = receipt.getLine();
+        int quantity = receipt.getQuantity();
+        if (line.getReceivedQuantity() < quantity) throw conflict("Received quantity is inconsistent");
+        Long productId = line.getProductId();
+        Long rootId = products.findRootId(productId).orElseThrow(() -> conflict("SKU no longer exists"));
+        var root = products.findByIdForUpdate(rootId).orElseThrow(() -> conflict("SKU no longer exists"));
+        var product = rootId.equals(productId) ? root
+            : products.findByIdForUpdate(productId).orElseThrow(() -> conflict("SKU no longer exists"));
+        if (!Objects.equals(product.getSku(), line.getSku())
+            || !Objects.equals(product.getVariantSize(), line.getVariantSize())
+            || !Objects.equals(product.getVariantColor(), line.getVariantColor())) {
+            throw conflict("SKU details changed. Review inventory before correcting the receipt.");
+        }
+        int before = product.getStockQuantity();
+        if (before < quantity) throw conflict("Insufficient available stock to reverse this receipt");
+        String actor = InventoryMovementService.currentActor();
+        product.setStockQuantity(before - quantity);
+        line.reverseReceipt(quantity);
+        if (order.getStatus() != PurchaseOrderStatus.CANCELLED) {
+            if (order.getStatus() == PurchaseOrderStatus.RECEIVED) {
+                order.incrementArrivalDateGeneration();
+                order.incrementFollowUpDateGeneration();
+            }
+            order.refreshStatus();
+        }
+        receipt.reverse(actor, reason);
+        movements.recordPurchaseReceiptReversal(product, before, order.getId(), receipt.getId(), actor);
+        return new PurchaseOrderDTO.Receipt(receipt);
+    }
+
     private PurchaseOrder find(Long id) {
         return orders.findById(id).orElseThrow(() -> new ResourceNotFoundException("Purchase order not found"));
     }

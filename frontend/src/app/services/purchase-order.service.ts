@@ -71,6 +71,10 @@ export class PurchaseOrderService {
     return this.http.post<PurchaseReceipt>(`${this.url}/${id}/receipts`, request);
   }
 
+  reverseReceipt(id: number, receiptId: number, reason: string) {
+    return this.http.post<PurchaseReceipt>(`${this.url}/${id}/receipts/${receiptId}/reverse`, { reason });
+  }
+
   invoices(id: number, page: number) {
     return this.http.get<PurchasePage<PurchaseInvoice>>(`${this.url}/${id}/invoices`, {
       params: new HttpParams().set('page', page).set('size', 20),

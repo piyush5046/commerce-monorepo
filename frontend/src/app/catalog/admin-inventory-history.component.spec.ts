@@ -10,7 +10,7 @@ describe('AdminInventoryHistoryComponent', () => {
     page: 0, size: 20, totalElements: 1, totalPages: 1,
     items: [{
       id: 1, productId: 7, sku: 'CHAIR-BLUE', productName: 'Chair', previousStock: 5, newStock: 3,
-      change: -2, reason: 'ORDER_PLACED', orderId: 4, orderNumber: 'ORD-123', purchaseOrderId: null, cycleCountId: null,
+      change: -2, reason: 'ORDER_PLACED', orderId: 4, orderNumber: 'ORD-123', purchaseOrderId: null, cycleCountId: null, purchaseOrderReceiptId: null,
       actor: 'buyer@example.com', createdAt: '2026-01-02T00:00:00Z',
     }],
   };
@@ -56,5 +56,22 @@ describe('AdminInventoryHistoryComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Could not load');
     fixture.nativeElement.querySelector('button').click();
     expect(fixture.componentInstance.history()).toEqual(page);
+  });
+
+  it('shows a receipt reversal linked to its purchase order', async () => {
+    const params = new BehaviorSubject(convertToParamMap({}));
+    const service = { getInventoryMovements: vi.fn(() => of({ ...page, items: [{ ...page.items[0],
+      reason: 'PURCHASE_RECEIPT_REVERSED' as const, purchaseOrderId: 42, purchaseOrderReceiptId: 9,
+    }] })) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryHistoryComponent],
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { queryParamMap: params } },
+        { provide: ProductService, useValue: service }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryHistoryComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Purchase receipt reversed');
+    expect(fixture.nativeElement.textContent).toContain('Receipt #9');
+    expect(fixture.nativeElement.querySelector('a[href*="orderId=42"]')).not.toBeNull();
   });
 });

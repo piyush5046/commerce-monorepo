@@ -212,19 +212,42 @@ interface DraftLine {
       <button type="button" (click)="refreshDetail()" [disabled]="saving()">Refresh order</button>
       <app-purchase-order-invoices [order]="order" />
       <h4>Receipt history</h4>
+      <p>Reversing a receipt removes its entire quantity from available stock. It cannot be undone.</p>
       @if (receiptHistory(); as history) {
         <table border="1" cellpadding="6">
-          <thead><tr><th>Time (UTC)</th><th>SKU</th><th>Quantity</th><th>Received by</th></tr></thead>
+          <thead><tr><th>Time (UTC)</th><th>SKU</th><th>Quantity</th><th>Received by</th><th>Reversal</th></tr></thead>
           <tbody>
             @for (receipt of history.items; track receipt.id) {
               <tr><td>{{ receipt.receivedAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }}</td><td>{{ receipt.sku }}</td>
-                <td>{{ receipt.quantity }}</td><td>{{ receipt.receivedBy }}</td></tr>
-            } @empty { <tr><td colspan="4">No receipts recorded.</td></tr> }
+                <td>{{ receipt.quantity }}</td><td>{{ receipt.receivedBy }}</td>
+                <td>
+                  @if (receipt.reversedAt) {
+                    Reversed by {{ receipt.reversedBy }} at {{ receipt.reversedAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC:
+                    {{ receipt.reversalReason }}
+                  } @else if (reversalTarget() === receipt.id) {
+                    <label>Reason for reversing receipt #{{ receipt.id }}
+                      <input #reverseReason maxlength="500" required [value]="reversalReason()"
+                        (input)="reversalReason.set(reverseReason.value)" [disabled]="saving() || reversalUnconfirmed()" />
+                    </label>
+                    <button type="button" (click)="reverseReceipt(order.id, receipt.id)"
+                      [disabled]="saving() || !!pending()">Confirm full reversal</button>
+                    <button type="button" (click)="cancelReversal()" [disabled]="saving()">
+                      {{ reversalUnconfirmed() ? 'Inspect history' : 'Keep receipt' }}
+                    </button>
+                    @if (reversalUnconfirmed()) {
+                      <p>Outcome unconfirmed. Retry the same reason or inspect receipt history before another correction.</p>
+                    }
+                  } @else {
+                    <button type="button" (click)="startReversal(receipt.id)"
+                      [disabled]="saving() || !!pending() || reversalUnconfirmed()">Reverse receipt #{{ receipt.id }}</button>
+                  }
+                </td></tr>
+            } @empty { <tr><td colspan="5">No receipts recorded.</td></tr> }
           </tbody>
         </table>
         <p>Page {{ history.totalPages ? history.page + 1 : 0 }} of {{ history.totalPages }}</p>
-        <button type="button" (click)="receiptPage(history.page - 1)" [disabled]="history.page === 0 || saving()">Previous receipts</button>
-        <button type="button" (click)="receiptPage(history.page + 1)" [disabled]="history.page + 1 >= history.totalPages || saving()">Next receipts</button>
+        <button type="button" (click)="receiptPage(history.page - 1)" [disabled]="history.page === 0 || saving() || reversalUnconfirmed()">Previous receipts</button>
+        <button type="button" (click)="receiptPage(history.page + 1)" [disabled]="history.page + 1 >= history.totalPages || saving() || reversalUnconfirmed()">Next receipts</button>
       }
       <h4>Supplier follow-up history</h4>
       <p>Internal notes only; recording a follow-up does not contact the supplier.</p>
@@ -315,6 +338,9 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   readonly saving = signal(false);
   readonly confirmCancel = signal(false);
   readonly pending = signal<{ orderId: number; request: PurchaseReceiptRequest } | null>(null);
+  readonly reversalTarget = signal<number | null>(null);
+  readonly reversalReason = signal('');
+  readonly reversalUnconfirmed = signal(false);
   readonly error = signal<string | null>(null);
   readonly message = signal<string | null>(null);
 
@@ -418,8 +444,10 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   }
 
   open(id: number): void {
-    if (this.pending() || this.saving()) return;
+    if (this.pending() || this.saving() || this.reversalUnconfirmed()) return;
     this.selectedId = id;
+    this.reversalTarget.set(null);
+    this.reversalReason.set('');
     this.historyPage = 0;
     this.followUpPageNumber = 0;
     this.followUpDraft.set('');
@@ -486,6 +514,19 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
         this.detail.set(result.order);
         this.receiptHistory.set(result.receipts);
         this.detailLoading.set(false);
+        const reversal = result.receipts.items.find(receipt => receipt.id === this.reversalTarget());
+        if (this.reversalUnconfirmed() && reversal?.reversedAt) {
+          const sameReason = reversal.reversalReason === this.reversalReason().trim();
+          this.reversalTarget.set(null);
+          this.reversalReason.set('');
+          this.reversalUnconfirmed.set(false);
+          this.error.set(null);
+          this.message.set(sameReason ? 'Receipt reversal confirmed in history.'
+            : 'Receipt was reversed with a different reason. Review its history.');
+          this.loadList();
+          this.loadInventory();
+          this.loadIncoming();
+        }
       },
       error: () => { this.detailError.set(true); this.detailLoading.set(false); },
     });
@@ -646,10 +687,12 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.message.set(null);
     this.saving.set(true);
     this.requests.add(this.purchaseOrders.receive(pending.orderId, pending.request).subscribe({
-      next: () => {
+      next: receipt => {
         this.saving.set(false);
         this.pending.set(null);
-        this.message.set('Receipt recorded.');
+        this.message.set(receipt.reversedAt
+          ? 'This receipt was already recorded and subsequently reversed. Review its history.'
+          : 'Receipt recorded.');
         this.historyPage = 0;
         this.refreshDetail();
         this.loadList();
@@ -674,6 +717,59 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
     this.error.set(null);
     this.historyPage = 0;
     this.refreshDetail();
+  }
+
+  startReversal(receiptId: number): void {
+    if (this.saving() || this.pending() || this.reversalUnconfirmed()) return;
+    this.reversalTarget.set(receiptId);
+    this.reversalReason.set('');
+  }
+
+  cancelReversal(): void {
+    if (this.saving()) return;
+    this.reversalTarget.set(null);
+    this.reversalReason.set('');
+    this.reversalUnconfirmed.set(false);
+    this.refreshDetail();
+    this.loadList();
+    this.loadInventory();
+    this.loadIncoming();
+  }
+
+  reverseReceipt(orderId: number, receiptId: number): void {
+    if (this.saving() || this.pending() || this.selectedId !== orderId || this.reversalTarget() !== receiptId) return;
+    const reason = this.reversalReason().trim();
+    if (!reason || this.reversalReason().length > 500) {
+      this.error.set('Enter a reversal reason of up to 500 characters.');
+      return;
+    }
+    this.error.set(null);
+    this.message.set(null);
+    this.saving.set(true);
+    this.requests.add(this.purchaseOrders.reverseReceipt(orderId, receiptId, reason).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.reversalTarget.set(null);
+        this.reversalReason.set('');
+        this.reversalUnconfirmed.set(false);
+        this.message.set('Receipt reversed.');
+        this.refreshDetail();
+        this.loadList();
+        this.loadInventory();
+        this.loadIncoming();
+      },
+      error: error => {
+        this.saving.set(false);
+        if (error.status === 400 || error.status === 404 || error.status === 409) {
+          this.reversalUnconfirmed.set(false);
+          this.error.set('Reversal was rejected. Check receipt history, available stock and SKU details before trying again.');
+          this.refreshDetail();
+        } else {
+          this.reversalUnconfirmed.set(true);
+          this.error.set('Could not confirm the reversal. Retry the same reason or inspect receipt history.');
+        }
+      },
+    }));
   }
 
   cancel(id: number): void {

@@ -38,6 +38,7 @@ import { ProductService } from '../services/product.service';
                   <a routerLink="/admin/purchase-orders" [queryParams]="{ orderId: movement.purchaseOrderId }">
                     Purchase order #{{ movement.purchaseOrderId }}
                   </a>
+                  @if (movement.purchaseOrderReceiptId !== null) { · Receipt #{{ movement.purchaseOrderReceiptId }} }
                 } @else if (movement.cycleCountId !== null) {
                   <a routerLink="/admin/inventory/cycle-counts" [queryParams]="{ countId: movement.cycleCountId }">
                     Cycle count #{{ movement.cycleCountId }}
@@ -122,6 +123,7 @@ export class AdminInventoryHistoryComponent implements OnInit, OnDestroy {
       RETURN_RECEIVED: 'Return received',
       RETURN_EXCHANGE: 'Exchange reserved',
       PURCHASE_RECEIVED: 'Purchase received',
+      PURCHASE_RECEIPT_REVERSED: 'Purchase receipt reversed',
       CYCLE_COUNT: 'Cycle count',
     }[reason];
   }

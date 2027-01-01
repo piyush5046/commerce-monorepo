@@ -69,10 +69,11 @@ public record PurchaseOrderDTO(Long id, String supplier, Long supplierId, Purcha
     }
 
     public record Receipt(Long id, Long lineId, String sku, int quantity, int expectedReceived,
-                          String receivedBy, Instant receivedAt) {
+                          String receivedBy, Instant receivedAt, String reversedBy, Instant reversedAt, String reversalReason) {
         public Receipt(PurchaseOrderReceipt receipt) {
             this(receipt.getId(), receipt.getLine().getId(), receipt.getLine().getSku(),
-                receipt.getQuantity(), receipt.getExpectedReceived(), receipt.getReceivedBy(), receipt.getReceivedAt());
+                receipt.getQuantity(), receipt.getExpectedReceived(), receipt.getReceivedBy(), receipt.getReceivedAt(),
+                receipt.getReversedBy(), receipt.getReversedAt(), receipt.getReversalReason());
         }
     }
 
@@ -108,4 +109,5 @@ public record PurchaseOrderDTO(Long id, String supplier, Long supplierId, Purcha
     public record ReceiveRequest(@NotNull @Positive Long lineId, @NotBlank @Size(max = 36) String requestKey,
                                  @NotNull @PositiveOrZero @Max(Integer.MAX_VALUE) BigDecimal expectedReceived,
                                  @NotNull @Positive @Max(Integer.MAX_VALUE) BigDecimal quantity) {}
+    public record ReverseReceiptRequest(@NotBlank @Size(max = 500) String reason) {}
 }

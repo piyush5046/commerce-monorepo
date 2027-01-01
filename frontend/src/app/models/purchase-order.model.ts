@@ -61,6 +61,9 @@ export interface PurchaseReceipt {
   expectedReceived: number;
   receivedBy: string;
   receivedAt: string;
+  reversedBy: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
 }
 
 export interface PurchaseReceiptRequest {
