@@ -5,6 +5,20 @@ import { environment } from '../../environments/environment';
 import { PurchaseOrderService } from './purchase-order.service';
 
 describe('PurchaseOrderService', () => {
+  it('requests a page of history for the selected supplier and SKU', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(PurchaseOrderService);
+    service.costHistory(7, 8, 2).subscribe();
+    const request = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/purchase-orders/cost-history`);
+    expect(request.request.params.get('supplierId')).toBe('7');
+    expect(request.request.params.get('productId')).toBe('8');
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('size')).toBe('10');
+    request.flush({ items: [], page: 2, size: 10, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
+
   it('submits guarded receipts and pages receipt history', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);

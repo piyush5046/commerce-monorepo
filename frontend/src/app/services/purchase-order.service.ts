@@ -24,6 +24,13 @@ export class PurchaseOrderService {
     });
   }
 
+  costHistory(supplierId: number, productId: number, page: number) {
+    return this.http.get<PurchasePage<PurchaseCostSuggestion>>(`${this.url}/cost-history`, {
+      params: new HttpParams().set('supplierId', supplierId).set('productId', productId)
+        .set('page', page).set('size', 10),
+    });
+  }
+
   create(supplier: string | null, lines: { productId: number; quantity: number; unitCost?: string | null }[],
       expectedArrivalDate: string | null, supplierId?: number, costCurrency?: string | null) {
     return this.http.post<PurchaseOrder>(this.url, {

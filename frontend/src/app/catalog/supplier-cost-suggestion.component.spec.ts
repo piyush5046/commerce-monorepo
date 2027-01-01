@@ -62,4 +62,57 @@ describe('SupplierCostSuggestionComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('Could not load');
   });
+
+  it('pages historical costs with order links and clears stale results when the supplier changes', () => {
+    const pending = new Subject<{ items: typeof cost[]; page: number; size: number; totalElements: number; totalPages: number }>();
+    const orders = { costHistory: vi.fn()
+      .mockReturnValueOnce(of({ items: [cost], page: 0, size: 10, totalElements: 11, totalPages: 2 }))
+      .mockReturnValueOnce(pending) };
+    TestBed.configureTestingModule({
+      imports: [SupplierCostSuggestionComponent],
+      providers: [provideRouter([]), { provide: PurchaseOrderService, useValue: orders }],
+    });
+    const fixture = TestBed.createComponent(SupplierCostSuggestionComponent);
+    fixture.componentRef.setInput('supplierId', 7);
+    fixture.componentRef.setInput('productId', 8);
+    fixture.componentRef.setInput('sku', 'SKU-8');
+    fixture.detectChanges();
+    fixture.componentInstance.toggleHistory();
+    fixture.detectChanges();
+    expect(orders.costHistory).toHaveBeenCalledWith(7, 8, 0);
+    expect(fixture.nativeElement.textContent).toContain('USD 0.00');
+    expect(fixture.nativeElement.querySelector('a').getAttribute('href'))
+      .toBe('/admin/purchase-orders?orderId=12');
+    expect(fixture.nativeElement.querySelector('a').getAttribute('target')).toBe('_blank');
+    const next = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.trim() === 'Next costs')!;
+    next.click();
+    expect(orders.costHistory).toHaveBeenLastCalledWith(7, 8, 1);
+    fixture.componentRef.setInput('supplierId', 9);
+    fixture.detectChanges();
+    pending.next({ items: [cost], page: 1, size: 10, totalElements: 11, totalPages: 2 });
+    expect(fixture.componentInstance.history()).toBeNull();
+    expect(fixture.componentInstance.historyVisible()).toBe(false);
+  });
+
+  it('allows retrying a failed history page and displays an empty history', () => {
+    const orders = { costHistory: vi.fn()
+      .mockReturnValueOnce(throwError(() => new Error('unavailable')))
+      .mockReturnValueOnce(of({ items: [], page: 0, size: 10, totalElements: 0, totalPages: 0 })) };
+    TestBed.configureTestingModule({
+      imports: [SupplierCostSuggestionComponent],
+      providers: [provideRouter([]), { provide: PurchaseOrderService, useValue: orders }],
+    });
+    const fixture = TestBed.createComponent(SupplierCostSuggestionComponent);
+    fixture.componentRef.setInput('supplierId', 7);
+    fixture.componentRef.setInput('productId', 8);
+    fixture.componentRef.setInput('sku', 'SKU-8');
+    fixture.detectChanges();
+    fixture.componentInstance.toggleHistory();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('Could not load cost history');
+    fixture.componentInstance.loadHistory(0);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No cost history');
+  });
 });

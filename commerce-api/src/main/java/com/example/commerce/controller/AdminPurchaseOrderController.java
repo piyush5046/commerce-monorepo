@@ -69,6 +69,20 @@ public class AdminPurchaseOrderController {
             .body(purchaseOrders.costSuggestion(supplierId, productId));
     }
 
+    @GetMapping("/cost-history")
+    public ResponseEntity<ResultPage<PurchaseOrderDTO.CostSuggestion>> costHistory(
+        @RequestParam Long supplierId,
+        @RequestParam Long productId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        if (supplierId <= 0 || productId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid supplier or product ID");
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(new ResultPage<>(purchaseOrders.costHistory(supplierId, productId, pageable(page, size))));
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PurchaseOrderDTO create(@Valid @RequestBody PurchaseOrderDTO.CreateRequest request) {

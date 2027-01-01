@@ -70,14 +70,24 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
         com.example.commerce.entity.PurchaseOrderStatus getStatus();
     }
 
-    @Query("""
+    String COST_HISTORY_QUERY = """
         select po.id as orderId, po.createdAt as createdAt, po.costCurrency as currency,
                line.unitCost as unitCost, po.status as status
         from PurchaseOrder po join po.lines line
         where po.supplierId = :supplierId and line.productId = :productId
           and line.unitCost is not null and po.costCurrency is not null
         order by po.createdAt desc, po.id desc, line.id desc
-        """)
+        """;
+
+    @Query(COST_HISTORY_QUERY)
     List<CostSuggestion> findLatestCost(@Param("supplierId") Long supplierId,
                                         @Param("productId") Long productId, Pageable pageable);
+
+    @Query(value = COST_HISTORY_QUERY, countQuery = """
+        select count(line.id) from PurchaseOrder po join po.lines line
+        where po.supplierId = :supplierId and line.productId = :productId
+          and line.unitCost is not null and po.costCurrency is not null
+        """)
+    Page<CostSuggestion> findCostHistory(@Param("supplierId") Long supplierId,
+                                         @Param("productId") Long productId, Pageable pageable);
 }
