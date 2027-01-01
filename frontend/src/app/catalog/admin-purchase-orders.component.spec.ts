@@ -61,10 +61,12 @@ describe('AdminPurchaseOrdersComponent', () => {
       })),
       cancel: vi.fn(() => of({ ...order, status: 'CANCELLED' })),
       receive: vi.fn(),
+      reverseReceipt: vi.fn(),
     };
     const receipt: PurchaseReceipt = {
       id: 1, lineId: 13, sku: sku.sku, quantity: 2, expectedReceived: 0,
       receivedBy: 'admin@example.com', receivedAt: '2026-01-01T00:00:00Z',
+      reversedBy: null, reversedAt: null, reversalReason: null,
     };
     if (options.conflict) purchaseOrders.receive.mockReturnValue(throwError(() => ({ status: 409 })));
     else if (options.failFirstReceipt) purchaseOrders.receive
@@ -84,6 +86,75 @@ describe('AdminPurchaseOrdersComponent', () => {
     fixture.detectChanges();
     return { fixture, inventory, purchaseOrders, suppliers };
   }
+
+  it('retries an unconfirmed full reversal with the original reason', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    const receipt: PurchaseReceipt = {
+      id: 11, lineId: 13, sku: sku.sku, quantity: 2, expectedReceived: 0,
+      receivedBy: 'admin@example.com', receivedAt: '2026-01-01T00:00:00Z',
+      reversedBy: null, reversedAt: null, reversalReason: null,
+    };
+    purchaseOrders.receipts.mockReturnValue(of({ ...emptyHistory, items: [receipt], totalElements: 1, totalPages: 1 }));
+    purchaseOrders.reverseReceipt.mockReturnValueOnce(throwError(() => ({ status: 503 })))
+      .mockReturnValueOnce(of({ ...receipt, reversedAt: '2026-01-02T00:00:00Z',
+        reversedBy: 'admin@example.com', reversalReason: 'Incorrect count' }));
+    fixture.componentInstance.open(order.id);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => Array.from(element.querySelectorAll('button'))
+      .find(candidate => candidate.textContent?.trim() === label)!;
+    button('Reverse receipt #11').click();
+    fixture.detectChanges();
+    const input = element.querySelector<HTMLInputElement>('input[maxlength="500"]')!;
+    input.value = 'Incorrect count';
+    input.dispatchEvent(new Event('input'));
+    button('Confirm full reversal').click();
+    fixture.detectChanges();
+    expect(purchaseOrders.reverseReceipt).toHaveBeenCalledWith(42, 11, 'Incorrect count');
+    expect(input.disabled).toBe(true);
+    expect(element.textContent).toContain('Outcome unconfirmed');
+    button('Confirm full reversal').click();
+    expect(purchaseOrders.reverseReceipt).toHaveBeenCalledTimes(2);
+    expect(purchaseOrders.reverseReceipt).toHaveBeenLastCalledWith(42, 11, 'Incorrect count');
+    expect(fixture.componentInstance.reversalUnconfirmed()).toBe(false);
+    expect(fixture.componentInstance.message()).toBe('Receipt reversed.');
+  });
+
+  it('confirms an uncertain reversal from receipt history', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    const receipt: PurchaseReceipt = {
+      id: 11, lineId: 13, sku: sku.sku, quantity: 2, expectedReceived: 0,
+      receivedBy: 'admin@example.com', receivedAt: '2026-01-01T00:00:00Z',
+      reversedBy: null, reversedAt: null, reversalReason: null,
+    };
+    const history = { ...emptyHistory, items: [receipt], totalElements: 1, totalPages: 1 };
+    purchaseOrders.receipts.mockReturnValue(of(history));
+    purchaseOrders.reverseReceipt.mockReturnValue(throwError(() => ({ status: 503 })));
+    const component = fixture.componentInstance;
+    component.open(order.id);
+    component.startReversal(receipt.id);
+    component.reversalReason.set('Correction');
+    component.reverseReceipt(order.id, receipt.id);
+    expect(component.reversalUnconfirmed()).toBe(true);
+    purchaseOrders.receipts.mockReturnValue(of({ ...history, items: [{ ...receipt,
+      reversedAt: '2026-01-02T00:00:00Z', reversedBy: 'admin@example.com', reversalReason: 'Correction' }] }));
+    component.refreshDetail();
+    fixture.detectChanges();
+    expect(component.reversalUnconfirmed()).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Reversed by admin@example.com');
+    expect(fixture.nativeElement.textContent).toContain('Correction');
+  });
+
+  it('reports when a retried receipt has already been reversed', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    purchaseOrders.receive.mockReturnValueOnce(of({
+      id: 11, lineId: 13, sku: sku.sku, quantity: 2, expectedReceived: 0,
+      receivedBy: 'admin@example.com', receivedAt: '2026-01-01T00:00:00Z',
+      reversedBy: 'admin@example.com', reversedAt: '2026-01-02T00:00:00Z', reversalReason: 'Correction',
+    }));
+    fixture.componentInstance.receive(order, order.lines[0], 2);
+    expect(fixture.componentInstance.message()).toContain('subsequently reversed');
+  });
 
   it('starts from an inventory SKU and creates a multi-step purchase order', async () => {
     const { fixture, inventory, purchaseOrders } = await setup({ query: { sku: 'CHAIR-BLUE' } });

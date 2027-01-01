@@ -61,6 +61,15 @@ describe('PurchaseOrderInvoicesComponent', () => {
     expect(component.message()).toBe('Invoice recorded.');
   });
 
+  it('refreshes reconciliation when received quantities change without discarding the invoice draft', async () => {
+    const { fixture, orders } = await setup();
+    fixture.componentInstance.updateLine(13, 'quantity', '1');
+    fixture.componentRef.setInput('order', { ...order, lines: [{ ...order.lines[0], receivedQuantity: 0 }] });
+    fixture.detectChanges();
+    expect(orders.invoiceReconciliation).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.draftValue(13).quantity).toBe('1');
+  });
+
   it('retains the exact request after an uncertain result and restores it after component recreation', async () => {
     const { fixture, orders } = await setup();
     orders.recordInvoice.mockReturnValueOnce(throwError(() => ({ status: 0 })));

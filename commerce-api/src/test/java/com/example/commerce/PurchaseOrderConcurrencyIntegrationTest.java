@@ -3,6 +3,8 @@ package com.example.commerce;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.example.commerce.dto.PurchaseOrderDTO;
 import com.example.commerce.dto.PurchaseOrderInvoiceDTO;
@@ -13,6 +15,7 @@ import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.service.PurchaseOrderService;
 import com.example.commerce.service.PurchaseOrderInvoiceService;
 import com.example.commerce.service.StockAlertService;
+import com.example.commerce.service.LowStockAlertService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,6 +31,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest(properties = {
@@ -43,6 +47,7 @@ class PurchaseOrderConcurrencyIntegrationTest {
     @Autowired PurchaseOrderService service;
     @Autowired PurchaseOrderInvoiceService invoices;
     @MockitoSpyBean StockAlertService stockAlerts;
+    @MockitoSpyBean LowStockAlertService lowStockAlerts;
 
     @AfterEach
     void clearAuthentication() { SecurityContextHolder.clearContext(); }
@@ -89,6 +94,75 @@ class PurchaseOrderConcurrencyIntegrationTest {
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void simultaneousReceiptReversalRetriesSubtractStockOnlyOnce() throws Exception {
+        authenticate();
+        Product product = new Product();
+        product.setSku("PO-REVERSE-RACE-" + UUID.randomUUID());
+        product.setName("Race product");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(0);
+        long productId = products.saveAndFlush(product).getId();
+        var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN)), null));
+        var receipt = service.receive(order.id(), new PurchaseOrderDTO.ReceiveRequest(order.lines().getFirst().id(),
+            UUID.randomUUID().toString(), BigDecimal.ZERO, BigDecimal.valueOf(3)));
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> reverse(order.id(), receipt.id(), ready, start));
+            var second = executor.submit(() -> reverse(order.id(), receipt.id(), ready, start));
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(first.get(15, TimeUnit.SECONDS)).isEqualTo(receipt.id());
+            assertThat(second.get(15, TimeUnit.SECONDS)).isEqualTo(receipt.id());
+            assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isZero();
+            assertThat(service.get(order.id()).lines().getFirst().receivedQuantity()).isZero();
+            assertThat(movements.findByProductId(productId, PageRequest.of(0, 20)).getContent().stream()
+                .filter(m -> m.getReason() == com.example.commerce.entity.InventoryMovementReason.PURCHASE_RECEIPT_REVERSED))
+                .hasSize(1);
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void reversalRollsBackWhenTheStockAlertFails() {
+        authenticate();
+        Product product = new Product();
+        product.setSku("PO-REVERSE-ROLLBACK-" + UUID.randomUUID());
+        product.setName("Rollback product");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(0);
+        long productId = products.saveAndFlush(product).getId();
+        var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.valueOf(3))), null));
+        var receipt = service.receive(order.id(), new PurchaseOrderDTO.ReceiveRequest(order.lines().getFirst().id(),
+            UUID.randomUUID().toString(), BigDecimal.ZERO, BigDecimal.valueOf(3)));
+        LowStockAlertService target = AopTestUtils.getUltimateTargetObject(lowStockAlerts);
+        doThrow(new IllegalStateException("alert failure")).when(target).stockChanged(any(Product.class), eq(3));
+        assertThatThrownBy(() -> service.reverseReceipt(order.id(), receipt.id(),
+            new PurchaseOrderDTO.ReverseReceiptRequest("Correction"))).isInstanceOf(IllegalStateException.class);
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(3);
+        assertThat(service.get(order.id()).lines().getFirst().receivedQuantity()).isEqualTo(3);
+        assertThat(receipts.findByPurchaseOrderIdAndId(order.id(), receipt.id()).orElseThrow().getReversedAt()).isNull();
+        assertThat(movements.findByProductId(productId, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(1);
+    }
+
+    private long reverse(long orderId, long receiptId, CountDownLatch ready, CountDownLatch start)
+        throws InterruptedException {
+        authenticate();
+        try {
+            ready.countDown();
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race did not start");
+            return service.reverseReceipt(orderId, receiptId, new PurchaseOrderDTO.ReverseReceiptRequest("Correction")).id();
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 

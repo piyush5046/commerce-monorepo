@@ -55,6 +55,7 @@ public class PurchaseOrderLine {
 
     void setPurchaseOrder(PurchaseOrder order) { purchaseOrder = order; }
     public void receive(int quantity) { receivedQuantity = Math.addExact(receivedQuantity, quantity); }
+    public void reverseReceipt(int quantity) { receivedQuantity = Math.subtractExact(receivedQuantity, quantity); }
     public Long getId() { return id; }
     public Long getProductId() { return productId; }
     public String getSku() { return sku; }

@@ -34,6 +34,12 @@ public class PurchaseOrderReceipt {
     private String receivedBy;
     @Column(name = "received_at", nullable = false, updatable = false)
     private Instant receivedAt;
+    @Column(name = "reversed_by")
+    private String reversedBy;
+    @Column(name = "reversed_at")
+    private Instant reversedAt;
+    @Column(name = "reversal_reason", length = 500)
+    private String reversalReason;
 
     protected PurchaseOrderReceipt() {}
 
@@ -55,4 +61,12 @@ public class PurchaseOrderReceipt {
     public int getQuantity() { return quantity; }
     public String getReceivedBy() { return receivedBy; }
     public Instant getReceivedAt() { return receivedAt; }
+    public String getReversedBy() { return reversedBy; }
+    public Instant getReversedAt() { return reversedAt; }
+    public String getReversalReason() { return reversalReason; }
+    public void reverse(String actor, String reason) {
+        reversedBy = actor;
+        reversedAt = Instant.now();
+        reversalReason = reason;
+    }
 }

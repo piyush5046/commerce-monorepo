@@ -78,7 +78,9 @@ public class PurchaseOrder {
 
     public void refreshStatus() {
         status = lines.stream().allMatch(line -> line.getReceivedQuantity() == line.getOrderedQuantity())
-            ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIALLY_RECEIVED;
+            ? PurchaseOrderStatus.RECEIVED
+            : lines.stream().allMatch(line -> line.getReceivedQuantity() == 0)
+                ? PurchaseOrderStatus.OPEN : PurchaseOrderStatus.PARTIALLY_RECEIVED;
     }
 
     public void cancel(String actor) {

@@ -2,7 +2,7 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, Input, OnChanges, OnDestroy, signal, SimpleChanges } from '@angular/core';
 import { forkJoin, Subscription } from 'rxjs';
-import { PurchaseInvoice, PurchaseInvoiceReconciliationLine, PurchaseInvoiceRequest, PurchaseOrder, PurchasePage } from '../models/purchase-order.model';
+import { PurchaseInvoice, PurchaseInvoiceReconciliationLine, PurchaseInvoiceRequest, PurchaseOrder, PurchaseOrderLine, PurchasePage } from '../models/purchase-order.model';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 import { estimate, validCosts } from './purchase-order-costs';
 
@@ -145,6 +145,10 @@ export class PurchaseOrderInvoicesComponent implements OnChanges, OnDestroy {
       this.draft.set(this.order.lines.map(line => ({ orderLineId: line.id, quantity: '', unitCost: '' })));
       this.restorePending();
       this.load(0);
+    } else if (changes['order'] && this.order.lines.some(line =>
+      changes['order'].previousValue?.lines.find((previous: PurchaseOrderLine) => previous.id === line.id)
+        ?.receivedQuantity !== line.receivedQuantity)) {
+      this.load(this.pageNumber());
     }
   }
 

@@ -292,6 +292,135 @@ class PurchaseOrderInvoiceIntegrationTest {
             .andExpect(jsonPath("$.items[0].orderId").value(pricedId));
     }
 
+    @Test
+    void reversingAReceiptReopensTheOrderAndUpdatesStockIncomingAndInvoiceDiscrepancies() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "\"costCurrency\":\"USD\",", "\"unitCost\":\"10.00\",");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        String original = "{\"requestKey\":\"" + UUID.randomUUID()
+            + "\",\"lineId\":" + line + ",\"quantity\":3,\"expectedReceived\":0}";
+        long receiptId = json(mvc.perform(post(BASE + "/{id}/receipts", id).header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content(original)).andExpect(status().isOk())).get("id").asLong();
+        postJson(id, invoice("INV", "USD", line, "2", "10.00", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        var product = products.findById(productId).orElseThrow();
+        product.setReorderPoint(5);
+        products.saveAndFlush(product);
+        long alertGeneration = product.getLowStockAlertGeneration();
+        long paymentsBefore = payments.count();
+        reverse(id, receiptId, "{\"reason\":\"Incorrect quantity\"}").andExpect(status().isOk())
+            .andExpect(jsonPath("$.reversedBy").isNotEmpty())
+            .andExpect(jsonPath("$.reversedAt").isNotEmpty())
+            .andExpect(jsonPath("$.reversalReason").value("Incorrect quantity"));
+        reverse(id, receiptId, "{\"reason\":\"Incorrect quantity\"}").andExpect(status().isOk());
+        reverse(id, receiptId, "{\"reason\":\"Other\"}").andExpect(status().isConflict());
+        mvc.perform(post(BASE + "/{id}/receipts", id).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(original))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.reversalReason").value("Incorrect quantity"));
+        mvc.perform(get(BASE + "/{id}", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"))
+            .andExpect(jsonPath("$.lines[0].receivedQuantity").value(0));
+        mvc.perform(get(BASE + "/incoming").header("Authorization", admin).param("productId", String.valueOf(productId)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].remainingQuantity").value(3));
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("type", "quantity"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].exceedsReceived").value(true));
+        mvc.perform(get(BASE + "/{id}/receipts", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].reversalReason").value("Incorrect quantity"));
+        var reversed = movements.findByProductId(productId, PageRequest.of(0, 20)).getContent().stream()
+            .filter(m -> m.getReason() == com.example.commerce.entity.InventoryMovementReason.PURCHASE_RECEIPT_REVERSED).toList();
+        assertThat(reversed).hasSize(1);
+        assertThat(reversed.getFirst().getPurchaseOrderReceiptId()).isEqualTo(receiptId);
+        assertThat(reversed.getFirst().getPurchaseOrderId()).isEqualTo(id);
+        assertThat(reversed.getFirst().getPreviousStock()).isEqualTo(7);
+        assertThat(reversed.getFirst().getNewStock()).isEqualTo(4);
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(4);
+        assertThat(products.findById(productId).orElseThrow().getLowStockAlertGeneration()).isEqualTo(alertGeneration + 1);
+        assertThat(payments.count()).isEqualTo(paymentsBefore);
+    }
+
+    @Test
+    void reversingOneOfSeveralReceiptsLeavesOtherReceiptsIntact() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "", "");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        receive(id, line, 1);
+        long second = json(mvc.perform(post(BASE + "/{id}/receipts", id).header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"requestKey\":\"" + UUID.randomUUID()
+                + "\",\"lineId\":" + line + ",\"quantity\":2,\"expectedReceived\":1}"))
+            .andExpect(status().isOk())).get("id").asLong();
+        reverse(id, second, "{\"reason\":\"Correction\"}").andExpect(status().isOk());
+        mvc.perform(get(BASE + "/{id}", id).header("Authorization", admin))
+            .andExpect(jsonPath("$.status").value("PARTIALLY_RECEIVED"))
+            .andExpect(jsonPath("$.lines[0].receivedQuantity").value(1));
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(5);
+    }
+
+    @Test
+    void reversalOnCancelledOrderStaysClosedAndNeverRestoresIncoming() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "", "");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        long receiptId = json(mvc.perform(post(BASE + "/{id}/receipts", id).header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"requestKey\":\"" + UUID.randomUUID()
+                + "\",\"lineId\":" + line + ",\"quantity\":2,\"expectedReceived\":0}"))
+            .andExpect(status().isOk())).get("id").asLong();
+        mvc.perform(post(BASE + "/{id}/cancel", id).header("Authorization", admin)).andExpect(status().isOk());
+        reverse(id, receiptId, "{\"reason\":\"Entered twice\"}").andExpect(status().isOk());
+        mvc.perform(get(BASE + "/{id}", id).header("Authorization", admin))
+            .andExpect(jsonPath("$.status").value("CANCELLED"))
+            .andExpect(jsonPath("$.lines[0].receivedQuantity").value(0));
+        mvc.perform(get(BASE + "/incoming").header("Authorization", admin).param("productId", String.valueOf(productId)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(4);
+    }
+
+    @Test
+    void reversalRejectsInsufficientStockChangedSkusAndUnauthorizedRequestsWithoutChanges() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "", "");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        long receiptId = json(mvc.perform(post(BASE + "/{id}/receipts", id).header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"requestKey\":\"" + UUID.randomUUID()
+                + "\",\"lineId\":" + line + ",\"quantity\":3,\"expectedReceived\":0}"))
+            .andExpect(status().isOk())).get("id").asLong();
+        String url = BASE + "/" + id + "/receipts/" + receiptId + "/reverse";
+        mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Error\"}"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post(url).header("Authorization", customer).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Error\"}"))
+            .andExpect(status().isForbidden());
+        reverse(id, receiptId, "{\"reason\":\" \"}").andExpect(status().isBadRequest());
+        reverse(id + 1000000, receiptId, "{\"reason\":\"Error\"}").andExpect(status().isNotFound());
+        reverse(id, receiptId + 1000000, "{\"reason\":\"Error\"}").andExpect(status().isNotFound());
+        var product = products.findById(productId).orElseThrow();
+        product.setStockQuantity(2);
+        products.saveAndFlush(product);
+        reverse(id, receiptId, "{\"reason\":\"Error\"}").andExpect(status().isConflict());
+        product.setStockQuantity(7);
+        product.setSku("CHANGED-" + UUID.randomUUID());
+        products.saveAndFlush(product);
+        reverse(id, receiptId, "{\"reason\":\"Error\"}").andExpect(status().isConflict());
+        mvc.perform(get(BASE + "/{id}", id).header("Authorization", admin))
+            .andExpect(jsonPath("$.status").value("RECEIVED"))
+            .andExpect(jsonPath("$.lines[0].receivedQuantity").value(3));
+        mvc.perform(get(BASE + "/{id}/receipts", id).header("Authorization", admin))
+            .andExpect(jsonPath("$.items[0].reversedAt").doesNotExist());
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(7);
+        products.delete(product);
+        products.flush();
+        reverse(id, receiptId, "{\"reason\":\"Error\"}").andExpect(status().isConflict());
+    }
+
+    private ResultActions reverse(long orderId, long receiptId, String request) throws Exception {
+        return mvc.perform(post(BASE + "/{id}/receipts/{receiptId}/reverse", orderId, receiptId)
+            .header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(request));
+    }
+
     private void receive(long orderId, long line, int quantity) throws Exception {
         mvc.perform(post(BASE + "/{id}/receipts", orderId).header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON)

@@ -154,6 +154,30 @@ class PurchaseOrderFollowUpAlertIntegrationTest {
     }
 
     @Test
+    void reopeningReceivedOrderAfterReversalStartsNewAlertGenerations() {
+        var order = create();
+        LocalDate oldDate = today.minusDays(1);
+        purchases.updateArrival(order.id(), new PurchaseOrderDTO.ArrivalUpdate(true, null, oldDate));
+        reminder(order.id(), null, oldDate);
+        overdueAlerts.scan(today);
+        alerts.scan(today);
+        var oldOverdue = outbox.findByEventKey("purchase-overdue:" + order.id() + ":1:" + admin.getId()).orElseThrow();
+        var oldFollowUp = outbox.findByEventKey(key(order.id(), 1, admin)).orElseThrow();
+        var receipt = purchases.receive(order.id(), new PurchaseOrderDTO.ReceiveRequest(order.lines().getFirst().id(),
+            UUID.randomUUID().toString(), BigDecimal.ZERO, BigDecimal.valueOf(2)));
+        assertThat(outbox.findById(oldOverdue.getId()).orElseThrow().getStatus()).isEqualTo(NotificationOutboxStatus.CANCELLED);
+        assertThat(outbox.findById(oldFollowUp.getId()).orElseThrow().getStatus()).isEqualTo(NotificationOutboxStatus.CANCELLED);
+        purchases.reverseReceipt(order.id(), receipt.id(), new PurchaseOrderDTO.ReverseReceiptRequest("Correction"));
+        assertThat(purchases.get(order.id()).status()).isEqualTo(com.example.commerce.entity.PurchaseOrderStatus.OPEN);
+        overdueAlerts.scan(today);
+        alerts.scan(today);
+        assertThat(overdueAlerts.isCurrentAlert(oldOverdue, today)).isFalse();
+        assertThat(alerts.isCurrentAlert(oldFollowUp, today)).isFalse();
+        assertThat(outbox.findByEventKey("purchase-overdue:" + order.id() + ":2:" + admin.getId())).isPresent();
+        assertThat(outbox.findByEventKey(key(order.id(), 2, admin))).isPresent();
+    }
+
+    @Test
     void clearingCancelsFailedAlertsAndDispatcherSuppressesStaleClaims() {
         var order = create();
         reminder(order.id(), null, today);

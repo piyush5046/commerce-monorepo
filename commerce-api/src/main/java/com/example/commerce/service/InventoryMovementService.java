@@ -75,6 +75,17 @@ public class InventoryMovementService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void recordPurchaseReceiptReversal(Product product, int before, Long purchaseOrderId,
+                                               Long receiptId, String actor) {
+        String name = product.getParentProduct() == null ? product.getName() : product.getParentProduct().getName();
+        InventoryMovement movement = new InventoryMovement(product.getId(), product.getSku(), name, before,
+            product.getStockQuantity(), InventoryMovementReason.PURCHASE_RECEIPT_REVERSED, null, null, actor, purchaseOrderId);
+        movement.setPurchaseOrderReceiptId(receiptId);
+        movements.save(movement);
+        lowStockAlerts.stockChanged(product, before);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void recordCycleCount(Product product, int before, Long cycleCountId, String actor) {
         int after = product.getStockQuantity();
         if (before == after) return;

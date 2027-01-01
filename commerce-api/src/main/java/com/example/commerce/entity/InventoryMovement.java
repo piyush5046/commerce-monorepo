@@ -38,6 +38,8 @@ public class InventoryMovement {
     private Long purchaseOrderId;
     @Column(name = "cycle_count_id")
     private Long cycleCountId;
+    @Column(name = "purchase_order_receipt_id")
+    private Long purchaseOrderReceiptId;
     @Column(length = 255)
     private String actor;
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -79,6 +81,8 @@ public class InventoryMovement {
     public Long getPurchaseOrderId() { return purchaseOrderId; }
     public Long getCycleCountId() { return cycleCountId; }
     public void setCycleCountId(Long cycleCountId) { this.cycleCountId = cycleCountId; }
+    public Long getPurchaseOrderReceiptId() { return purchaseOrderReceiptId; }
+    public void setPurchaseOrderReceiptId(Long purchaseOrderReceiptId) { this.purchaseOrderReceiptId = purchaseOrderReceiptId; }
     public String getActor() { return actor; }
     public Instant getCreatedAt() { return createdAt; }
 }

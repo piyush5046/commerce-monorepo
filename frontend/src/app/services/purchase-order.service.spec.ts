@@ -36,6 +36,17 @@ describe('PurchaseOrderService', () => {
     http.verify();
   });
 
+  it('submits a full receipt reversal with its reason', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    TestBed.inject(PurchaseOrderService).reverseReceipt(7, 9, 'Incorrect count').subscribe();
+    const request = http.expectOne(`${environment.apiBaseUrl}/admin/purchase-orders/7/receipts/9/reverse`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ reason: 'Incorrect count' });
+    request.flush({});
+    http.verify();
+  });
+
   it('records and voids invoices and loads reconciliation and paginated history', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);
