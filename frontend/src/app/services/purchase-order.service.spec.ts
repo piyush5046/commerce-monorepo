@@ -36,6 +36,32 @@ describe('PurchaseOrderService', () => {
     http.verify();
   });
 
+  it('records and voids invoices and loads reconciliation and paginated history', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(PurchaseOrderService);
+    const base = `${environment.apiBaseUrl}/admin/purchase-orders/7`;
+    const invoice = { requestKey: 'key', invoiceNumber: 'INV', invoiceDate: '2026-01-02', currency: 'USD',
+      lines: [{ orderLineId: 3, quantity: 2, unitCost: '12.50' }] };
+    service.recordInvoice(7, invoice).subscribe();
+    const create = http.expectOne(`${base}/invoices`);
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual(invoice);
+    create.flush({});
+    service.voidInvoice(7, 9, 'Correction').subscribe();
+    const voidRequest = http.expectOne(`${base}/invoices/9/void`);
+    expect(voidRequest.request.body).toEqual({ reason: 'Correction' });
+    voidRequest.flush({});
+    service.invoiceReconciliation(7).subscribe();
+    http.expectOne(`${base}/invoice-reconciliation`).flush([]);
+    service.invoices(7, 2).subscribe();
+    const history = http.expectOne(request => request.url === `${base}/invoices`);
+    expect(history.request.params.get('page')).toBe('2');
+    expect(history.request.params.get('size')).toBe('20');
+    history.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
+
   it('sends expected dates and pages incoming SKU orders', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);

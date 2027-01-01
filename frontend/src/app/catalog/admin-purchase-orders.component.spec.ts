@@ -42,6 +42,8 @@ describe('AdminPurchaseOrdersComponent', () => {
         of({ items: [order], page, size: 20, totalElements: 1, totalPages: 1 })),
       get: vi.fn(() => of(order)),
       receipts: vi.fn(() => of(emptyHistory)),
+      invoices: vi.fn(() => of({ items: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })),
+      invoiceReconciliation: vi.fn(() => of([])),
       followUps: vi.fn((_id: number, page: number) => of({
         items: [followUp], page, size: 20, totalElements: 1, totalPages: 1,
       })),

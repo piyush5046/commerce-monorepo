@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 
 import com.example.commerce.dto.PurchaseOrderDTO;
+import com.example.commerce.dto.PurchaseOrderInvoiceDTO;
 import com.example.commerce.entity.Product;
 import com.example.commerce.repository.ProductRepository;
 import com.example.commerce.repository.InventoryMovementRepository;
 import com.example.commerce.repository.PurchaseOrderReceiptRepository;
 import com.example.commerce.service.PurchaseOrderService;
+import com.example.commerce.service.PurchaseOrderInvoiceService;
 import com.example.commerce.service.StockAlertService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -39,6 +41,7 @@ class PurchaseOrderConcurrencyIntegrationTest {
     @Autowired PurchaseOrderReceiptRepository receipts;
     @Autowired InventoryMovementRepository movements;
     @Autowired PurchaseOrderService service;
+    @Autowired PurchaseOrderInvoiceService invoices;
     @MockitoSpyBean StockAlertService stockAlerts;
 
     @AfterEach
@@ -115,6 +118,67 @@ class PurchaseOrderConcurrencyIntegrationTest {
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void simultaneousInvoiceRetriesAndDuplicateNumbersAreSerialized() throws Exception {
+        authenticate();
+        Product product = new Product();
+        product.setSku("INVOICE-RACE-" + UUID.randomUUID());
+        product.setName("Invoice race product");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(0);
+        long productId = products.saveAndFlush(product).getId();
+        var order = service.create(new PurchaseOrderDTO.CreateRequest("Supplier",
+            List.of(new PurchaseOrderDTO.CreateLine(productId, BigDecimal.TEN)), null));
+        var line = new PurchaseOrderInvoiceDTO.CreateLine(order.lines().getFirst().id(), BigDecimal.ONE, BigDecimal.TEN);
+        var request = new PurchaseOrderInvoiceDTO.CreateRequest(UUID.randomUUID().toString(), "INV-1",
+            LocalDate.of(2026, 1, 1), "USD", List.of(line));
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var ready = new CountDownLatch(2);
+            var start = new CountDownLatch(1);
+            var first = executor.submit(() -> recordInvoice(order.id(), request, ready, start));
+            var second = executor.submit(() -> recordInvoice(order.id(), request, ready, start));
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(first.get(15, TimeUnit.SECONDS)).isEqualTo(second.get(15, TimeUnit.SECONDS)).isPositive();
+
+            var duplicateReady = new CountDownLatch(2);
+            var duplicateStart = new CountDownLatch(1);
+            var left = new PurchaseOrderInvoiceDTO.CreateRequest(UUID.randomUUID().toString(), "INV-2",
+                LocalDate.of(2026, 1, 1), "USD", List.of(line));
+            var right = new PurchaseOrderInvoiceDTO.CreateRequest(UUID.randomUUID().toString(), "inv-2",
+                LocalDate.of(2026, 1, 1), "USD", List.of(line));
+            var third = executor.submit(() -> recordInvoice(order.id(), left, duplicateReady, duplicateStart));
+            var fourth = executor.submit(() -> recordInvoice(order.id(), right, duplicateReady, duplicateStart));
+            assertThat(duplicateReady.await(5, TimeUnit.SECONDS)).isTrue();
+            duplicateStart.countDown();
+            assertThat(List.of(third.get(15, TimeUnit.SECONDS), fourth.get(15, TimeUnit.SECONDS)))
+                .filteredOn(result -> result > 0).hasSize(1);
+            assertThat(invoices.list(order.id(), PageRequest.of(0, 20)).getTotalElements()).isEqualTo(2);
+            assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isZero();
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private long recordInvoice(long id, PurchaseOrderInvoiceDTO.CreateRequest request,
+                               CountDownLatch ready, CountDownLatch start) throws InterruptedException {
+        authenticate();
+        try {
+            ready.countDown();
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race did not start");
+            try {
+                return invoices.create(id, request).id();
+            } catch (ResponseStatusException error) {
+                if (error.getStatusCode().value() != 409) throw error;
+                return -1;
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 

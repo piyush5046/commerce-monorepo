@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { IncomingPurchaseOrder, PurchaseCostSuggestion, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseCostSuggestion, PurchaseInvoice, PurchaseInvoiceReconciliationLine, PurchaseInvoiceRequest, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 
 @Injectable({ providedIn: 'root' })
 export class PurchaseOrderService {
@@ -69,6 +69,24 @@ export class PurchaseOrderService {
 
   receive(id: number, request: PurchaseReceiptRequest) {
     return this.http.post<PurchaseReceipt>(`${this.url}/${id}/receipts`, request);
+  }
+
+  invoices(id: number, page: number) {
+    return this.http.get<PurchasePage<PurchaseInvoice>>(`${this.url}/${id}/invoices`, {
+      params: new HttpParams().set('page', page).set('size', 20),
+    });
+  }
+
+  invoiceReconciliation(id: number) {
+    return this.http.get<PurchaseInvoiceReconciliationLine[]>(`${this.url}/${id}/invoice-reconciliation`);
+  }
+
+  recordInvoice(id: number, request: PurchaseInvoiceRequest) {
+    return this.http.post<PurchaseInvoice>(`${this.url}/${id}/invoices`, request);
+  }
+
+  voidInvoice(id: number, invoiceId: number, reason: string) {
+    return this.http.post<PurchaseInvoice>(`${this.url}/${id}/invoices/${invoiceId}/void`, { reason });
   }
 
   followUps(id: number, page: number) {
