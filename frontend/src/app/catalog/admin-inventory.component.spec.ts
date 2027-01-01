@@ -228,6 +228,36 @@ describe('AdminInventoryComponent', () => {
     expect(service.updatePreferredSupplier).toHaveBeenCalledTimes(2);
   });
 
+  it('applies a previous cost only to the matching supplier group', async () => {
+    const first = { ...item, reorderPoint: 4, suggestedOrderQuantity: 6,
+      preferredSupplier: { id: 7, name: 'Acme', active: true } };
+    const second = { ...first, id: 3, sku: 'CHAIR-RED',
+      preferredSupplier: { id: 8, name: 'Other', active: true } };
+    const inventory = { getInventory: vi.fn(() => of({ ...page, items: [first, second] })) };
+    const orders = { create: vi.fn(), costSuggestion: vi.fn(() => of({ suggestion: {
+      orderId: 12, createdAt: '2026-01-01T00:00:00Z', currency: 'USD', unitCost: '3.50', status: 'OPEN',
+    } })) };
+    await TestBed.configureTestingModule({
+      imports: [AdminInventoryComponent],
+      providers: [provideRouter([]), { provide: ProductService, useValue: inventory },
+        { provide: PurchaseOrderService, useValue: orders }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminInventoryComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.toggleDraft(first, true);
+    fixture.componentInstance.toggleDraft(second, true);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => Array.from(element.querySelectorAll('button'))
+      .find(candidate => candidate.textContent?.trim() === text)!;
+    button('Check previous cost for CHAIR-BLUE').click();
+    fixture.detectChanges();
+    button('Use previous cost for CHAIR-BLUE').click();
+    expect(orders.costSuggestion).toHaveBeenCalledWith(7, 2);
+    expect(fixture.componentInstance.draft().map(line => [line.unitCost, line.costCurrency]))
+      .toEqual([['3.50', 'USD'], ['', '']]);
+  });
+
   it('groups selected queue SKUs by supplier and creates only the confirmed group', async () => {
     const first = { ...item, reorderPoint: 4, suggestedOrderQuantity: 6, preferredSupplier: { id: 7, name: 'Acme', active: true } };
     const second = { ...first, id: 3, sku: 'CHAIR-RED', suggestedOrderQuantity: 0 };

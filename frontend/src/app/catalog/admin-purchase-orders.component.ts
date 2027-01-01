@@ -3,12 +3,13 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 import { InventoryItem, InventoryPage, PreferredSupplier } from '../models/product.model';
-import { IncomingPurchaseOrder, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseCostSuggestion, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderLine, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
-import { costValue, estimate, validCosts } from './purchase-order-costs';
+import { SupplierCostSuggestionComponent } from './supplier-cost-suggestion.component';
+import { costValue, estimate, hasCosts, suggestionConflicts, validCosts } from './purchase-order-costs';
 
 interface DraftLine {
   item: InventoryItem;
@@ -19,7 +20,7 @@ interface DraftLine {
 @Component({
   selector: 'app-admin-purchase-orders',
   standalone: true,
-  imports: [DatePipe, RouterLink, SupplierPickerComponent],
+  imports: [DatePipe, RouterLink, SupplierPickerComponent, SupplierCostSuggestionComponent],
   template: `
     <h2>Purchase orders</h2>
     <p><a routerLink="/admin/inventory">Back to inventory</a></p>
@@ -79,6 +80,12 @@ interface DraftLine {
           <input #unitCost type="text" inputmode="decimal" [value]="line.unitCost"
             (input)="setUnitCost(line.item.id, unitCost.value)" [disabled]="saving()" />
         </label>
+        @if (selectedSupplier(); as selected) {
+          <app-supplier-cost-suggestion [supplierId]="selected.id" [productId]="line.item.id"
+            [sku]="line.item.sku" [currency]="costCurrency()" [hasCosts]="hasCosts(draft())"
+            [disabled]="saving() || !!pending()"
+            (costSelected)="applySuggestedCost(selected.id, line.item.id, $event)" />
+        }
         · Line estimate: {{ estimate([line]) ?? 'Incomplete' }}
         <button type="button" (click)="removeLine(line.item.id)" [disabled]="saving()">Remove</button>
         @if (line.item.preferredSupplier; as preferred) {
@@ -281,6 +288,7 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   readonly draft = signal<DraftLine[]>([]);
   readonly costCurrency = signal('');
   readonly estimate = estimate;
+  readonly hasCosts = hasCosts;
   readonly selectedSupplier = signal<Pick<Supplier, 'id' | 'name'> | null>(null);
   readonly inventory = signal<InventoryPage | null>(null);
   readonly orders = signal<PurchasePage<PurchaseOrderSummary> | null>(null);
@@ -497,6 +505,14 @@ export class AdminPurchaseOrdersComponent implements OnInit, OnDestroy {
   removeLine(id: number): void { this.draft.update(lines => lines.filter(line => line.item.id !== id)); }
   setUnitCost(id: number, unitCost: string): void {
     this.draft.update(lines => lines.map(line => line.item.id === id ? { ...line, unitCost } : line));
+  }
+
+  applySuggestedCost(supplierId: number, productId: number, cost: PurchaseCostSuggestion): void {
+    if (this.saving() || this.pending() || this.selectedSupplier()?.id !== supplierId
+      || !this.draft().some(line => line.item.id === productId)
+      || suggestionConflicts(this.costCurrency(), hasCosts(this.draft()), cost.currency)) return;
+    if (!costValue(this.costCurrency())) this.costCurrency.set(cost.currency);
+    this.setUnitCost(productId, cost.unitCost);
   }
 
   usePreferredSupplier(supplier: PreferredSupplier): void {

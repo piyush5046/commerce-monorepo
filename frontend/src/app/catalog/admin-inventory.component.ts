@@ -6,10 +6,12 @@ import { ProductService } from '../services/product.service';
 import { PurchaseOrderService } from '../services/purchase-order.service';
 import { ReplenishmentDraftService } from '../services/replenishment-draft.service';
 import { ReplenishmentSelection } from '../models/replenishment-draft.model';
+import { PurchaseCostSuggestion } from '../models/purchase-order.model';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
 import { SavedReplenishmentDraftsComponent } from './saved-replenishment-drafts.component';
-import { costValue, estimate, validCosts } from './purchase-order-costs';
+import { SupplierCostSuggestionComponent } from './supplier-cost-suggestion.component';
+import { costValue, estimate, hasCosts, suggestionConflicts, validCosts } from './purchase-order-costs';
 
 function isInventoryStatus(value: string): value is InventoryStatus {
   return ['all', 'out_of_stock', 'low_stock', 'in_stock', 'reorder'].includes(value);
@@ -18,7 +20,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
 @Component({
   selector: 'app-admin-inventory',
   standalone: true,
-  imports: [RouterLink, SupplierPickerComponent, SavedReplenishmentDraftsComponent],
+  imports: [RouterLink, SupplierPickerComponent, SavedReplenishmentDraftsComponent, SupplierCostSuggestionComponent],
   template: `
     <h2>Inventory management</h2>
     <p><a routerLink="/admin/inventory/history">View all movement history</a> ·
@@ -83,6 +85,10 @@ function isInventoryStatus(value: string): value is InventoryStatus {
                   (input)="setDraftCost(line.item.id, groupCost.value)"
                   [disabled]="saving() || groupUncertain(group.supplier.id)" />
               </label>
+              <app-supplier-cost-suggestion [supplierId]="group.supplier.id" [productId]="line.item.id"
+                [sku]="line.item.sku" [currency]="group.lines[0].costCurrency ?? ''"
+                [hasCosts]="hasCosts(group.lines)" [disabled]="saving() || groupUncertain(group.supplier.id)"
+                (costSelected)="applySuggestedCost(group.supplier.id, line.item.id, $event)" />
               · Line estimate: {{ estimate([line]) ?? 'Incomplete' }}
               <button type="button" (click)="removeDraftLine(line.item.id)"
                 [disabled]="saving() || groupUncertain(group.supplier.id)">Remove {{ line.item.sku }}</button>
@@ -433,6 +439,17 @@ export class AdminInventoryComponent implements OnInit, OnDestroy {
   setDraftCost(id: number, unitCost: string): void {
     if (this.saving() || this.isDraftUncertain(id)) return;
     this.draft.update(lines => lines.map(line => line.item.id === id ? { ...line, unitCost } : line));
+  }
+
+  readonly hasCosts = hasCosts;
+
+  applySuggestedCost(supplierId: number, productId: number, cost: PurchaseCostSuggestion): void {
+    if (this.saving() || this.groupUncertain(supplierId)) return;
+    const lines = this.draft().filter(line => line.supplier.id === supplierId);
+    if (!lines.some(line => line.item.id === productId)
+      || suggestionConflicts(lines[0].costCurrency ?? '', hasCosts(lines), cost.currency)) return;
+    if (!costValue(lines[0].costCurrency)) this.setDraftCurrency(supplierId, cost.currency);
+    this.setDraftCost(productId, cost.unitCost);
   }
 
   setDraftCurrency(supplierId: number, costCurrency: string): void {

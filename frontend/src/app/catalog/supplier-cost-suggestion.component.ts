@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { PurchaseCostSuggestion } from '../models/purchase-order.model';
 import { PurchaseOrderService } from '../services/purchase-order.service';
+import { suggestionConflicts } from './purchase-order-costs';
 
 @Component({
   selector: 'app-supplier-cost-suggestion',
@@ -74,8 +75,7 @@ export class SupplierCostSuggestionComponent implements OnChanges, OnDestroy {
   }
 
   conflict(cost: PurchaseCostSuggestion): boolean {
-    const currency = this.currency.trim().toUpperCase();
-    return currency ? currency !== cost.currency : this.hasCosts;
+    return suggestionConflicts(this.currency, this.hasCosts, cost.currency);
   }
 
   apply(cost: PurchaseCostSuggestion): void {
