@@ -47,6 +47,9 @@ describe('AdminPurchaseOrdersComponent', () => {
       })),
       addFollowUp: vi.fn(() => of(followUp)),
       create: vi.fn(() => of(order)),
+      costSuggestion: vi.fn(() => of({ suggestion: {
+        orderId: 31, createdAt: '2026-01-01T00:00:00Z', currency: 'USD', unitCost: '0.00', status: 'OPEN',
+      } })),
       updateArrival: vi.fn(() => of({ ...order, expectedArrivalDate: '2099-01-01', overdue: false })),
       updateFollowUpReminder: vi.fn(() => of<PurchaseOrder>({ ...order, nextFollowUpDate: '2099-01-01' })),
       incoming: vi.fn(() => of({
@@ -112,6 +115,29 @@ describe('AdminPurchaseOrdersComponent', () => {
     component.create('Supplier', '', true);
     expect(purchaseOrders.create).toHaveBeenCalledWith('Supplier',
       [{ productId: sku.id, quantity: 3, unitCost: '12.50' }], null, undefined, 'USD');
+  });
+
+  it('lets an admin explicitly apply a historical supplier cost to an order', async () => {
+    const { fixture, purchaseOrders } = await setup();
+    const component = fixture.componentInstance;
+    component.addLine(sku, 3);
+    component.selectedSupplier.set({ id: 7, name: 'Directory supplier' });
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => Array.from(element.querySelectorAll('button'))
+      .find(candidate => candidate.textContent?.trim() === text)!;
+    button('Check previous cost for CHAIR-BLUE').click();
+    fixture.detectChanges();
+    expect(purchaseOrders.costSuggestion).toHaveBeenCalledWith(7, 8);
+    expect(element.textContent).toContain('historical estimate');
+    expect(component.draft()[0].unitCost).toBe('');
+    button('Use previous cost for CHAIR-BLUE').click();
+    fixture.detectChanges();
+    expect(component.costCurrency()).toBe('USD');
+    expect(component.draft()[0].unitCost).toBe('0.00');
+    component.create('', '', true);
+    expect(purchaseOrders.create).toHaveBeenCalledWith(null,
+      [{ productId: 8, quantity: 3, unitCost: '0.00' }], null, 7, 'USD');
   });
 
   it('selects a directory supplier and submits its ID instead of free text', async () => {

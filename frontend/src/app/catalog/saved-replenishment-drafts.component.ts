@@ -5,12 +5,14 @@ import {
   ReplenishmentDraft, ReplenishmentDraftLine, ReplenishmentDraftLineInput, ReplenishmentDraftPage, ReplenishmentSelection,
 } from '../models/replenishment-draft.model';
 import { ReplenishmentDraftService } from '../services/replenishment-draft.service';
-import { costValue, estimate, validCosts } from './purchase-order-costs';
+import { PurchaseCostSuggestion } from '../models/purchase-order.model';
+import { SupplierCostSuggestionComponent } from './supplier-cost-suggestion.component';
+import { costValue, estimate, hasCosts, suggestionConflicts, validCosts } from './purchase-order-costs';
 
 @Component({
   selector: 'app-saved-replenishment-drafts',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, SupplierCostSuggestionComponent],
   template: `
     <h3>My saved replenishment drafts</h3>
     <p>Only your administrator account can access these drafts. Creating an order from a saved draft is safe to retry.</p>
@@ -69,6 +71,12 @@ import { costValue, estimate, validCosts } from './purchase-order-costs';
                 <input #unitCost type="text" inputmode="decimal" [value]="line.unitCost ?? ''"
                   (input)="setCost(line.productId, unitCost.value)" [disabled]="busy() || detailLoading() || stale()" />
               </label>
+              @if (line.inventory) {
+                <app-supplier-cost-suggestion [supplierId]="draft.supplierId" [productId]="line.productId"
+                  [sku]="line.sku" [currency]="costCurrency()" [hasCosts]="hasCosts(lines())"
+                  [disabled]="busy() || detailLoading() || stale()"
+                  (costSelected)="applySuggestedCost(draft.supplierId, line.productId, $event)" />
+              }
               <button type="button" (click)="removeLine(line.productId)" [disabled]="busy() || detailLoading() || stale()">Remove saved {{ line.sku }}</button>
             } @else { · Quantity: {{ line.quantity }} · Unit cost: {{ line.unitCost ?? 'Not set' }} }
             · Line estimate: {{ estimate([line]) ?? 'Incomplete' }}
@@ -107,6 +115,7 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
   readonly lines = signal<ReplenishmentDraftLine[]>([]);
   readonly costCurrency = signal('');
   readonly estimate = estimate;
+  readonly hasCosts = hasCosts;
   readonly dirty = signal(false);
   readonly stale = signal(false);
   readonly busy = signal(false);
@@ -221,6 +230,16 @@ export class SavedReplenishmentDraftsComponent implements OnInit, OnChanges, OnD
     if (this.busy() || this.detailLoading() || this.stale()) return;
     this.lines.update(lines => lines.map(line => line.productId === productId ? { ...line, unitCost } : line));
     this.dirty.set(true);
+  }
+
+  applySuggestedCost(supplierId: number, productId: number, cost: PurchaseCostSuggestion): void {
+    const draft = this.detail();
+    if (!draft || draft.supplierId !== supplierId || draft.purchaseOrderId !== null
+      || this.busy() || this.detailLoading() || this.stale()
+      || !this.lines().some(line => line.productId === productId && line.inventory)
+      || suggestionConflicts(this.costCurrency(), hasCosts(this.lines()), cost.currency)) return;
+    if (!costValue(this.costCurrency())) this.setCurrency(cost.currency);
+    this.setCost(productId, cost.unitCost);
   }
 
   setCurrency(currency: string): void {

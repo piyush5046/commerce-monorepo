@@ -4,6 +4,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { InventoryItem } from '../models/product.model';
 import { ReplenishmentDraft, ReplenishmentSelection } from '../models/replenishment-draft.model';
 import { ReplenishmentDraftService } from '../services/replenishment-draft.service';
+import { PurchaseOrderService } from '../services/purchase-order.service';
 import { SavedReplenishmentDraftsComponent } from './saved-replenishment-drafts.component';
 
 describe('SavedReplenishmentDraftsComponent', () => {
@@ -31,7 +32,13 @@ describe('SavedReplenishmentDraftsComponent', () => {
     };
     await TestBed.configureTestingModule({
       imports: [SavedReplenishmentDraftsComponent],
-      providers: [provideRouter([]), { provide: ReplenishmentDraftService, useValue: service }],
+      providers: [
+        provideRouter([]),
+        { provide: ReplenishmentDraftService, useValue: service },
+        { provide: PurchaseOrderService, useValue: { costSuggestion: vi.fn(() => of({ suggestion: {
+          orderId: 10, createdAt: '2026-01-01T00:00:00Z', currency: 'EUR', unitCost: '1.50', status: 'OPEN',
+        } })) } },
+      ],
     }).compileComponents();
     const fixture = TestBed.createComponent(SavedReplenishmentDraftsComponent);
     fixture.detectChanges();
@@ -79,6 +86,24 @@ describe('SavedReplenishmentDraftsComponent', () => {
     component.save();
     expect(service.update).toHaveBeenCalledWith(11, 0,
       [{ productId: 2, quantity: 3, unitCost: '0.00' }, { productId: 3, quantity: 2, unitCost: '1.50' }], 'EUR');
+  });
+
+  it('applies a historical cost to a saved draft and requires saving it', async () => {
+    const { fixture, service } = await setup();
+    const component = fixture.componentInstance;
+    component.open(11);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (text: string) => Array.from(element.querySelectorAll('button'))
+      .find(candidate => candidate.textContent?.trim() === text)!;
+    button('Check previous cost for CHAIR-BLUE').click();
+    fixture.detectChanges();
+    button('Use previous cost for CHAIR-BLUE').click();
+    expect(component.dirty()).toBe(true);
+    expect(component.costCurrency()).toBe('EUR');
+    component.save();
+    expect(service.update).toHaveBeenCalledWith(11, 0,
+      [{ productId: 2, quantity: 3, unitCost: '1.50' }], 'EUR');
   });
 
   it('safely retries an uncertain conversion of the same saved revision', async () => {

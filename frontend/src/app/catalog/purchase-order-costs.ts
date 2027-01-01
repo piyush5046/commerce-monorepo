@@ -17,6 +17,15 @@ export function costValue(value: string | null | undefined): string | null {
   return value?.trim() || null;
 }
 
+export function hasCosts(lines: CostLine[]): boolean {
+  return lines.some(line => costValue(line.unitCost) !== null);
+}
+
+export function suggestionConflicts(currency: string, linesHaveCosts: boolean, suggestionCurrency: string): boolean {
+  const code = currency.trim().toUpperCase();
+  return code ? code !== suggestionCurrency : linesHaveCosts;
+}
+
 export function estimate(lines: CostLine[]): string | null {
   if (!lines.length || !validCosts('USD', lines)) return null;
   let total = 0n;
