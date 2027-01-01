@@ -69,6 +69,51 @@ export interface PurchaseReceiptRequest {
   quantity: number;
 }
 
+export interface PurchaseInvoiceRequest {
+  requestKey: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  currency: string;
+  lines: { orderLineId: number; quantity: number; unitCost: string }[];
+}
+
+export interface PurchaseInvoice {
+  id: number;
+  orderId: number;
+  invoiceNumber: string;
+  invoiceDate: string;
+  currency: string;
+  subtotal: string;
+  recordedBy: string;
+  recordedAt: string;
+  voidedBy: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  lines: {
+    orderLineId: number;
+    sku: string;
+    productName: string;
+    size: string | null;
+    color: string | null;
+    quantity: number;
+    unitCost: string;
+    lineSubtotal: string;
+    estimatedUnitCost: string | null;
+    comparison: 'UNKNOWN' | 'CURRENCY_MISMATCH' | 'ABOVE' | 'BELOW' | 'MATCH';
+  }[];
+}
+
+export interface PurchaseInvoiceReconciliationLine {
+  orderLineId: number;
+  sku: string;
+  orderedQuantity: number;
+  receivedQuantity: number;
+  invoicedQuantity: string;
+  uninvoicedReceivedQuantity: string;
+  exceedsReceived: boolean;
+  exceedsOrdered: boolean;
+}
+
 export interface PurchaseOrderFollowUp {
   id: number;
   note: string;

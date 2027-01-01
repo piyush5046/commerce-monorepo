@@ -9,6 +9,7 @@ import { PurchaseOrderService } from '../services/purchase-order.service';
 import { Supplier } from '../models/supplier.model';
 import { SupplierPickerComponent } from './supplier-picker.component';
 import { SupplierCostSuggestionComponent } from './supplier-cost-suggestion.component';
+import { PurchaseOrderInvoicesComponent } from './purchase-order-invoices.component';
 import { costValue, estimate, hasCosts, suggestionConflicts, validCosts } from './purchase-order-costs';
 
 interface DraftLine {
@@ -20,7 +21,7 @@ interface DraftLine {
 @Component({
   selector: 'app-admin-purchase-orders',
   standalone: true,
-  imports: [DatePipe, RouterLink, SupplierPickerComponent, SupplierCostSuggestionComponent],
+  imports: [DatePipe, RouterLink, SupplierPickerComponent, SupplierCostSuggestionComponent, PurchaseOrderInvoicesComponent],
   template: `
     <h2>Purchase orders</h2>
     <p><a routerLink="/admin/inventory">Back to inventory</a></p>
@@ -208,6 +209,7 @@ interface DraftLine {
         }
       }
       <button type="button" (click)="refreshDetail()" [disabled]="saving()">Refresh order</button>
+      <app-purchase-order-invoices [order]="order" />
       <h4>Receipt history</h4>
       @if (receiptHistory(); as history) {
         <table border="1" cellpadding="6">

@@ -1,0 +1,245 @@
+package com.example.commerce;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.example.commerce.entity.Product;
+import com.example.commerce.entity.Role;
+import com.example.commerce.entity.User;
+import com.example.commerce.repository.InventoryMovementRepository;
+import com.example.commerce.repository.PaymentRepository;
+import com.example.commerce.repository.ProductRepository;
+import com.example.commerce.repository.UserRepository;
+import com.example.commerce.security.JwtService;
+import java.math.BigDecimal;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:h2:mem:purchase_invoice_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
+@AutoConfigureMockMvc
+@Transactional
+class PurchaseOrderInvoiceIntegrationTest {
+    private static final String BASE = "/api/admin/purchase-orders";
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired UserRepository users;
+    @Autowired ProductRepository products;
+    @Autowired PaymentRepository payments;
+    @Autowired InventoryMovementRepository movements;
+    @Autowired JwtService jwt;
+    String admin;
+    String customer;
+
+    @BeforeEach
+    void setUp() {
+        admin = token(Role.ADMIN);
+        customer = token(Role.CUSTOMER);
+    }
+
+    @Test
+    void tracksPartialInvoicesAndLiveQuantityAndPriceDiscrepanciesWithoutAffectingStock() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "\"costCurrency\":\"USD\",", "\"unitCost\":\"10.00\",");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        String invoice = invoice("INV-1", "usd", line, "2", "12.50", UUID.randomUUID().toString());
+        long paymentsBefore = payments.count();
+        long movementsBefore = movements.findByProductId(productId, PageRequest.of(0, 10)).getTotalElements();
+
+        JsonNode first = json(postJson(id, invoice).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.currency").value("USD"))
+            .andExpect(jsonPath("$.subtotal").value("25.00"))
+            .andExpect(jsonPath("$.lines[0].comparison").value("ABOVE")));
+        long invoiceId = first.get("id").asLong();
+        mvc.perform(get(BASE + "/{id}/invoice-reconciliation", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$[0].orderedQuantity").value(3))
+            .andExpect(jsonPath("$[0].receivedQuantity").value(0))
+            .andExpect(jsonPath("$[0].invoicedQuantity").value("2"))
+            .andExpect(jsonPath("$[0].exceedsReceived").value(true))
+            .andExpect(jsonPath("$[0].exceedsOrdered").value(false));
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(4);
+        assertThat(payments.count()).isEqualTo(paymentsBefore);
+        assertThat(movements.findByProductId(productId, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(movementsBefore);
+
+        mvc.perform(post(BASE + "/{id}/receipts", id).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requestKey\":\"" + UUID.randomUUID()
+                    + "\",\"lineId\":" + line + ",\"quantity\":2,\"expectedReceived\":0}"))
+            .andExpect(status().isOk());
+        mvc.perform(get(BASE + "/{id}/invoice-reconciliation", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].exceedsReceived").value(false));
+        postJson(id, invoice("INV-2", "USD", line, "2", "9.50", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.lines[0].comparison").value("BELOW"));
+        mvc.perform(get(BASE + "/{id}/invoice-reconciliation", id).header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].invoicedQuantity").value("4"))
+            .andExpect(jsonPath("$[0].exceedsReceived").value(true))
+            .andExpect(jsonPath("$[0].exceedsOrdered").value(true));
+        mvc.perform(get(BASE + "/{id}/invoices", id).header("Authorization", admin).param("size", "1"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.totalElements").value(2)).andExpect(jsonPath("$.totalPages").value(2));
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(6);
+
+        mvc.perform(post(BASE + "/{id}/invoices/{invoiceId}/void", id, invoiceId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Incorrect invoice\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.voidReason").value("Incorrect invoice"));
+        mvc.perform(get(BASE + "/{id}/invoice-reconciliation", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].invoicedQuantity").value("2"))
+            .andExpect(jsonPath("$[0].exceedsOrdered").value(false));
+        assertThat(products.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(6);
+        assertThat(payments.count()).isEqualTo(paymentsBefore);
+    }
+
+    @Test
+    void preventsDuplicateInvoicesSupportsSafeRetryAndKeepsVoidedHistory() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "", "");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        String key = UUID.randomUUID().toString();
+        String request = invoice("A-1", "USD", line, "1", "0.00", key);
+        long invoiceId = json(postJson(id, request).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.lines[0].comparison").value("UNKNOWN"))).get("id").asLong();
+        postJson(id, request).andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(invoiceId));
+        postJson(id, invoice("A-1", "USD", line, "2", "0.00", key)).andExpect(status().isConflict());
+        postJson(id, invoice("a-1", "USD", line, "1", "0.00", UUID.randomUUID().toString()))
+            .andExpect(status().isConflict());
+        mvc.perform(post(BASE + "/{id}/invoices/{invoiceId}/void", id, invoiceId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Correction\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(post(BASE + "/{id}/invoices/{invoiceId}/void", id, invoiceId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Correction\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(post(BASE + "/{id}/invoices/{invoiceId}/void", id, invoiceId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Different reason\"}"))
+            .andExpect(status().isConflict());
+        postJson(id, request).andExpect(status().isCreated()).andExpect(jsonPath("$.voidedAt").isNotEmpty());
+        postJson(id, invoice("A-1", "USD", line, "1", "0.01", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+        mvc.perform(get(BASE + "/{id}/invoices", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+            .andExpect(jsonPath("$.items[1].voidReason").value("Correction"));
+    }
+
+    @Test
+    void validatesAuthorizationCurrenciesAndOrderLineOwnership() throws Exception {
+        long productId = product();
+        JsonNode order = order(productId, "\"costCurrency\":\"USD\",", "\"unitCost\":\"1.00\",");
+        long id = order.get("id").asLong();
+        long line = order.get("lines").get(0).get("id").asLong();
+        long otherLine = order(product(), "", "").get("lines").get(0).get("id").asLong();
+        String valid = invoice("INV", "EUR", line, "1", "1.00", UUID.randomUUID().toString());
+        mvc.perform(get(BASE + "/{id}/invoices", id)).andExpect(status().isUnauthorized());
+        mvc.perform(get(BASE + "/{id}/invoices", id).header("Authorization", customer))
+            .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/{id}/invoices", id).header("Authorization", customer)
+                .contentType(MediaType.APPLICATION_JSON).content(valid))
+            .andExpect(status().isForbidden());
+        postJson(id, invoice("INV", "JPY", line, "1", "1.00", UUID.randomUUID().toString()))
+            .andExpect(status().isBadRequest());
+        postJson(id, invoice("INV", "USD", line, "1.5", "1.00", UUID.randomUUID().toString()))
+            .andExpect(status().isBadRequest());
+        postJson(id, invoice("INV", "USD", otherLine, "1", "1.00", UUID.randomUUID().toString()))
+            .andExpect(status().isNotFound());
+        postJson(id, valid).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.lines[0].comparison").value("CURRENCY_MISMATCH"));
+        mvc.perform(get(BASE + "/{id}/invoices", id).header("Authorization", admin).param("size", "101"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void handlesMultipleLinesAndAmountsBeyondJavascriptIntegerPrecision() throws Exception {
+        long firstProduct = product();
+        long secondProduct = product();
+        JsonNode order = json(mvc.perform(post(BASE).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"supplier\":\"Supplier\",\"costCurrency\":\"USD\",\"lines\":["
+                    + "{\"productId\":" + firstProduct + ",\"quantity\":1,\"unitCost\":\"9999999999.99\"},"
+                    + "{\"productId\":" + secondProduct + ",\"quantity\":1,\"unitCost\":\"1.00\"}]}"))
+            .andExpect(status().isCreated()));
+        long id = order.get("id").asLong();
+        long firstLine = order.get("lines").get(0).get("id").asLong();
+        long secondLine = order.get("lines").get(1).get("id").asLong();
+        String key = UUID.randomUUID().toString();
+        String first = "{\"orderLineId\":" + firstLine + ",\"quantity\":2147483647,\"unitCost\":\"9999999999.99\"}";
+        String second = "{\"orderLineId\":" + secondLine + ",\"quantity\":1,\"unitCost\":\"1.00\"}";
+        String request = "{\"requestKey\":\"" + key + "\",\"invoiceNumber\":\"LARGE\",\"invoiceDate\":\"2026-01-02\","
+            + "\"currency\":\"USD\",\"lines\":[" + first + "," + second + "]}";
+        String total = new BigDecimal("9999999999.99").multiply(BigDecimal.valueOf(Integer.MAX_VALUE))
+            .add(BigDecimal.ONE).toPlainString();
+        long invoiceId = json(postJson(id, request).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.subtotal").value(total))
+            .andExpect(jsonPath("$.lines[0].comparison").value("MATCH"))).get("id").asLong();
+        String reordered = "{\"requestKey\":\"" + key + "\",\"invoiceNumber\":\"LARGE\",\"invoiceDate\":\"2026-01-02\","
+            + "\"currency\":\"USD\",\"lines\":[" + second + "," + first + "]}";
+        postJson(id, reordered).andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(invoiceId));
+        String duplicate = "{\"requestKey\":\"" + UUID.randomUUID() + "\",\"invoiceNumber\":\"DUP\","
+            + "\"invoiceDate\":\"2026-01-02\",\"currency\":\"USD\",\"lines\":[" + first + "," + first + "]}";
+        postJson(id, duplicate).andExpect(status().isBadRequest());
+        postJson(id, invoice("LARGE-2", "USD", firstLine, "2147483647", "0.00", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+        mvc.perform(get(BASE + "/{id}/invoice-reconciliation", id).header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].invoicedQuantity").value("4294967294"))
+            .andExpect(jsonPath("$[0].exceedsOrdered").value(true));
+        assertThat(products.findById(firstProduct).orElseThrow().getStockQuantity()).isEqualTo(4);
+    }
+
+    private long product() {
+        Product product = new Product();
+        product.setSku("INVOICE-" + UUID.randomUUID());
+        product.setName("Invoice item");
+        product.setPrice(BigDecimal.TEN);
+        product.setStockQuantity(4);
+        return products.saveAndFlush(product).getId();
+    }
+
+    private JsonNode order(long productId, String orderFields, String lineFields) throws Exception {
+        return json(mvc.perform(post(BASE).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"supplier\":\"Supplier\"," + orderFields + "\"lines\":[{" + lineFields
+                + "\"productId\":" + productId + ",\"quantity\":3}]}"))
+            .andExpect(status().isCreated()));
+    }
+
+    private String invoice(String number, String currency, long line, String quantity, String cost, String key) {
+        return "{\"requestKey\":\"" + key + "\",\"invoiceNumber\":\"" + number
+            + "\",\"invoiceDate\":\"2026-12-30\",\"currency\":\"" + currency
+            + "\",\"lines\":[{\"orderLineId\":" + line + ",\"quantity\":" + quantity
+            + ",\"unitCost\":\"" + cost + "\"}]}";
+    }
+
+    private ResultActions postJson(long orderId, String body) throws Exception {
+        return mvc.perform(post(BASE + "/{id}/invoices", orderId).header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private JsonNode json(ResultActions result) throws Exception {
+        return mapper.readTree(result.andReturn().getResponse().getContentAsString());
+    }
+
+    private String token(Role role) {
+        User user = new User();
+        user.setEmail("invoice-" + UUID.randomUUID() + "@example.com");
+        user.setPasswordHash("unused");
+        user.setRole(role);
+        return "Bearer " + jwt.generateToken(users.saveAndFlush(user));
+    }
+}

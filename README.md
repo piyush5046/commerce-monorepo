@@ -19,7 +19,7 @@ A full-stack online store: customers browse, buy, track and return products, and
 **For administrators**
 
 - Inventory by SKU with low-stock alerts, reorder points and a full movement history
-- Suppliers, purchase orders, partial receipts and replenishment drafts
+- Suppliers, purchase orders, partial receipts, invoice reconciliation and replenishment drafts
 - Picking and packing queue, order fulfilment, returns queue, delivery-exception handling and CSV export
 - Sales dashboard by currency, review and question moderation, coupon management
 - Email notification monitor with retries
@@ -30,7 +30,7 @@ A full-stack online store: customers browse, buy, track and return products, and
 | --- | --- |
 | Frontend | Angular 22, TypeScript, RxJS |
 | Backend | Java 21, Spring Boot 4, Spring Security, Spring Data JPA |
-| Database | MySQL 8, versioned with 71 Flyway migrations |
+| Database | MySQL 8, versioned with 72 Flyway migrations |
 | Authentication | JSON Web Tokens |
 | Payments | Stripe Checkout with verified webhooks |
 | Email | SMTP through a transactional outbox |
@@ -38,9 +38,9 @@ A full-stack online store: customers browse, buy, track and return products, and
 
 ## Engineering notes
 
-- **Tested:** 181 backend tests, including integration tests against real MySQL, and 44 frontend test files
+- **Tested:** backend and frontend tests, including optional integration tests against real MySQL
 - **Safe under concurrency:** stock, receipts and drafts use expected-value checks, so stale updates are rejected instead of overwriting newer data
-- **Safe to retry:** purchase receipts and draft conversions accept a request key, so a repeated request never changes stock twice
+- **Safe to retry:** purchase receipts and supplier invoices accept a request key; saved draft conversions also return their existing order
 - **Reliable email:** messages are written to an outbox in the same transaction as the change, then sent and retried in the background
 - **History that stays true:** orders snapshot prices, addresses, currency and supplier names, so later edits never rewrite the past
 - **Secrets stay out of the code:** all credentials come from environment settings
