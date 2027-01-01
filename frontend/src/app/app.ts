@@ -24,6 +24,7 @@ import { ProductComparisonService } from './catalog/product-comparison.service';
 
       @if (auth.isAdmin()) {
         <a routerLink="/admin/orders">Admin Orders</a>
+        <a routerLink="/admin/fulfillment">Picking &amp; Packing</a>
         <a routerLink="/admin/returns">Returns Queue</a>
         <a routerLink="/admin/reviews">Admin Reviews</a>
         <a routerLink="/admin/questions">Product Questions</a>

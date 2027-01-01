@@ -31,6 +31,7 @@ import { AdminShipmentExceptionsComponent } from './orders/admin-shipment-except
 import { AdminReturnsComponent } from './orders/admin-returns.component';
 import { OrderTrackingComponent } from './orders/order-tracking.component';
 import { AdminGiftRegistrySettingsComponent } from './orders/admin-gift-registry-settings.component';
+import { AdminFulfillmentComponent } from './orders/admin-fulfillment.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -51,6 +52,7 @@ export const routes: Routes = [
   { path: 'orders', component: OrdersHistoryComponent, canActivate: [authGuard] },
   { path: 'orders/:id/receipt', component: OrderReceiptComponent, canActivate: [authGuard] },
   { path: 'admin/orders', component: AdminOrdersComponent, canActivate: [adminGuard] },
+  { path: 'admin/fulfillment', component: AdminFulfillmentComponent, canActivate: [adminGuard] },
   { path: 'admin/returns', component: AdminReturnsComponent, canActivate: [adminGuard] },
   { path: 'admin/reviews', component: AdminReviewsComponent, canActivate: [adminGuard] },
   { path: 'admin/questions', component: AdminProductQuestionsComponent, canActivate: [adminGuard] },

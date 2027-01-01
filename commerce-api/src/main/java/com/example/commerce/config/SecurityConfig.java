@@ -40,7 +40,7 @@ public class SecurityConfig {
                     "/", "/index.html", "/favicon.ico", "/*.js", "/*.css", "/assets/**",
                     "/login", "/register", "/forgot-password", "/reset-password", "/account", "/checkout",
                     "/guest-orders", "/claim-guest-order",
-                    "/addresses", "/orders", "/admin/orders",
+                    "/addresses", "/orders", "/admin/orders", "/admin/fulfillment",
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales", "/admin/suppliers",
                     "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions",
                     "/admin/gift-registry", "/wishlist",
