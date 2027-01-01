@@ -38,6 +38,10 @@ import { ProductService } from '../services/product.service';
                   <a routerLink="/admin/purchase-orders" [queryParams]="{ orderId: movement.purchaseOrderId }">
                     Purchase order #{{ movement.purchaseOrderId }}
                   </a>
+                } @else if (movement.cycleCountId !== null) {
+                  <a routerLink="/admin/inventory/cycle-counts" [queryParams]="{ countId: movement.cycleCountId }">
+                    Cycle count #{{ movement.cycleCountId }}
+                  </a>
                 } @else { {{ movement.orderNumber || '—' }} }
               </td>
               <td>{{ movement.actor || 'System' }}</td>
@@ -118,6 +122,7 @@ export class AdminInventoryHistoryComponent implements OnInit, OnDestroy {
       RETURN_RECEIVED: 'Return received',
       RETURN_EXCHANGE: 'Exchange reserved',
       PURCHASE_RECEIVED: 'Purchase received',
+      CYCLE_COUNT: 'Cycle count',
     }[reason];
   }
 }

@@ -122,13 +122,13 @@ public class AdminInventoryController {
     ) {}
 
     public record Movement(long id, long productId, String sku, String productName, int previousStock,
-        int newStock, long change, InventoryMovementReason reason, Long orderId, String orderNumber, Long purchaseOrderId,
+        int newStock, long change, InventoryMovementReason reason, Long orderId, String orderNumber, Long purchaseOrderId, Long cycleCountId,
         String actor, Instant createdAt) {
         public Movement(InventoryMovement movement) {
             this(movement.getId(), movement.getProductId(), movement.getSku(), movement.getProductName(),
                 movement.getPreviousStock(), movement.getNewStock(),
                 (long) movement.getNewStock() - movement.getPreviousStock(), movement.getReason(),
-                movement.getOrderId(), movement.getOrderNumber(), movement.getPurchaseOrderId(),
+                movement.getOrderId(), movement.getOrderNumber(), movement.getPurchaseOrderId(), movement.getCycleCountId(),
                 movement.getActor(), movement.getCreatedAt());
         }
     }

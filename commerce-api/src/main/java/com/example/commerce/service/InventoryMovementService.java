@@ -75,6 +75,18 @@ public class InventoryMovementService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void recordCycleCount(Product product, int before, Long cycleCountId, String actor) {
+        int after = product.getStockQuantity();
+        if (before == after) return;
+        String name = product.getParentProduct() == null ? product.getName() : product.getParentProduct().getName();
+        InventoryMovement movement = new InventoryMovement(product.getId(), product.getSku(), name, before,
+            after, InventoryMovementReason.CYCLE_COUNT, null, null, actor);
+        movement.setCycleCountId(cycleCountId);
+        movements.save(movement);
+        lowStockAlerts.stockChanged(product, before);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void restore(Long productId, int quantity, InventoryMovementReason reason, Order order, String actor) {
         Product product = products.findByIdForUpdate(productId)
             .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + productId));

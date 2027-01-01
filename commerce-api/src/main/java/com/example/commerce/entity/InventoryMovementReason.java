@@ -7,5 +7,6 @@ public enum InventoryMovementReason {
     ORDER_CANCELLED,
     RETURN_RECEIVED,
     RETURN_EXCHANGE,
-    PURCHASE_RECEIVED
+    PURCHASE_RECEIVED,
+    CYCLE_COUNT
 }

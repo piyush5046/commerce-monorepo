@@ -109,7 +109,7 @@ export interface InventoryPage {
 }
 export type InventoryMovementReason =
   'INITIAL_STOCK' | 'ADMIN_ADJUSTMENT' | 'ORDER_PLACED' | 'ORDER_CANCELLED'
-  | 'RETURN_RECEIVED' | 'RETURN_EXCHANGE' | 'PURCHASE_RECEIVED';
+  | 'RETURN_RECEIVED' | 'RETURN_EXCHANGE' | 'PURCHASE_RECEIVED' | 'CYCLE_COUNT';
 
 export interface InventoryMovement {
   id: number;
@@ -123,6 +123,7 @@ export interface InventoryMovement {
   orderId: number | null;
   orderNumber: string | null;
   purchaseOrderId: number | null;
+  cycleCountId: number | null;
   actor: string | null;
   createdAt: string;
 }
