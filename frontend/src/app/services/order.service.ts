@@ -77,6 +77,29 @@ export class OrderService {
     });
   }
 
+  requestGuestReturn(
+    token: string,
+    reason: string,
+    items: { orderItemId: number; quantity: number }[],
+  ): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(`${environment.apiBaseUrl}/guest-orders/returns`, {
+      reason, items,
+    }, { headers: new HttpHeaders({ 'X-Guest-Order-Token': token }) });
+  }
+
+  submitGuestReturnTracking(
+    token: string,
+    returnId: number,
+    carrier: string,
+    trackingNumber: string,
+  ): Observable<ReturnRequestResponse> {
+    return this.http.post<ReturnRequestResponse>(
+      `${environment.apiBaseUrl}/guest-orders/returns/${returnId}/tracking`,
+      { carrier, trackingNumber },
+      { headers: new HttpHeaders({ 'X-Guest-Order-Token': token }) },
+    );
+  }
+
   reviewReturn(
     orderId: number,
     returnId: number,

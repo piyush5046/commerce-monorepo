@@ -101,6 +101,16 @@ class GuestOrderClaimIntegrationTest {
             .andExpect(jsonPath("$.orderNumber").value(guestResponse.path("order").path("orderNumber").asText()));
         mockMvc.perform(get("/api/guest-orders").param("token", accessToken))
             .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/guest-orders/returns")
+                .header("X-Guest-Order-Token", accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Damaged\"}"))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/guest-orders/returns/1/tracking")
+                .header("X-Guest-Order-Token", accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"carrier\":\"UPS\",\"trackingNumber\":\"123\"}"))
+            .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/guest-order-claims/complete")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"token\":\"" + confirmationToken + "\"}"))

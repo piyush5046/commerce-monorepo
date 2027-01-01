@@ -60,6 +60,25 @@ describe('OrderService export', () => {
     http.verify();
   });
 
+  it('sends guest return credentials in headers for requests and tracking', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(OrderService);
+    const http = TestBed.inject(HttpTestingController);
+
+    service.requestGuestReturn('guest-secret', 'Damaged', [{ orderItemId: 34, quantity: 1 }]).subscribe();
+    const request = http.expectOne(`${environment.apiBaseUrl}/guest-orders/returns`);
+    expect(request.request.headers.get('X-Guest-Order-Token')).toBe('guest-secret');
+    expect(request.request.body).toEqual({ reason: 'Damaged', items: [{ orderItemId: 34, quantity: 1 }] });
+    request.flush({});
+
+    service.submitGuestReturnTracking('guest-secret', 12, 'UPS', '123').subscribe();
+    const tracking = http.expectOne(`${environment.apiBaseUrl}/guest-orders/returns/12/tracking`);
+    expect(tracking.request.headers.get('X-Guest-Order-Token')).toBe('guest-secret');
+    expect(tracking.request.body).toEqual({ carrier: 'UPS', trackingNumber: '123' });
+    tracking.flush({});
+    http.verify();
+  });
+
   it('uses the dedicated admin endpoints to update, refund, and ship exchanges', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const service = TestBed.inject(OrderService);
