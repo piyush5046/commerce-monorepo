@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -200,7 +201,103 @@ class PurchaseOrderInvoiceIntegrationTest {
         mvc.perform(get(BASE + "/{id}/invoice-reconciliation", id).header("Authorization", admin))
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].invoicedQuantity").value("4294967294"))
             .andExpect(jsonPath("$[0].exceedsOrdered").value(true));
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].invoicedQuantity").value("4294967294"))
+            .andExpect(jsonPath("$.items[0].estimatedUnitCost").value("9999999999.99"));
         assertThat(products.findById(firstProduct).orElseThrow().getStockQuantity()).isEqualTo(4);
+    }
+
+    @Test
+    void discrepancyQueueAggregatesActiveInvoicesFiltersAndTracksReceiptsAndVoids() throws Exception {
+        long pricedProduct = product();
+        JsonNode priced = order(pricedProduct, "\"costCurrency\":\"USD\",", "\"unitCost\":\"10.00\",");
+        long pricedId = priced.get("id").asLong();
+        long pricedLine = priced.get("lines").get(0).get("id").asLong();
+        receive(pricedId, pricedLine, 3);
+        postJson(pricedId, invoice("LOW", "USD", pricedLine, "1", "9.00", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+        postJson(pricedId, invoice("HIGH", "USD", pricedLine, "1", "12.50", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+        postJson(pricedId, invoice("OTHER", "EUR", pricedLine, "1", "9.00", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+
+        JsonNode unknown = order(product(), "\"costCurrency\":\"USD\",", "");
+        long unknownId = unknown.get("id").asLong();
+        long unknownLine = unknown.get("lines").get(0).get("id").asLong();
+        long unknownInvoice = json(postJson(unknownId,
+            invoice("UNKNOWN", "EUR", unknownLine, "1", "1.00", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated())).get("id").asLong();
+
+        JsonNode matched = order(product(), "\"costCurrency\":\"USD\",", "\"unitCost\":\"1.00\",");
+        long matchedId = matched.get("id").asLong();
+        long matchedLine = matched.get("lines").get(0).get("id").asLong();
+        receive(matchedId, matchedLine, 3);
+        postJson(matchedId, invoice("MATCH", "USD", matchedLine, "1", "1.00", UUID.randomUUID().toString()))
+            .andExpect(status().isCreated());
+
+        long paymentsBefore = payments.count();
+        long movementsBefore = movements.findByProductId(pricedProduct, PageRequest.of(0, 10)).getTotalElements();
+        int stockBefore = products.findById(pricedProduct).orElseThrow().getStockQuantity();
+        mvc.perform(get("/admin/purchase-orders/invoice-discrepancies"))
+            .andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get(BASE + "/invoice-discrepancies")).andExpect(status().isUnauthorized());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", customer))
+            .andExpect(status().isForbidden());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("type", "bad"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("size", "101"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.totalElements").value(2))
+            .andExpect(jsonPath("$.items[0].orderId").value(unknownId))
+            .andExpect(jsonPath("$.items[0].invoicedQuantity").value("1"))
+            .andExpect(jsonPath("$.items[0].exceedsReceived").value(true))
+            .andExpect(jsonPath("$.items[0].unknownEstimate").value(true))
+            .andExpect(jsonPath("$.items[0].currencyMismatch").value(false))
+            .andExpect(jsonPath("$.items[1].orderId").value(pricedId))
+            .andExpect(jsonPath("$.items[1].invoicedQuantity").value("3"))
+            .andExpect(jsonPath("$.items[1].exceedsReceived").value(false))
+            .andExpect(jsonPath("$.items[1].belowEstimate").value(true))
+            .andExpect(jsonPath("$.items[1].aboveEstimate").value(true))
+            .andExpect(jsonPath("$.items[1].minComparableUnitCost").value("9.00"))
+            .andExpect(jsonPath("$.items[1].maxComparableUnitCost").value("12.50"))
+            .andExpect(jsonPath("$.items[1].currencyMismatch").value(true));
+        for (String type : new String[] {"quantity", "price", "unknown", "currency"}) {
+            long expectedId = type.equals("quantity") || type.equals("unknown") ? unknownId : pricedId;
+            mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("type", type))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].orderId").value(expectedId));
+        }
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("size", "1").param("page", "1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalPages").value(2))
+            .andExpect(jsonPath("$.items[0].orderId").value(pricedId));
+        assertThat(payments.count()).isEqualTo(paymentsBefore);
+        assertThat(products.findById(pricedProduct).orElseThrow().getStockQuantity()).isEqualTo(stockBefore);
+        assertThat(movements.findByProductId(pricedProduct, PageRequest.of(0, 10)).getTotalElements())
+            .isEqualTo(movementsBefore);
+
+        receive(unknownId, unknownLine, 1);
+        mvc.perform(post(BASE + "/{id}/cancel", unknownId).header("Authorization", admin))
+            .andExpect(status().isOk());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("type", "quantity"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin).param("type", "unknown"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].orderStatus").value("CANCELLED"));
+        mvc.perform(post(BASE + "/{id}/invoices/{invoiceId}/void", unknownId, unknownInvoice).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Correction\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(get(BASE + "/invoice-discrepancies").header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].orderId").value(pricedId));
+    }
+
+    private void receive(long orderId, long line, int quantity) throws Exception {
+        mvc.perform(post(BASE + "/{id}/receipts", orderId).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requestKey\":\"" + UUID.randomUUID()
+                    + "\",\"lineId\":" + line + ",\"quantity\":" + quantity + ",\"expectedReceived\":0}"))
+            .andExpect(status().isOk());
     }
 
     private long product() {

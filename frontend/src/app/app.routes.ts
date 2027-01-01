@@ -33,6 +33,7 @@ import { OrderTrackingComponent } from './orders/order-tracking.component';
 import { AdminGiftRegistrySettingsComponent } from './orders/admin-gift-registry-settings.component';
 import { AdminFulfillmentComponent } from './orders/admin-fulfillment.component';
 import { AdminInventoryCycleCountsComponent } from './catalog/admin-inventory-cycle-counts.component';
+import { AdminInvoiceDiscrepanciesComponent } from './catalog/admin-invoice-discrepancies.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -62,6 +63,7 @@ export const routes: Routes = [
   { path: 'admin/inventory/history', component: AdminInventoryHistoryComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory/cycle-counts', component: AdminInventoryCycleCountsComponent, canActivate: [adminGuard] },
   { path: 'admin/purchase-orders', component: AdminPurchaseOrdersComponent, canActivate: [adminGuard] },
+  { path: 'admin/purchase-orders/invoice-discrepancies', component: AdminInvoiceDiscrepanciesComponent, canActivate: [adminGuard] },
   { path: 'admin/suppliers', component: AdminSuppliersComponent, canActivate: [adminGuard] },
   { path: 'admin/sales', component: AdminSalesComponent, canActivate: [adminGuard] },
   { path: 'admin/notifications', component: AdminNotificationsComponent, canActivate: [adminGuard] },

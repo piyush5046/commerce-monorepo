@@ -1,5 +1,6 @@
 export type PurchaseOrderStatus = 'OPEN' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
 export type PurchaseOrderListFilter = 'all' | 'overdue' | 'follow-up-due';
+export type PurchaseInvoiceDiscrepancyFilter = 'all' | 'quantity' | 'price' | 'unknown' | 'currency';
 
 export interface PurchaseCostSuggestion {
   orderId: number;
@@ -112,6 +113,30 @@ export interface PurchaseInvoiceReconciliationLine {
   uninvoicedReceivedQuantity: string;
   exceedsReceived: boolean;
   exceedsOrdered: boolean;
+}
+
+export interface PurchaseInvoiceDiscrepancy {
+  orderId: number;
+  supplier: string;
+  orderStatus: PurchaseOrderStatus;
+  orderLineId: number;
+  sku: string;
+  productName: string;
+  size: string | null;
+  color: string | null;
+  orderedQuantity: number;
+  receivedQuantity: number;
+  invoicedQuantity: string;
+  exceedsReceived: boolean;
+  exceedsOrdered: boolean;
+  estimateCurrency: string | null;
+  estimatedUnitCost: string | null;
+  minComparableUnitCost: string | null;
+  maxComparableUnitCost: string | null;
+  belowEstimate: boolean;
+  aboveEstimate: boolean;
+  unknownEstimate: boolean;
+  currencyMismatch: boolean;
 }
 
 export interface PurchaseOrderFollowUp {

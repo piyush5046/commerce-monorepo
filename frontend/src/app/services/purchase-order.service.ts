@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { IncomingPurchaseOrder, PurchaseCostSuggestion, PurchaseInvoice, PurchaseInvoiceReconciliationLine, PurchaseInvoiceRequest, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
+import { IncomingPurchaseOrder, PurchaseCostSuggestion, PurchaseInvoice, PurchaseInvoiceDiscrepancy, PurchaseInvoiceDiscrepancyFilter, PurchaseInvoiceReconciliationLine, PurchaseInvoiceRequest, PurchaseOrder, PurchaseOrderFollowUp, PurchaseOrderListFilter, PurchaseOrderSummary, PurchasePage, PurchaseReceipt, PurchaseReceiptRequest } from '../models/purchase-order.model';
 
 @Injectable({ providedIn: 'root' })
 export class PurchaseOrderService {
@@ -79,6 +79,12 @@ export class PurchaseOrderService {
 
   invoiceReconciliation(id: number) {
     return this.http.get<PurchaseInvoiceReconciliationLine[]>(`${this.url}/${id}/invoice-reconciliation`);
+  }
+
+  invoiceDiscrepancies(page: number, type: PurchaseInvoiceDiscrepancyFilter) {
+    return this.http.get<PurchasePage<PurchaseInvoiceDiscrepancy>>(`${this.url}/invoice-discrepancies`, {
+      params: new HttpParams().set('page', page).set('size', 20).set('type', type),
+    });
   }
 
   recordInvoice(id: number, request: PurchaseInvoiceRequest) {

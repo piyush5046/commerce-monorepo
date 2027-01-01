@@ -24,7 +24,8 @@ interface DraftLine {
   imports: [DatePipe, RouterLink, SupplierPickerComponent, SupplierCostSuggestionComponent, PurchaseOrderInvoicesComponent],
   template: `
     <h2>Purchase orders</h2>
-    <p><a routerLink="/admin/inventory">Back to inventory</a></p>
+    <p><a routerLink="/admin/inventory">Back to inventory</a> ·
+      <a routerLink="/admin/purchase-orders/invoice-discrepancies">Invoice discrepancy queue</a></p>
     <p>Purchase orders are internal records; they are not sent to suppliers. Record each SKU received separately.</p>
     <p>Incoming amounts and suggestions are snapshots, not reservations. Check them before creating an order.</p>
     <p>Expected dates are estimates. Orders are overdue after their expected date in UTC.</p>

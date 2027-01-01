@@ -40,6 +40,10 @@ public class PurchaseOrderInvoiceService {
         return invoices.findByPurchaseOrderId(orderId, pageable).map(PurchaseOrderInvoiceDTO::new);
     }
 
+    public Page<PurchaseOrderInvoiceDTO.DiscrepancyLine> discrepancies(String type, Pageable pageable) {
+        return invoices.discrepancyLines(type, pageable).map(PurchaseOrderInvoiceDTO.DiscrepancyLine::new);
+    }
+
     public List<PurchaseOrderInvoiceDTO.ReconciliationLine> reconciliation(Long orderId) {
         PurchaseOrder order = findOrder(orderId);
         Map<Long, BigInteger> quantities = new HashMap<>();
