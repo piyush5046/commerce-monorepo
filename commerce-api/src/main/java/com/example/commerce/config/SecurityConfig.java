@@ -41,7 +41,7 @@ public class SecurityConfig {
                     "/login", "/register", "/forgot-password", "/reset-password", "/account", "/checkout",
                     "/guest-orders", "/claim-guest-order",
                     "/addresses", "/orders", "/admin/orders", "/admin/fulfillment",
-                    "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/sales", "/admin/suppliers",
+                    "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/inventory/cycle-counts", "/admin/sales", "/admin/suppliers",
                     "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions",
                     "/admin/gift-registry", "/wishlist",
                     "/wishlist/shared/*"

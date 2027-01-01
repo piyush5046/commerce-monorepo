@@ -32,6 +32,7 @@ import { AdminReturnsComponent } from './orders/admin-returns.component';
 import { OrderTrackingComponent } from './orders/order-tracking.component';
 import { AdminGiftRegistrySettingsComponent } from './orders/admin-gift-registry-settings.component';
 import { AdminFulfillmentComponent } from './orders/admin-fulfillment.component';
+import { AdminInventoryCycleCountsComponent } from './catalog/admin-inventory-cycle-counts.component';
 
 export const routes: Routes = [
   { path: '', component: CatalogTableComponent },
@@ -59,6 +60,7 @@ export const routes: Routes = [
   { path: 'admin/coupons', component: AdminCouponsComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory', component: AdminInventoryComponent, canActivate: [adminGuard] },
   { path: 'admin/inventory/history', component: AdminInventoryHistoryComponent, canActivate: [adminGuard] },
+  { path: 'admin/inventory/cycle-counts', component: AdminInventoryCycleCountsComponent, canActivate: [adminGuard] },
   { path: 'admin/purchase-orders', component: AdminPurchaseOrdersComponent, canActivate: [adminGuard] },
   { path: 'admin/suppliers', component: AdminSuppliersComponent, canActivate: [adminGuard] },
   { path: 'admin/sales', component: AdminSalesComponent, canActivate: [adminGuard] },

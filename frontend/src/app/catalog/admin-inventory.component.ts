@@ -24,6 +24,7 @@ function isInventoryStatus(value: string): value is InventoryStatus {
   template: `
     <h2>Inventory management</h2>
     <p><a routerLink="/admin/inventory/history">View all movement history</a> ·
+      <a routerLink="/admin/inventory/cycle-counts">Inventory cycle counts</a> ·
       <a routerLink="/admin/purchase-orders">Purchase orders</a></p>
     <p>Low stock means 1 to {{ threshold() }} units per SKU. Out-of-stock SKUs are listed separately.</p>
     <p>Reorder points are optional per SKU. Alerts are queued when stock reaches the point or below; email delivery must be enabled.</p>
