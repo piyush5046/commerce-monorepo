@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -71,4 +72,32 @@ public record PurchaseOrderInvoiceDTO(
         Long orderLineId, String sku, int orderedQuantity, int receivedQuantity, String invoicedQuantity,
         String uninvoicedReceivedQuantity, boolean exceedsReceived, boolean exceedsOrdered
     ) {}
+
+    public record DiscrepancyLine(
+        long orderId, String supplier, String orderStatus, long orderLineId, String sku, String productName,
+        String size, String color, int orderedQuantity, int receivedQuantity, String invoicedQuantity,
+        boolean exceedsReceived, boolean exceedsOrdered, String estimateCurrency, String estimatedUnitCost,
+        String minComparableUnitCost, String maxComparableUnitCost, boolean belowEstimate, boolean aboveEstimate,
+        boolean unknownEstimate, boolean currencyMismatch
+    ) {
+        public DiscrepancyLine(Object[] row) {
+            this(((Number) row[0]).longValue(), (String) row[1], (String) row[2],
+                ((Number) row[3]).longValue(), (String) row[4], (String) row[5], (String) row[6], (String) row[7],
+                ((Number) row[8]).intValue(), ((Number) row[9]).intValue(), integer(row[10]).toString(),
+                integer(row[10]).compareTo(BigInteger.valueOf(((Number) row[9]).longValue())) > 0,
+                integer(row[10]).compareTo(BigInteger.valueOf(((Number) row[8]).longValue())) > 0,
+                (String) row[11], decimal(row[12]), decimal(row[13]), decimal(row[14]),
+                row[13] != null && ((BigDecimal) row[13]).compareTo((BigDecimal) row[12]) < 0,
+                row[14] != null && ((BigDecimal) row[14]).compareTo((BigDecimal) row[12]) > 0,
+                ((Number) row[15]).intValue() != 0, ((Number) row[16]).intValue() != 0);
+        }
+
+        private static BigInteger integer(Object value) {
+            return ((BigDecimal) value).toBigIntegerExact();
+        }
+
+        private static String decimal(Object value) {
+            return value == null ? null : ((BigDecimal) value).toPlainString();
+        }
+    }
 }

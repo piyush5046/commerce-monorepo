@@ -42,6 +42,7 @@ public class SecurityConfig {
                     "/guest-orders", "/claim-guest-order",
                     "/addresses", "/orders", "/admin/orders", "/admin/fulfillment",
                     "/admin/coupons", "/admin/inventory", "/admin/inventory/history", "/admin/inventory/cycle-counts", "/admin/sales", "/admin/suppliers",
+                    "/admin/purchase-orders", "/admin/purchase-orders/invoice-discrepancies",
                     "/admin/notifications", "/admin/shipment-exceptions", "/admin/questions",
                     "/admin/gift-registry", "/wishlist",
                     "/wishlist/shared/*"

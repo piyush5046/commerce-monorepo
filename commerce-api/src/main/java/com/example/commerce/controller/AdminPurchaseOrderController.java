@@ -1,6 +1,8 @@
 package com.example.commerce.controller;
 
 import com.example.commerce.dto.PurchaseOrderDTO;
+import com.example.commerce.dto.PurchaseOrderInvoiceDTO;
+import com.example.commerce.service.PurchaseOrderInvoiceService;
 import com.example.commerce.service.PurchaseOrderService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -28,9 +30,26 @@ import org.springframework.web.server.ResponseStatusException;
 @CrossOrigin(origins = "http://localhost:4200")
 public class AdminPurchaseOrderController {
     private final PurchaseOrderService purchaseOrders;
+    private final PurchaseOrderInvoiceService invoices;
 
-    public AdminPurchaseOrderController(PurchaseOrderService purchaseOrders) {
+    public AdminPurchaseOrderController(PurchaseOrderService purchaseOrders, PurchaseOrderInvoiceService invoices) {
         this.purchaseOrders = purchaseOrders;
+        this.invoices = invoices;
+    }
+
+    @GetMapping("/invoice-discrepancies")
+    public ResponseEntity<ResultPage<PurchaseOrderInvoiceDTO.DiscrepancyLine>> invoiceDiscrepancies(
+        @RequestParam(defaultValue = "all") String type,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        if (!java.util.Set.of("all", "quantity", "price", "unknown", "currency").contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid invoice discrepancy type");
+        }
+        Pageable validated = pageable(page, size);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(new ResultPage<>(invoices.discrepancies(type,
+                PageRequest.of(validated.getPageNumber(), validated.getPageSize()))));
     }
 
     @GetMapping

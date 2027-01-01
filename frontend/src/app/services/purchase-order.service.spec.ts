@@ -62,6 +62,18 @@ describe('PurchaseOrderService', () => {
     http.verify();
   });
 
+  it('requests a filtered page of invoice discrepancies', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    TestBed.inject(PurchaseOrderService).invoiceDiscrepancies(2, 'currency').subscribe();
+    const request = http.expectOne(req => req.url === `${environment.apiBaseUrl}/admin/purchase-orders/invoice-discrepancies`);
+    expect(request.request.params.get('type')).toBe('currency');
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('size')).toBe('20');
+    request.flush({ items: [], page: 2, size: 20, totalElements: 0, totalPages: 0 });
+    http.verify();
+  });
+
   it('sends expected dates and pages incoming SKU orders', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);

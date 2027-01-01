@@ -19,7 +19,7 @@ A full-stack online store: customers browse, buy, track and return products, and
 **For administrators**
 
 - Inventory by SKU with cycle counts, low-stock alerts, reorder points and movement history
-- Suppliers, purchase orders, partial receipts, invoice reconciliation and replenishment drafts
+- Suppliers, purchase orders, partial receipts, invoice reconciliation and discrepancy queue, and replenishment drafts
 - Picking and packing queue, order fulfilment, returns queue, delivery-exception handling and CSV export
 - Sales dashboard by currency, review and question moderation, coupon management
 - Email notification monitor with retries
