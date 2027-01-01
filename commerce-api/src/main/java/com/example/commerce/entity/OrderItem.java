@@ -42,6 +42,9 @@ public class OrderItem {
     @Column(nullable = false)
     private int quantity;
 
+    @Column(nullable = false)
+    private boolean packed;
+
     @Column(name = "unit_price_snapshot", nullable = false, precision = 12, scale = 2)
     private BigDecimal unitPriceSnapshot;
 
@@ -69,6 +72,9 @@ public class OrderItem {
 
     public int getQuantity() { return quantity; }
     public void setQuantity(int quantity) { this.quantity = quantity; }
+
+    public boolean isPacked() { return packed; }
+    public void setPacked(boolean packed) { this.packed = packed; }
 
     public BigDecimal getUnitPriceSnapshot() { return unitPriceSnapshot; }
     public void setUnitPriceSnapshot(BigDecimal unitPriceSnapshot) { this.unitPriceSnapshot = unitPriceSnapshot; }
