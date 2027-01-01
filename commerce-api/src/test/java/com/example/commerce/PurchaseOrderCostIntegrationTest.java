@@ -199,6 +199,55 @@ class PurchaseOrderCostIntegrationTest {
             .andExpect(status().isForbidden());
     }
 
+    @Test
+    void costHistoryIsPagedPrivateAndScopedToExactSupplierAndSku() throws Exception {
+        long supplier = suppliers.saveAndFlush(new Supplier("History " + UUID.randomUUID(), null, null, null)).getId();
+        long otherSupplier = suppliers.saveAndFlush(new Supplier("Other " + UUID.randomUUID(), null, null, null)).getId();
+        long product = product();
+        long otherProduct = product();
+        String history = ORDERS + "/cost-history?supplierId=" + supplier + "&productId=" + product;
+        mvc.perform(get(history).header("Authorization", token()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        long older = json(createOrder("{\"supplierId\":" + supplier + ",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"1.23\"}]}").andExpect(status().isCreated())).get("id").asLong();
+        long newer = json(createOrder("{\"supplierId\":" + supplier + ",\"costCurrency\":\"EUR\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"0.00\"}]}").andExpect(status().isCreated())).get("id").asLong();
+        mvc.perform(post(ORDERS + "/{id}/cancel", newer).header("Authorization", token())).andExpect(status().isOk());
+        createOrder("{\"supplierId\":" + otherSupplier + ",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1,\"unitCost\":\"9.99\"}]}").andExpect(status().isCreated());
+        createOrder("{\"supplierId\":" + supplier + ",\"costCurrency\":\"USD\",\"lines\":[{\"productId\":"
+            + otherProduct + ",\"quantity\":1,\"unitCost\":\"8.88\"}]}").andExpect(status().isCreated());
+        createOrder("{\"supplierId\":" + supplier + ",\"lines\":[{\"productId\":"
+            + product + ",\"quantity\":1}]}").andExpect(status().isCreated());
+
+        mvc.perform(get(history + "&page=0&size=1").header("Authorization", token()))
+            .andExpect(status().isOk())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.totalElements").value(2))
+            .andExpect(jsonPath("$.totalPages").value(2))
+            .andExpect(jsonPath("$.items[0].orderId").value(newer))
+            .andExpect(jsonPath("$.items[0].status").value("CANCELLED"))
+            .andExpect(jsonPath("$.items[0].currency").value("EUR"))
+            .andExpect(jsonPath("$.items[0].unitCost").value("0.00"))
+            .andExpect(jsonPath("$.items[0].createdAt").isNotEmpty());
+        mvc.perform(get(history + "&page=1&size=1").header("Authorization", token()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].orderId").value(older))
+            .andExpect(jsonPath("$.items[0].currency").value("USD"))
+            .andExpect(jsonPath("$.items[0].unitCost").value("1.23"));
+        mvc.perform(get(history + "&page=-1").header("Authorization", token())).andExpect(status().isBadRequest());
+        mvc.perform(get(history + "&size=101").header("Authorization", token())).andExpect(status().isBadRequest());
+        mvc.perform(get(ORDERS + "/cost-history?supplierId=0&productId=" + product).header("Authorization", token()))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(history)).andExpect(status().isUnauthorized());
+        User customer = new User();
+        customer.setEmail("history-customer-" + UUID.randomUUID() + "@example.com");
+        customer.setPasswordHash("unused");
+        customer.setRole(Role.CUSTOMER);
+        customer = users.saveAndFlush(customer);
+        mvc.perform(get(history).header("Authorization", "Bearer " + jwt.generateToken(customer)))
+            .andExpect(status().isForbidden());
+    }
+
     private long product() {
         Product product = new Product();
         product.setSku("COST-" + UUID.randomUUID());
